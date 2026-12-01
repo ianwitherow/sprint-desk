@@ -1,6 +1,6 @@
 import { CalendarDays, Moon, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
-import { fmtDate } from '../lib/util.js';
-import { IconButton } from './ui.jsx';
+import { cx, fmtDate } from '../lib/util.js';
+import { IconButton, Tip, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 
 export function Brand() {
@@ -19,7 +19,7 @@ export function Brand() {
   );
 }
 
-export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, timerPill, personPicker, onReleaseNote }) {
+export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, timerPill, personPicker, onReleaseNote, viewToggle }) {
   const dated = iterations.filter((i) => i.startDate);
   const undated = iterations.filter((i) => !i.startDate);
   const current = iterations.find((i) => i.id === iterationId);
@@ -32,7 +32,7 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
   });
 
   return (
-    <header className="relative z-10 flex flex-wrap items-center gap-3 border-b border-line/70 bg-panel/60 px-5 py-2.5 backdrop-blur-md">
+    <header className="relative z-10 flex min-w-0 flex-nowrap items-center gap-3 border-b border-line/70 bg-panel/60 px-5 py-2.5 backdrop-blur-md">
       <Brand />
       <div className="mx-1 h-6 w-px bg-line" />
       <Picker
@@ -40,25 +40,38 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
         onSelect={onTeam}
         width={300}
         placeholder="Search teams..."
-        triggerClassName="w-[190px]"
+        variant="inline"
+        triggerClassName="max-w-[220px]"
         trigger={
-          <span className="flex items-center gap-2">
-            <Users size={14} className="text-ink-3" />
-            <span className="truncate">{team || 'Team'}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Users size={14} className="shrink-0 text-ink-3" />
+            <Truncate>{team || 'Team'}</Truncate>
           </span>
         }
         groups={[{ heading: 'Teams', items: teams.map((t) => ({ value: t.name, label: t.name, hint: t.mine ? 'Member' : null })) }]}
       />
+      <span className="-mx-1.5 text-ink-3/60">/</span>
       <Picker
         value={iterationId}
         onSelect={onIteration}
         width={340}
         placeholder="Search sprints..."
-        triggerClassName="w-[230px]"
+        variant="inline"
+        triggerClassName="max-w-[280px]"
         trigger={
-          <span className="flex items-center gap-2">
-            <CalendarDays size={14} className="text-ink-3" />
-            <span className="truncate">{current?.name || 'Sprint'}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <CalendarDays size={14} className="shrink-0 text-ink-3" />
+            <Truncate>{current?.name || 'Sprint'}</Truncate>
+            {current?.timeFrame && (
+              <span
+                className={cx(
+                  'shrink-0 rounded-full px-1.5 py-px text-[10.5px] font-medium',
+                  current.timeFrame === 'current' ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3',
+                )}
+              >
+                {current.timeFrame === 'current' ? 'current' : current.timeFrame === 'past' ? 'past' : 'upcoming'}
+              </span>
+            )}
           </span>
         }
         groups={[
@@ -66,19 +79,24 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
           { heading: 'Other iterations', items: undated.map(iterItem) },
         ]}
       />
+      {personPicker && <span className="-mx-1.5 text-ink-3/60">/</span>}
       {personPicker}
       <div className="flex-1" />
       {timerPill}
+      <Tip content="Search (Ctrl+K)" icon>
       <button
         type="button"
         onClick={onPalette}
-        className="group flex h-9 w-[320px] max-w-full items-center gap-2.5 rounded-lg border border-line bg-raised/70 px-3 text-[13px] text-ink-3 transition-colors hover:border-line-strong hover:text-ink-2"
+        aria-label="Search (Ctrl+K)"
+        className="group flex h-9 w-9 max-w-full items-center justify-center gap-2.5 rounded-lg border border-line bg-raised/70 text-[13px] text-ink-3 transition-colors hover:border-line-strong hover:text-ink-2 min-[1560px]:w-[280px] min-[1560px]:justify-start min-[1560px]:px-3"
       >
-        <Search size={15} />
-        <span className="flex-1 text-left">Jump to item, sprint, repo...</span>
-        <kbd>Ctrl</kbd>
-        <kbd className="-ml-1.5">K</kbd>
+        <Search size={15} className="shrink-0" />
+        <Truncate className="hidden flex-1 text-left min-[1560px]:inline">Jump to item, sprint, repo...</Truncate>
+        <kbd className="hidden min-[1560px]:inline">Ctrl</kbd>
+        <kbd className="-ml-1.5 hidden min-[1560px]:inline">K</kbd>
       </button>
+      </Tip>
+      {viewToggle}
       <IconButton label="Production release note" onClick={onReleaseNote}>
         <Rocket size={17} />
       </IconButton>

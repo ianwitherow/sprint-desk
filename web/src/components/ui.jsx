@@ -1,13 +1,95 @@
-import { createContext, forwardRef, useContext } from 'react';
+import { createContext, forwardRef, useContext, useRef, useState } from 'react';
 import * as RTooltip from '@radix-ui/react-tooltip';
 import { Check } from 'lucide-react';
+import { toast } from 'sonner';
 import { cx, displayName, hue, initials } from '../lib/util.js';
 import { isMine, stateInfo, typeColor, typeIcon } from '../lib/workitems.js';
 
 export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
 
-export function Tip({ content, children, side = 'top', delay = 300 }) {
+/** A work item reference anywhere in the app: type icon and title, opening the item when clicked. */
+export function ItemLink({ item, className, iconSize = 10, children }) {
+  const app = useApp();
+  if (!item) return null;
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        app?.openItem?.(item.id);
+      }}
+      className={cx('group/link inline-flex max-w-full min-w-0 items-center gap-1.5 text-left', className)}
+    >
+      {item.type && <TypeIcon type={item.type} size={iconSize} />}
+      <Truncate className="min-w-0 decoration-1 underline-offset-2 group-hover/link:underline">{children ?? item.title}</Truncate>
+    </button>
+  );
+}
+
+/** "#123456" that copies itself, with the same tooltip everywhere. */
+export function CopyId({ id, className, inverted = false }) {
+  const copy = async (e) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(`#${id}`);
+      toast.success(`Copied #${id}`);
+    } catch {
+      toast.error('Clipboard unavailable');
+    }
+  };
+  return (
+    <Tip content={`Copy #${id}`}>
+      <button type="button" onClick={copy} className={cx('-mx-1 rounded px-1 font-mono', inverted ? 'hover:bg-bg/15' : 'hover:bg-hover hover:text-ink', className)}>
+        #{id}
+      </button>
+    </Tip>
+  );
+}
+
+const TIP_CLASS = 'z-[90] max-w-xs whitespace-pre-line rounded-lg border border-line-strong bg-raised px-2.5 py-1.5 text-[12px] text-ink shadow-xl shadow-black/20';
+
+/** True when an element's text is cut off by an ellipsis or a line clamp. */
+function isClipped(el) {
+  const cs = getComputedStyle(el);
+  if (cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) return true;
+  return !!cs.webkitLineClamp && cs.webkitLineClamp !== 'none' && el.scrollHeight > el.clientHeight + 1;
+}
+
+const TEXT_DELAY = 500;
+const ICON_DELAY = 1000;
+const CLAMP = { 2: 'line-clamp-2', 3: 'line-clamp-3' };
+
+/**
+ * Text that may be cut off. It truncates on one line (or clamps to `lines`), and when the text doesn't fit,
+ * resting on it for 500ms shows the full text in the usual tooltip. `tip` overrides the tooltip text.
+ */
+export const Truncate = forwardRef(function Truncate({ as: Tag = 'span', lines, tip, className, children, ...props }, ref) {
+  const [text, setText] = useState(null);
+  const own = useRef(null);
+  const setRef = (node) => {
+    own.current = node;
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+  };
+  return (
+    <RTooltip.Root delayDuration={TEXT_DELAY} open={text != null} onOpenChange={(o) => setText(o && own.current && isClipped(own.current) ? (tip ?? own.current.textContent.trim()) : null)}>
+      <RTooltip.Trigger asChild>
+        <Tag ref={setRef} className={cx(CLAMP[lines] || 'truncate', className)} {...props}>
+          {children}
+        </Tag>
+      </RTooltip.Trigger>
+      <RTooltip.Portal>
+        <RTooltip.Content side="top" sideOffset={6} className={TIP_CLASS}>
+          {text}
+        </RTooltip.Content>
+      </RTooltip.Portal>
+    </RTooltip.Root>
+  );
+});
+
+/** Tooltip. Text tooltips wait 500ms; `icon` (for icon-only buttons and links) waits 1000ms. */
+export function Tip({ content, children, side = 'top', icon = false, delay = icon ? ICON_DELAY : TEXT_DELAY }) {
   if (!content) return children;
   return (
     <RTooltip.Root delayDuration={delay}>
@@ -16,7 +98,7 @@ export function Tip({ content, children, side = 'top', delay = 300 }) {
         <RTooltip.Content
           side={side}
           sideOffset={6}
-          className="z-[90] max-w-xs whitespace-pre-line rounded-lg border border-line-strong bg-raised px-2.5 py-1.5 text-[12px] text-ink shadow-xl shadow-black/20"
+          className={TIP_CLASS}
         >
           {content}
         </RTooltip.Content>
@@ -111,7 +193,7 @@ export const Button = forwardRef(function Button({ variant = 'default', size = '
 
 export const IconButton = forwardRef(function IconButton({ label, className, children, active, ...props }, ref) {
   return (
-    <Tip content={label}>
+    <Tip content={label} icon>
       <button
         ref={ref}
         type="button"

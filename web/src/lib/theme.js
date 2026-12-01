@@ -10,6 +10,17 @@ export const SCHEMES = [
   { id: 'parchment', name: 'Parchment', blurb: 'Warm grey paper, serif type, sealing wax', light: ['#e4e1da', '#eeebe5', '#8b2e1f'], dark: ['#161514', '#1d1c1a', '#d9734f'] },
 ];
 
+/** Background texture for any scheme. "fibers" is generated in CSS; the rest are PNGs in web/public/textures. */
+export const TEXTURES = [
+  { id: 'none', name: 'None' },
+  { id: 'fibers', name: 'Fibers' },
+  { id: 'cream-pixels', name: 'Cream pixels' },
+  { id: 'cross-scratches', name: 'Cross scratches' },
+  { id: 'brushed-alum', name: 'Brushed' },
+  { id: 'brushed-alum-dark', name: 'Brushed, dark' },
+  { id: 'dark-stripes-light', name: 'Stripes' },
+];
+
 const MODES = ['system', 'light', 'dark'];
 
 /** Same mark as the top bar logo: three falling bars and an accent dot. */
@@ -39,7 +50,9 @@ function initialPrefs() {
   const legacy = read('sd:theme');
   const mode = read('sd:mode') || (legacy === 'dark' || legacy === 'light' ? legacy : 'system');
   const scheme = read('sd:scheme');
+  const texture = read('sd:texture');
   return {
+    texture: TEXTURES.some((t) => t.id === texture) ? texture : 'none',
     mode: MODES.includes(mode) ? mode : 'system',
     scheme: SCHEMES.some((s) => s.id === scheme) ? scheme : 'graphite',
   };
@@ -64,11 +77,13 @@ export function useThemePrefs() {
     const el = document.documentElement;
     el.classList.toggle('dark', dark);
     el.dataset.scheme = prefs.scheme;
+    el.dataset.texture = prefs.texture;
     const scheme = SCHEMES.find((s) => s.id === prefs.scheme) || SCHEMES[0];
     // The tile is always dark, so use each scheme's dark-mode accent.
     setFavicon(scheme.dark[2]);
     write('sd:mode', prefs.mode);
     write('sd:scheme', prefs.scheme);
+    write('sd:texture', prefs.texture);
   }, [dark, prefs]);
 
   return {
@@ -76,6 +91,7 @@ export function useThemePrefs() {
     dark,
     setMode: (mode) => setPrefs((p) => ({ ...p, mode })),
     setScheme: (scheme) => setPrefs((p) => ({ ...p, scheme })),
+    setTexture: (texture) => setPrefs((p) => ({ ...p, texture })),
     toggleDark: () => setPrefs((p) => ({ ...p, mode: dark ? 'light' : 'dark' })),
   };
 }

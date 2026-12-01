@@ -5,26 +5,15 @@ import { toast } from 'sonner';
 import { useSetState } from '../lib/api.js';
 import { cx } from '../lib/util.js';
 import { stateInfo } from '../lib/workitems.js';
+import { quickStates, workflowColumns } from '../lib/workflow.js';
 import { StateLabel, useApp } from './ui.jsx';
 
-const STORY_TYPES = new Set(['User Story', 'Product Backlog Item', 'Requirement']);
-
-/**
- * The short list of states worth one click. Each slot lists acceptable names in preference order,
- * and only names that exist for the item's type are offered.
- */
-export function quickStates(types, type) {
-  const states = types?.[type]?.states || {};
-  const finish = STORY_TYPES.has(type) ? ['Done', 'Closed'] : ['Closed', 'Done'];
-  const slots = [['New'], ['In Progress', 'Active'], ['Waiting for response'], ['Under Test in UAT'], finish];
-  return slots.map((names) => names.find((n) => states[n])).filter(Boolean);
-}
-
-export function StateMenu({ item, className, align = 'start' }) {
-  const { types } = useApp();
+/** `showChevron` keeps the chevron visible (the item panel); in dense rows it appears on hover. */
+export function StateMenu({ item, className, align = 'start', showChevron = false }) {
+  const { types, config } = useApp();
   const [open, setOpen] = useState(false);
   const setState = useSetState();
-  const options = quickStates(types, item.type);
+  const options = quickStates(workflowColumns(config, types), types, item.type);
   if (!options.length) return <StateLabel item={item} className={className} />;
 
   const choose = (state) => {
@@ -53,7 +42,7 @@ export function StateMenu({ item, className, align = 'start' }) {
           )}
         >
           <StateLabel item={item} />
-          <ChevronDown size={12} className="shrink-0 text-ink-3 opacity-0 transition-opacity group-hover/state:opacity-100 group-data-[state=open]/state:opacity-100" />
+          <ChevronDown size={12} className={cx('shrink-0 text-ink-3 transition-opacity group-hover/state:opacity-100 group-data-[state=open]/state:opacity-100', showChevron ? 'opacity-50' : 'opacity-0')} />
         </button>
       </Popover.Trigger>
       <Popover.Portal>

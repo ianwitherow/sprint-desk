@@ -77,6 +77,28 @@ Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `�
 - Filters: Hide done, Drive files to attach, and a text filter (type `#1234` + Enter to open any item).
 - Hover a row to copy a branch name or open it in ADO (see [Branch names](#branch-names)).
 
+## Focus
+
+Focus in the top-right switch (or `?view=focus`) is a calmer page for your own work: the one item in Now with a big clock, Log time and Mark done (which sets the last workflow column's state and unpins it), then Up next (your Next pins, then your open sprint work). **Start** on anything in Up next swaps it into Now and moves the current item to the top of Next; a running clock follows, logging the time so far. Below that, the whole sprint by feature, and on the side the workdays left, your counts per workflow column and the latest pushes.
+
+## Board
+
+Board in the top-right switch (Focus / Board / Tree / Week) (or `?view=board`) shows the sprint as columns. Drag a card to another column, or use its arrow buttons, to change its state in Azure DevOps (with Undo). The pin button pins it to Now, and dragging a card onto the Now/Next tray works too.
+
+- **Tasks / Stories**: Tasks shows the work you actually move (tasks, plus stories with no tasks in the sprint), each labeled with its story. Stories shows stories with their tasks rolled up as progress.
+- **Chips** across the top filter by Feature (or the topmost parent when there's no Feature). The person picker, text filter, Hide done and Drive filters apply as in the tree.
+
+### Workflow columns
+
+Settings → Workflow sets the columns, in order, and each column's states in preference order. Moving an item into a column sets the first of those states that its type has, so a "Done" column holding `Done, Closed` sets Done on stories and Closed on tasks (Task has no Done state). Items in a state no column lists go to the last column holding a state of the same category. The same columns make up the shortlist in every item's state menu. A new team starts with one column per Azure DevOps state category.
+
+## Working with items
+
+- **Right-click any item** (tree, board, tray, Focus, week grid, item panel) for Open, Open in ADO, Pin to Now / Add to Next / Unpin, start or stop the timer, change state, add to the sprint or move to the backlog, and copy (number and title, branch name, link).
+- **Sprint in or out**: in the item panel, the Iteration field moves an item into the current sprint or back to the backlog (with Undo); items outside the sprint show an "Add to sprint" button there.
+- **Search** (Ctrl+K and "+ Add") covers the selected team's area paths, sprint items first and then the most recently changed. An exact work item number opens anything.
+- **Feature filter**: the chips above the Board and Tree narrow both to one feature (or Epic, or top-level parent).
+
 ## Branch names
 
 Settings → Branch names controls the name Sprint Desk copies and suggests to Claude.
@@ -111,13 +133,14 @@ A private tray above the sprint tree. Drag rows into **Now** or **Next**, or sel
 
 - **Timer**: the play button on any Now row, child, week row or item panel (or `t` on the selected row). One timer at a time; it shows in the top bar. Stopping logs to the day(s) it ran, with Undo; a timer left running over 10 hours asks how much to log.
 - **Manual**: the hours chip on a Now row or "Log time" in the item panel (+15m/+30m/+1h/+2h or any amount, for a weekday or "any day").
-- **My week** (`w`, or the Sprint / My week switch; the expand button goes full screen): an editable grid per item or free-text label (Meetings, PR Reviews) with Mon to Fri, optional weekend, and a "Week" column for hours not tied to a day. Pinned items appear as empty rows. The summary is ready to paste, by item or rolled up by feature, rounded to quarter hours:
+- **My week** (`w`, or Week in the Tree / Board / Week switch at the top right; the expand button goes full screen): an editable grid per item or free-text label (Meetings, PR Reviews) with Mon to Fri, optional weekend, and a "Week" column for hours not tied to a day. Pinned items appear as empty rows. The summary is ready to paste, by item or rolled up by feature, rounded to quarter hours:
 
   ```
   Sprint 2026-24
   12 hours: #12350 Raise the attachment size limit
   6 hours: #12351 Checkout receipt template (New)
   ```
+- **Check-ins**: a running timer asks "Still working on this?" after an interval (Settings → Time tracking, 2 hours by default) and at the end of the day. Keep going, stop it at a time (when the prompt appeared, a suggested moment from your last push, Claude session activity or ADO update on the item, or any time), log a set amount, switch to a Now/Next item, or discard it. Esc or the X keeps it running and asks again later. Check-ins are stored with the timer, so they survive refreshes and closed tabs. If the computer sleeps while timing, it asks whether to count that time. Optional browser notifications for when the tab is in the background.
 - **History**: every past week with totals; click to open it. `?view=week` or `?view=week-full` opens the timesheet directly.
 
 Hours live in `timesheet.json` (gitignored). Set `SPRINT_DESK_DATA=<dir>` to keep focus/timesheet data elsewhere (handy for a test instance).

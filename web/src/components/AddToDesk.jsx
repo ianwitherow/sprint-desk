@@ -4,7 +4,7 @@ import { Command } from 'cmdk';
 import { Hourglass, Loader2, Plus } from 'lucide-react';
 import { useDebounced, useFind } from '../lib/api.js';
 import { cx } from '../lib/util.js';
-import { Tip, TypeIcon } from './ui.jsx';
+import { Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 
 const iterName = (p) => (p || '').split('\\').pop();
 
@@ -13,7 +13,8 @@ export function AddToDesk({ sprintItems, pinnedIds, onPin }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim(), 250);
-  const remote = useFind(q);
+  const { team } = useApp();
+  const remote = useFind(q, team);
   const needle = search.trim().toLowerCase().replace(/^#/, '');
   const pinned = new Set(pinnedIds);
 
@@ -22,7 +23,10 @@ export function AddToDesk({ sprintItems, pinnedIds, onPin }) {
     return sprintItems.filter((i) => String(i.id).includes(needle) || i.title.toLowerCase().includes(needle)).slice(0, 12);
   }, [needle, sprintItems]);
   const sprintIds = new Set(sprintItems.map((i) => i.id));
-  const otherHits = (remote.data?.matches || []).filter((m) => !sprintIds.has(m.id)).slice(0, 15);
+  const otherHits = (remote.data?.matches || [])
+    .filter((m) => !sprintIds.has(m.id))
+    .sort((a, b) => (b.changedDate || '').localeCompare(a.changedDate || ''))
+    .slice(0, 15);
 
   const pick = (id, lane) => {
     onPin(id, lane);
@@ -39,18 +43,18 @@ export function AddToDesk({ sprintItems, pinnedIds, onPin }) {
       <TypeIcon type={i.type} size={10} />
       <span className="w-[56px] shrink-0 font-mono text-[11.5px] text-ink-2">{i.id}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-ink">{i.title}</span>
+        <Truncate className="block text-ink">{i.title}</Truncate>
         {offSprint && (
-          <span className="block truncate text-[11px] text-ink-3">
+          <Truncate className="block text-[11px] text-ink-3">
             {iterName(i.iterationPath)}
             {i.path?.length ? ` · ${i.path[i.path.length - 1].title}` : ''} · {i.state}
-          </span>
+          </Truncate>
         )}
       </span>
       {pinned.has(i.id) ? (
         <span className="shrink-0 text-[11px] text-ink-3">on Desk</span>
       ) : (
-        <Tip content="Add to Next instead">
+        <Tip content="Add to Next instead" icon>
           <button
             type="button"
             onPointerDown={(e) => e.preventDefault()}

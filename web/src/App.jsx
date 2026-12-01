@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ChevronsDownUp, ChevronsUpDown, EyeOff, Moon, Paperclip, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
-import { ALL_REPOS, FAVORITE_REPOS, api, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSprint, useTeams, useTypes } from './lib/api.js';
+import { ALL_REPOS, FAVORITE_REPOS, api, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
+import { targetState, workflowColumns } from './lib/workflow.js';
 import { fmtHours, itemKey, useWeek, useWeekTotals, weekOf } from './lib/time.js';
 import { branchName, cx, displayName, load, save } from './lib/util.js';
 import { childrenMap, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
@@ -19,6 +20,8 @@ import { PatDialog, PatSetup } from './components/PatPrompt.jsx';
 import { FocusTray, isDragFrom, isItemDrag, readDrag } from './components/FocusTray.jsx';
 import { TimerPill, TimerProvider, useTimerControl } from './components/Time.jsx';
 import { WeekView } from './components/WeekView.jsx';
+import { GroupChips, SprintBoard, buildCards } from './components/SprintBoard.jsx';
+import { FocusView } from './components/FocusView.jsx';
 import { PersonPicker } from './components/PersonPicker.jsx';
 import { ReleaseNoteDialog } from './components/ReleaseNote.jsx';
 import { sessionsByItem, useSessions } from './components/Sessions.jsx';
@@ -51,7 +54,7 @@ export function App() {
   const reposQ = useRepos(ready);
   const [repo, setRepo] = useState('');
 
-  const [filters, setFilters] = useState(() => ({ hideDone: load('hideDone', false), needsDrive: load('needsDrive', false), text: '' }));
+  const [filters, setFilters] = useState(() => ({ hideDone: load('hideDone', false), needsDrive: load('needsDrive', false), group: load('group', null), text: '' }));
   // Whose work the sprint view shows: 'me' (default), 'all', 'unassigned', or a teammate's identity id.
   const [scopeKey, setScopeKey] = useState(() => load('scope', 'me'));
   const [savedCollapsed, setSavedCollapsed] = useState(() => new Set(load('collapsed', [])));
@@ -200,6 +203,13 @@ export function App() {
     });
   }, [items, byId]);
 
+  const treeCards = useMemo(
+    () => (types ? buildCards(items, { mode: 'tasks', types, scope, filters: { ...filters, group: null } }) : []),
+    [items, types, scope, filters],
+  );
+
+
+
   const copyBranch = useCallback(
     async (item) => {
       const ancestors = [];
@@ -275,6 +285,58 @@ export function App() {
     (id) => saveFocus.mutate({ now: focus.now.map((e) => e.id).filter((x) => x !== id), next: focus.next.map((e) => e.id).filter((x) => x !== id) }),
     [focus, saveFocus],
   );
+  // Focus view: make an item the one thing in Now, moving the current one to the top of Next.
+  const focusOn = useCallback(
+    (requested) => {
+      let id = requested;
+      const cover = focusInherited.get(id);
+      if (cover && !focusLane.has(id)) {
+        if (cover.lane === 'now') return;
+        id = cover.root;
+      }
+      const absorbed = descendantsOf(id);
+      const current = focus.now[0]?.id;
+      const keep = (x) => x !== id && !absorbed.has(x);
+      const now = focus.now.map((e) => e.id).filter((x) => keep(x) && x !== current);
+      const next = focus.next.map((e) => e.id).filter((x) => keep(x) && x !== current);
+      if (current != null && keep(current)) next.unshift(current);
+      saveFocus.mutate({ now: [id, ...now], next });
+    },
+    [focus, focusLane, focusInherited, descendantsOf, saveFocus],
+  );
+  const setItemState = useSetState();
+  const markDone = useCallback(
+    (item) => {
+      const cols = workflowColumns(config, types);
+      const state = cols.length ? targetState(cols[cols.length - 1], item, types) : null;
+      if (!state) {
+        toast.error(`No done state for a ${item.type}`, { description: 'Check the last column in Settings → Workflow.' });
+        return;
+      }
+      const before = { state: item.state, now: focus.now.map((e) => e.id), next: focus.next.map((e) => e.id) };
+      setItemState.mutate(
+        { id: item.id, state },
+        {
+          onSuccess: () => {
+            saveFocus.mutate({ now: before.now.filter((x) => x !== item.id), next: before.next });
+            toast.success(`#${item.id} marked ${state}`, {
+              description: item.title,
+              action: {
+                label: 'Undo',
+                onClick: () => {
+                  setItemState.mutate({ id: item.id, state: before.state });
+                  saveFocus.mutate({ now: before.now, next: before.next });
+                },
+              },
+            });
+          },
+          onError: (e) => toast.error(`Couldn't mark #${item.id} ${state}`, { description: e.message }),
+        },
+      );
+    },
+    [config, types, focus, saveFocus, setItemState],
+  );
+
   const togglePin = useCallback(
     (id, lane) => {
       if (focusLane.get(id) === lane) {
@@ -297,10 +359,19 @@ export function App() {
   const lookupItem = useCallback(
     (id) => {
       const item = byId.get(id) || extraItems?.find((i) => i.id === id);
-      const parentTitle = item ? byId.get(item.parentId)?.title || item.path?.at(-1)?.title || '' : '';
-      return { item, parentTitle };
+      const parent = item ? byId.get(item.parentId) || item.path?.at(-1) || null : null;
+      return { item, parent, parentTitle: parent?.title || '' };
     },
     [byId, extraItems],
+  );
+  // Now and Next items, offered as "Switch to" when the timer checks in.
+  const timerTargets = useMemo(
+    () =>
+      [...focus.now, ...focus.next]
+        .map((e) => lookupItem(e.id).item)
+        .filter(Boolean)
+        .map((i) => ({ key: itemKey(i.id), title: i.title, meta: { kind: 'item', id: i.id, title: i.title, type: i.type } })),
+    [focus, lookupItem],
   );
   const weekTotals = useWeekTotals();
   const weekTotal = [...weekTotals.values()].reduce((a, b) => a + b, 0);
@@ -346,7 +417,7 @@ export function App() {
   const sessions = useSessions(ready).data;
   const sessionsIdx = useMemo(() => sessionsByItem(sessions), [sessions]);
   const [releaseOpen, setReleaseOpen] = useState(() => new URLSearchParams(location.search).has('release-note'));
-  const [view, setView] = useState(() => (urlView?.startsWith('week') ? 'week' : load('view', 'sprint')));
+  const [view, setView] = useState(() => (urlView?.startsWith('week') ? 'week' : ['board', 'focus'].includes(urlView) ? urlView : load('view', 'sprint')));
   const [weekFull, setWeekFull] = useState(() => (urlView ? urlView === 'week-full' : load('weekFull', false)));
   const switchView = useCallback((v) => {
     setView(v);
@@ -457,8 +528,8 @@ export function App() {
   }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull]);
 
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx }),
-    [types, me, config, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem }),
+    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
@@ -502,8 +573,10 @@ export function App() {
   const viewToggle = (
     <div className="inline-flex rounded-lg border border-line bg-sunken p-0.5" role="tablist" aria-label="View">
       {[
-        ['sprint', 'Sprint'],
-        ['week', 'My week'],
+        ['focus', 'Focus'],
+        ['board', 'Board'],
+        ['sprint', 'Tree'],
+        ['week', 'Week'],
       ].map(([v, l]) => (
         <button
           key={v}
@@ -532,11 +605,12 @@ export function App() {
 
   return (
     <AppContext.Provider value={ctx}>
-      <TimerProvider enabled={ready} titleFor={titleFor}>
+      <TimerProvider enabled={ready} titleFor={titleFor} switchTargets={timerTargets}>
       <TimerHotkey selected={byId.get(selectedId)} />
       <div className="relative z-[1] flex h-full flex-col">
         <TopBar
-          timerPill={<TimerPill titleFor={titleFor} onOpen={openItem} />}
+          viewToggle={viewToggle}
+          timerPill={view === 'focus' ? null : <TimerPill titleFor={titleFor} onOpen={openItem} />}
           onReleaseNote={() => setReleaseOpen(true)}
           personPicker={
             config && <PersonPicker me={me} people={people} value={scopeKey} onChange={changeScope} onManage={() => setSettingsOpen(true)} />
@@ -552,11 +626,27 @@ export function App() {
           onTheme={theme.toggleDark}
           onSettings={() => setSettingsOpen(true)}
         />
+        {view === 'focus' ? (
+          <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">
+            <FocusView
+              items={items}
+              iteration={iteration}
+              focus={focus}
+              lookupItem={lookupItem}
+              weekTotals={weekTotals}
+              weekTotal={weekTotal}
+              loading={!focusQ.data || !sprintQ.data}
+              repo={repo}
+              onOpen={openItem}
+              onFocus={focusOn}
+              onDone={markDone}
+            />
+          </main>
+        ) : (
         <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_440px]">
           <section className="relative flex min-h-0 flex-col rounded-2xl border border-line bg-panel">
-            <div className="absolute top-4 right-5 z-[2]">{viewToggle}</div>
             {view === 'week' ? (
-              <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-12">{weekFull ? null : weekView('panel')}</div>
+              <div className="paper-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-6">{weekFull ? null : weekView('panel')}</div>
             ) : (
             <>
             <div className="space-y-5 border-b border-line px-6 pt-5 pb-4">
@@ -579,15 +669,25 @@ export function App() {
                 filters={filters}
                 setFilter={setFilter}
                 stats={stats}
-                onExpandAll={expandAll}
-                onCollapseAll={collapseAll}
+                onExpandAll={view === 'board' ? null : expandAll}
+                onCollapseAll={view === 'board' ? null : collapseAll}
                 onRefresh={() => sprintQ.refetch()}
                 refreshing={sprintQ.isFetching}
                 searchRef={searchRef}
               />
+              {view !== 'board' && treeCards.length > 0 && <GroupChips cards={treeCards} value={filters.group} onChange={(g) => setFilter('group', g)} />}
             </div>
+            {view === 'board' ? (
+              <div className="min-h-0 flex-1 px-4">
+                {sprintQ.isError ? (
+                  <Empty title="Couldn't load the sprint">{sprintQ.error.message}</Empty>
+                ) : (
+                  <SprintBoard items={items} scope={scope} filters={filters} onGroup={(g) => setFilter('group', g)} onOpen={openItem} />
+                )}
+              </div>
+            ) : (
             <div
-              className={cx('min-h-0 flex-1 overflow-y-auto px-4 transition-colors', unpinOver && 'bg-danger/5')}
+              className={cx('paper-scroll min-h-0 flex-1 overflow-y-auto px-4 transition-colors', unpinOver && 'bg-danger/5')}
               onDragOver={(e) => {
                 // A card dragged out of the tray and dropped on the tree is unpinned.
                 if (!isItemDrag(e) || isDragFrom(e, 'tree')) return;
@@ -620,11 +720,13 @@ export function App() {
                 />
               )}
             </div>
+            )}
             </>
             )}
           </section>
           {config && <PushFeed repos={reposQ.data} repo={repo} onRepo={changeRepo} config={config} onOpen={openItem} />}
         </main>
+        )}
       </div>
 
       {weekFull && view === 'week' && (

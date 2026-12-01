@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { ALL_REPOS, FAVORITE_REPOS, useSaveConfig } from '../lib/api.js';
 import { cx, timeAgo } from '../lib/util.js';
 import { Picker } from './Picker.jsx';
+import { Truncate } from './ui.jsx';
 
 const ACTIVE_DAYS = 30;
 
@@ -63,7 +64,7 @@ export function RepoPicker({ repos, value, onChange, config }) {
       trigger={
         <span className="flex items-center gap-2">
           {triggerIcon}
-          <span className="truncate">{label}</span>
+          <Truncate className="">{label}</Truncate>
         </span>
       }
       renderAction={(item, highlighted) =>

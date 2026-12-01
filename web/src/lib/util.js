@@ -71,6 +71,14 @@ export function sanitize(html) {
         el.removeAttribute(attr.name);
       }
     }
+    // ADO @mentions are links that only work inside ADO; show them as plain mention text.
+    if (el.tagName === 'A' && el.hasAttribute('data-vss-mention')) {
+      const span = doc.createElement('span');
+      span.className = 'mention';
+      span.textContent = '@' + displayName(el.textContent.replace(/^@/, ''));
+      el.replaceWith(span);
+      return;
+    }
     if (el.tagName === 'A') {
       el.setAttribute('target', '_blank');
       el.setAttribute('rel', 'noopener noreferrer');

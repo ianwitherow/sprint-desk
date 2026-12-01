@@ -15,6 +15,9 @@ const MIME = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
 };
 
 const cfg = loadConfig();
@@ -135,8 +138,25 @@ async function rowMeta(key, meta) {
   };
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
+
+/**
+ * When to next ask whether a timer is still running: the check-in interval from `from`, or the next end of day
+ * if that comes first. Null when both are turned off.
+ */
+function checkInFrom(from) {
+  const c = loadConfig();
+  const times = [];
+  if (c.timerCheckInHours > 0) times.push(from.getTime() + c.timerCheckInHours * 3600000);
+  if (c.timerEndOfDay) {
+    const [h, m] = c.timerEndOfDay.split(":").map(Number);
+    const eod = new Date(from.getFullYear(), from.getMonth(), from.getDate(), h, m);
+    if (eod <= from) eod.setDate(eod.getDate() + 1);
+    times.push(eod.getTime());
+  }
+  return times.length ? new Date(Math.min(...times)).toISOString() : null;
+}
 
 const routes = [
   [
@@ -270,7 +290,50 @@ const routes = [
         key: url.searchParams.get("key"),
       }),
   ],
-  ["GET", /^\/api\/timer$/, () => ({ timer: timesheet.getTimer() })],
+  ["GET", /^\/api\/timer$/, () => {
+    const timer = timesheet.getTimer();
+    // Timers started before check-ins existed get one counted from their start.
+    return { timer: timer && timer.checkInAt === undefined ? { ...timer, checkInAt: checkInFrom(new Date(timer.start)) } : timer };
+  }],
+  [
+    // Signs you were working on an item since `since`, newest first, to help pick when a timer really stopped.
+    "GET",
+    /^\/api\/timer\/activity$/,
+    async (req, url) => {
+      const id = Number(url.searchParams.get("id"));
+      const since = url.searchParams.get("since") || new Date(0).toISOString();
+      if (!id) throw new AdoError(400, "id is required");
+      const a = ado();
+      const cfg = loadConfig();
+      const me = await a.me();
+      const inRange = (at) => at && at >= since;
+      const events = [];
+      const [pushes, updates] = await Promise.all([
+        cfg.defaultRepo ? a.pushes(cfg.defaultRepo, 60).catch(() => null) : null,
+        a.request(`/${a.proj}/_apis/wit/workItems/${id}/updates?$top=200&api-version=7.1`).catch(() => null),
+      ]);
+      for (const p of pushes?.pushes || []) {
+        if (p.pushedBy?.id !== me.id || !inRange(p.date)) continue;
+        const branch = p.refs.find((r) => r.name.includes(String(id))) || (p.commits.some((c) => c.message?.includes(`#${id}`)) ? p.refs[0] : null);
+        if (branch) events.push({ kind: "push", at: p.date, label: `Pushed ${branch.name}` });
+      }
+      const changedAt = (u) => u.fields?.["System.ChangedDate"]?.newValue;
+      const mine = (updates?.value || []).filter((u) => u.revisedBy?.id === me.id && inRange(changedAt(u)));
+      if (mine.length) events.push({ kind: "ado", at: changedAt(mine[mine.length - 1]), label: "Updated it in Azure DevOps" });
+      for (const s of listSessions()) {
+        if (!s.items?.some((i) => i.id === id)) continue;
+        const at = s.lastActivity || s.lastSeen;
+        if (inRange(at)) events.push({ kind: "claude", at, label: `Claude session: ${s.note || s.title || "untitled"}` });
+      }
+      return events.sort((x, y) => y.at.localeCompare(x.at)).slice(0, 4);
+    },
+  ],
+  ["POST", /^\/api\/timer\/snooze$/, () => timesheet.snoozeTimer(checkInFrom(new Date()))],
+  [
+    "POST",
+    /^\/api\/timer\/shift$/,
+    async (req) => timesheet.shiftTimer(Number((await json(req)).ms) || 0),
+  ],
   [
     "POST",
     /^\/api\/timer\/start$/,
@@ -279,6 +342,7 @@ const routes = [
       return timesheet.startTimer({
         ...b,
         meta: await rowMeta(b.key || "", b.meta),
+        checkInAt: checkInFrom(new Date()),
       });
     },
   ],
@@ -348,7 +412,7 @@ const routes = [
   [
     "GET",
     /^\/api\/find$/,
-    (req, url) => ado().findWork(url.searchParams.get("q") || "", 30),
+    (req, url) => ado().findWork(url.searchParams.get("q") || "", 30, { team: url.searchParams.get("team") || loadConfig().team }),
   ],
   [
     "GET",
@@ -387,6 +451,32 @@ const routes = [
           : {}),
       });
       res.end(buffer);
+    },
+  ],
+  [
+    // Moves an item into the team's current sprint or out to its backlog; an iteration path is accepted for Undo.
+    "POST",
+    /^\/api\/workitem\/(\d+)\/iteration$/,
+    async (req, url, m) => {
+      const { to, team } = await json(req);
+      const a = ado();
+      const t = team || loadConfig().team;
+      let path;
+      let label;
+      if (to === "current") {
+        const { iteration } = await a.resolveIteration(t, "current");
+        path = iteration.path;
+        label = iteration.name;
+      } else if (to === "backlog") {
+        path = (await a.teamSettings(t)).backlogIteration;
+        label = "the backlog";
+      } else if (typeof to === "string" && to.includes("\\")) {
+        path = to;
+        label = to.split("\\").pop();
+      } else {
+        throw new AdoError(400, 'to must be "current", "backlog" or an iteration path');
+      }
+      return { ...(await a.setIteration(Number(m[1]), path)), label };
     },
   ],
   [

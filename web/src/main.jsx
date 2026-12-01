@@ -22,7 +22,7 @@ window.addEventListener('drop', (e) => e.preventDefault());
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <Tooltip.Provider delayDuration={300} skipDelayDuration={150}>
+      <Tooltip.Provider delayDuration={500} skipDelayDuration={150}>
         <App />
         <Toaster
           position="bottom-center"

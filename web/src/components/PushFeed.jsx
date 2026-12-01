@@ -3,7 +3,7 @@ import { GitBranch, Radio, RefreshCw, Search, X } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS, usePushes } from '../lib/api.js';
 import { cx, dayLabel, displayName, load, save, splitRefs, timeAgo } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
-import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, useApp } from './ui.jsx';
+import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, Truncate, useApp } from './ui.jsx';
 import { RepoPicker } from './RepoPicker.jsx';
 
 const GROUP_GAP_MS = 3 * 60 * 60 * 1000;
@@ -28,7 +28,7 @@ function groupPushes(pushes) {
   return out;
 }
 
-const CommitMessage = forwardRef(function CommitMessage({ message, onOpen, ...props }, ref) {
+export const CommitMessage = forwardRef(function CommitMessage({ message, onOpen, ...props }, ref) {
   const { sprintIds } = useApp();
   const first = (message || '').split('\n')[0];
   return (
@@ -62,7 +62,7 @@ function CommitList({ commits, pushedBy, onOpen }) {
           <a href={c.url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-mono text-[11.5px] text-ink-3 hover:text-accent-text">
             {c.id.slice(0, 7)}
           </a>
-          <Tip content={c.message + (c.author && c.author !== pushedBy.displayName ? `\n\nAuthor: ${c.author}` : '')} side="left" delay={600}>
+          <Tip content={c.message + (c.author && c.author !== pushedBy.displayName ? `\n\nAuthor: ${c.author}` : '')} side="left">
             <CommitMessage message={c.message} onOpen={onOpen} />
           </Tip>
         </li>
@@ -124,7 +124,7 @@ function Push({ push, multiRepo, fresh, onOpen }) {
       </div>
       <div className="min-w-0">
         <div className="flex items-baseline gap-2">
-          <span className="truncate text-[13px] font-semibold text-ink">{displayName(push.pushedBy.displayName)}</span>
+          <Truncate className="text-[13px] font-semibold text-ink">{displayName(push.pushedBy.displayName)}</Truncate>
           <Tip content={new Date(push.date).toLocaleString()}>
             <span className="ml-auto shrink-0 text-[11.5px] text-ink-3 tabular-nums">
               {push.ids.length > 1 && <span className="mr-1">{push.ids.length} pushes ·</span>}
@@ -133,12 +133,12 @@ function Push({ push, multiRepo, fresh, onOpen }) {
           </Tip>
         </div>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[12px]">
-          {multiRepo && push.repo && <span className="truncate text-ink-3">{push.repo.name}</span>}
+          {multiRepo && push.repo && <Truncate className="text-ink-3">{push.repo.name}</Truncate>}
           {push.refs.map((r) => {
             const content = (
               <>
                 <GitBranch size={11} className="shrink-0" />
-                <span className="truncate">{r.name}</span>
+                <Truncate className="">{r.name}</Truncate>
                 {r.created && <span className="font-sans text-[10px] font-semibold text-ok uppercase">new</span>}
               </>
             );
@@ -243,7 +243,7 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen }) {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4">
+      <div className="paper-scroll min-h-0 flex-1 overflow-y-auto px-4">
         {q.isLoading ? (
           <div className="space-y-5 py-4">
             {Array.from({ length: 6 }, (_, i) => (

@@ -1,0 +1,296 @@
+import { useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, Paperclip, Pin, PinOff } from 'lucide-react';
+import { toast } from 'sonner';
+import { useSetState } from '../lib/api.js';
+import { cx, load, save } from '../lib/util.js';
+import { childrenMap, groupKey, groupNodeOf, inScope, isDone } from '../lib/workitems.js';
+import { columnColor, columnIndex, targetState, workflowColumns } from '../lib/workflow.js';
+import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
+import { Avatar, CopyId, ItemLink, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { ItemContextMenu } from './ItemContextMenu.jsx';
+
+const CONTAINERS = new Set(['Epic', 'Feature']);
+const GROUP_COLORS = ['#e8590c', '#0ca678', '#7048e8', '#d6336c', '#1c7ed6', '#868e96', '#f59f00', '#15aabf'];
+
+export function hashColor(name) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return GROUP_COLORS[Math.abs(h) % GROUP_COLORS.length];
+}
+
+function matchesText(item, text) {
+  if (!text) return true;
+  return `${item.id} ${item.title} ${item.tags.join(' ')} ${item.assignedTo?.displayName || ''}`.toLowerCase().includes(text);
+}
+
+/**
+ * Board cards. "tasks": the leaves of the sprint, so a story whose tasks are in the sprint shows as its tasks.
+ * "stories": stories (and tasks with no story in the sprint), with their tasks rolled up as progress.
+ */
+export function buildCards(items, { mode, types, scope, filters }) {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const kids = childrenMap(items.filter((i) => i.inSprint));
+  const text = filters.text.trim().toLowerCase().replace(/^#(?=\d+$)/, '');
+  const cards = [];
+  for (const item of items) {
+    if (!item.inSprint || CONTAINERS.has(item.type)) continue;
+    const children = kids.get(item.id) || [];
+    const parent = byId.get(item.parentId);
+    const parentIsWork = parent && parent.inSprint && !CONTAINERS.has(parent.type);
+    if (mode === 'tasks' ? children.length : parentIsWork) continue;
+    const people = mode === 'stories' ? [item, ...children] : [item];
+    if (!people.some((p) => inScope(scope, p))) continue;
+    if (!matchesText(item, text) && !(mode === 'stories' && children.some((c) => matchesText(c, text)))) continue;
+    if (filters.hideDone && isDone(types, item)) continue;
+    if (filters.needsDrive && !item.driveLinks.some((l) => !l.attachments.length)) continue;
+    cards.push({
+      item,
+      group: groupNodeOf(item, byId)?.title || 'No parent',
+      groupKey: groupKey(groupNodeOf(item, byId)),
+      groupNode: groupNodeOf(item, byId),
+      parent: mode === 'tasks' && parent && !CONTAINERS.has(parent.type) ? parent : null,
+      progress: mode === 'stories' && children.length ? { done: children.filter((c) => isDone(types, c)).length, total: children.length } : null,
+    });
+  }
+  return cards;
+}
+
+function Card({ card, columns, col, onOpen, onMove, showOwner }) {
+  const { item } = card;
+  const { focusLane, focusInherited, pin, unpin } = useApp();
+  const lane = focusLane.get(item.id);
+  const covered = !lane && focusInherited.get(item.id);
+  const inNow = lane === 'now' || covered?.lane === 'now';
+  const prev = columns[col - 1];
+  const next = columns[col + 1];
+  const drive = item.driveLinks?.length ? { done: item.driveLinks.filter((l) => l.attachments.length).length, total: item.driveLinks.length } : null;
+  const stop = (fn) => (e) => {
+    e.stopPropagation();
+    fn();
+  };
+
+  return (
+    <ItemContextMenu item={item}>
+    <div
+      draggable
+      onDragStart={(e) => dragItem(e, item.id, 'board')}
+      onClick={() => onOpen(item.id)}
+      className={cx(
+        'group/card cursor-pointer rounded-xl border bg-raised p-3 shadow-sm transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-md',
+        inNow ? 'border-accent-text/70 ring-1 ring-accent-text/40' : 'border-line',
+      )}
+    >
+      <div className="flex items-center gap-1.5 text-[11.5px] text-ink-3">
+        <span className="size-1.5 shrink-0 rounded-full" style={{ background: hashColor(card.group) }} />
+        <span className="min-w-0 flex-1">{card.groupNode ? <ItemLink item={card.groupNode} iconSize={8} className="hover:text-ink" /> : card.group}</span>
+        <CopyId id={item.id} className="text-[11px]" />
+      </div>
+      <Truncate as="div" lines={3} className="mt-1.5 text-[13.5px] leading-snug font-medium text-ink">{item.title}</Truncate>
+      {card.parent && (
+        <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11.5px] text-ink-3">
+          in <ItemLink item={card.parent} iconSize={9} className="hover:text-ink" />
+        </div>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+        <TypeIcon type={item.type} size={11} />
+        {item.state !== columns[col].states[0] && <StateLabel item={item} className="text-[11.5px]" />}
+        {card.progress && (
+          <span className="font-mono text-[11px] text-ink-3">
+            {card.progress.done}/{card.progress.total} tasks
+          </span>
+        )}
+        {drive && (
+          <span
+            className={cx(
+              'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px]',
+              drive.done < drive.total ? 'bg-warn-soft text-warn' : 'bg-ok-soft text-ok',
+            )}
+          >
+            <Paperclip size={11} /> {drive.done}/{drive.total}
+          </span>
+        )}
+        {showOwner && <span className="ml-auto">{item.assignedTo ? <Avatar person={item.assignedTo} size={20} /> : <span className="text-[11px] text-ink-3">Unassigned</span>}</span>}
+      </div>
+      <div className="mt-2.5 flex items-center gap-1.5 border-t border-line pt-2.5">
+        <Tip icon content={covered ? `Covered by pinned #${covered.root}` : lane ? `Unpin from ${lane === 'now' ? 'Now' : 'Next'}` : 'Pin to Now'}>
+          <button
+            type="button"
+            aria-label={lane ? 'Unpin' : 'Pin to Now'}
+            disabled={!!covered}
+            onClick={stop(() => (lane ? unpin(item.id) : pin(item.id, 'now')))}
+            className={cx(
+              'flex size-8 items-center justify-center rounded-lg border transition-colors disabled:cursor-default',
+              inNow ? 'border-accent-text/60 bg-accent-soft text-accent-text' : lane ? 'border-line-strong text-ink-2' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink',
+            )}
+          >
+            {lane === 'now' ? <PinOff size={15} /> : <Pin size={15} />}
+          </button>
+        </Tip>
+        {prev && (
+          <Tip content={`Back to ${prev.name}`} icon>
+            <button
+              type="button"
+              aria-label={`Back to ${prev.name}`}
+              onClick={stop(() => onMove(item, col - 1))}
+              className="flex size-8 items-center justify-center rounded-lg border border-line text-ink-3 transition-colors hover:border-line-strong hover:text-ink"
+            >
+              <ArrowLeft size={15} />
+            </button>
+          </Tip>
+        )}
+        {next && (
+          <button
+            type="button"
+            onClick={stop(() => onMove(item, col + 1))}
+            className="ml-auto inline-flex h-8 min-w-0 items-center gap-1.5 rounded-lg bg-ink px-3 text-[12.5px] font-medium text-bg transition-opacity hover:opacity-85"
+          >
+            <Truncate className="">{next.name}</Truncate> <ArrowRight size={14} className="shrink-0" />
+          </button>
+        )}
+      </div>
+    </div>
+    </ItemContextMenu>
+  );
+}
+
+/** Feature filter chips, shared by the Board and the Tree. `cards` come from buildCards; `value` is a group key. */
+export function GroupChips({ cards, value, onChange, className }) {
+  const groups = useMemo(() => {
+    const m = new Map();
+    for (const c of cards) {
+      const g = m.get(c.groupKey) || { key: c.groupKey, title: c.group, count: 0 };
+      g.count++;
+      m.set(c.groupKey, g);
+    }
+    return [...m.values()].sort((a, b) => (a.key === 'none') - (b.key === 'none') || a.title.localeCompare(b.title));
+  }, [cards]);
+  const active = groups.some((g) => g.key === value) ? value : null;
+  const chip = (key, label, count, color) => (
+    <button
+      key={key ?? 'all'}
+      type="button"
+      aria-pressed={active === key}
+      onClick={() => onChange(key)}
+      className={cx(
+        'inline-flex h-7 max-w-[220px] items-center gap-1.5 rounded-full border px-3 text-[12.5px] transition-colors',
+        active === key ? 'border-ink bg-ink text-bg' : 'border-line bg-raised text-ink-2 hover:border-line-strong hover:text-ink',
+      )}
+    >
+      {color && <span className="size-1.5 shrink-0 rounded-full" style={{ background: color }} />}
+      <Truncate>{label}</Truncate>
+      <span className={cx('font-mono text-[11px]', active === key ? 'opacity-70' : 'text-ink-3')}>{count}</span>
+    </button>
+  );
+  return (
+    <div className={cx('flex min-w-0 flex-wrap gap-1.5', className)}>
+      {chip(null, 'All work', cards.length)}
+      {groups.map((g) => chip(g.key, g.title, g.count, hashColor(g.title)))}
+    </div>
+  );
+}
+
+export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
+  const { types, config } = useApp();
+  const columns = workflowColumns(config, types);
+  const [mode, setMode] = useState(() => load('boardMode', 'tasks'));
+  const [over, setOver] = useState(null);
+  const setState = useSetState();
+
+  const cards = useMemo(() => buildCards(items, { mode, types, scope, filters }), [items, mode, types, scope, filters]);
+  const group = filters.group && cards.some((c) => c.groupKey === filters.group) ? filters.group : null;
+  const shown = group ? cards.filter((c) => c.groupKey === group) : cards;
+  const byColumn = columns.map(() => []);
+  for (const c of shown) {
+    const i = columnIndex(columns, c.item, types);
+    if (i >= 0) byColumn[i].push(c);
+  }
+
+  const move = (item, col, quiet = false) => {
+    const column = columns[col];
+    const state = targetState(column, item, types);
+    if (!state) {
+      toast.error(`"${column.name}" has no state for a ${item.type}`, { description: 'Add one in Settings → Workflow.' });
+      return;
+    }
+    if (state === item.state) return;
+    const from = item.state;
+    setState.mutate(
+      { id: item.id, state },
+      {
+        onSuccess: () =>
+          !quiet &&
+          toast.success(`#${item.id} moved to ${state}`, {
+            description: `was ${from}`,
+            action: { label: 'Undo', onClick: () => setState.mutate({ id: item.id, state: from }) },
+          }),
+        onError: (e) => toast.error(`Couldn't move #${item.id} to ${state}`, { description: e.message }),
+      },
+    );
+  };
+
+  return (
+    <div className="flex h-full min-h-0 flex-col pt-4 pb-4">
+      <div className="mb-3 flex items-start gap-3 px-2">
+        <GroupChips cards={cards} value={filters.group} onChange={onGroup} className="flex-1" />
+        <div role="radiogroup" aria-label="Cards" className="inline-flex shrink-0 rounded-lg border border-line bg-sunken p-0.5">
+          {[
+            ['tasks', 'Tasks'],
+            ['stories', 'Stories'],
+          ].map(([id, label]) => (
+            <Tip key={id} content={id === 'tasks' ? 'The work you move: tasks, and stories without tasks' : 'Stories, with their tasks as progress'}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={mode === id}
+                onClick={() => (setMode(id), save('boardMode', id))}
+                className={cx('h-7 rounded-md px-3 text-[12.5px] font-medium transition-colors', mode === id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink')}
+              >
+                {label}
+              </button>
+            </Tip>
+          ))}
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-2 pb-1">
+        {columns.map((c, i) => (
+          <section
+            key={c.name + i}
+            aria-label={c.name}
+            onDragOver={(e) => {
+              if (!isItemDrag(e) || !isDragFrom(e, 'board')) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              setOver(i);
+            }}
+            onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setOver(null)}
+            onDrop={(e) => {
+              setOver(null);
+              const d = readDrag(e);
+              const card = d && cards.find((x) => x.item.id === d.id);
+              if (card) {
+                e.preventDefault();
+                move(card.item, i);
+              }
+            }}
+            className={cx(
+              'flex w-[260px] min-w-[220px] shrink-0 flex-col rounded-2xl border bg-sunken/70 transition-colors xl:w-auto xl:flex-1',
+              over === i ? 'border-accent-text/60 bg-accent-soft/40' : 'border-transparent',
+            )}
+          >
+            <header className="flex items-center gap-2 px-3 pt-3 pb-2">
+              <span className="size-2 rounded-full" style={{ background: columnColor(c, types) }} />
+              <span className="text-[13px] font-semibold text-ink">{c.name}</span>
+              <span className="rounded-full bg-raised px-1.5 font-mono text-[11px] text-ink-3">{byColumn[i].length}</span>
+            </header>
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
+              {byColumn[i].map((card) => (
+                <Card key={card.item.id} card={card} columns={columns} col={i} onOpen={onOpen} onMove={move} showOwner={scope.kind !== 'person'} />
+              ))}
+              {!byColumn[i].length && <div className="rounded-xl border border-dashed border-line-strong/70 px-3 py-6 text-center text-[12px] text-ink-3">Drop work here</div>}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}

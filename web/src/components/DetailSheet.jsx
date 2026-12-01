@@ -1,13 +1,12 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import {
-  ArrowDown, ArrowUp, Check, ChevronRight, CloudUpload, Copy, Download, ExternalLink, File, FileText, Folder, GitBranch, Maximize2, Minimize2, SquareArrowOutUpRight,
-  Loader2, MessageSquare, Paperclip, Pin, PinOff, Presentation, Sheet, X,
-} from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, File, FileText, Folder, GitBranch, Hash, Link2, Loader2, Maximize2, MessageSquare, Minimize2, Paperclip, Pin, PinOff, Presentation, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
 import { attachmentUrl, useAttach, useWorkItem } from '../lib/api.js';
 import { branchName, cx, displayName, fmtSize, sanitize, timeAgo } from '../lib/util.js';
-import { Avatar, Button, Empty, IconButton, SectionLabel, Skeleton, Tip, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, Button, CopyId, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { ItemContextMenu } from './ItemContextMenu.jsx';
+import { IterationMenu, MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { StateMenu } from './StateMenu.jsx';
 import { SessionsSection } from './Sessions.jsx';
 import { LogHours, TimerButton } from './Time.jsx';
@@ -121,7 +120,7 @@ function DriveCard({ link, itemId }) {
           {link.attachments.map((a) => (
             <li key={a.url} className="flex items-center gap-2 text-[13px]">
               <Check size={14} className="text-ok" />
-              <a href={attachmentUrl(a.url, a.name)} className="min-w-0 truncate text-ink hover:text-accent-text">{a.name}</a>
+              <Truncate as="a" href={attachmentUrl(a.url, a.name)} className="min-w-0 text-ink hover:text-accent-text">{a.name}</Truncate>
               <span className="text-[11.5px] text-ink-3">{fmtSize(a.size)}</span>
             </li>
           ))}
@@ -205,7 +204,7 @@ function Attachments({ item }) {
           {others.map((a) => (
             <li key={a.url} className="flex items-center gap-3 bg-raised px-3 py-2 text-[13px]">
               <Paperclip size={14} className="text-ink-3" />
-              <a href={attachmentUrl(a.url, a.name)} className="min-w-0 flex-1 truncate hover:text-accent-text">{a.name}</a>
+              <Truncate as="a" href={attachmentUrl(a.url, a.name)} className="min-w-0 flex-1 hover:text-accent-text">{a.name}</Truncate>
               <span className="text-[11.5px] text-ink-3">{fmtSize(a.size)}</span>
             </li>
           ))}
@@ -246,6 +245,7 @@ function Body({ item, onOpen }) {
   ];
   const familyHours = logTargets.reduce((a, t) => a + (weekTotals.get(t.key) || 0), 0);
   const branch = branchName(config, item);
+  const [copyOpen, setCopyOpen] = useState(false);
   const copy = async (text, label) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -255,9 +255,9 @@ function Body({ item, onOpen }) {
     }
   };
   const meta = [
-    ['State', <StateMenu item={item} />],
-    ['Assigned', <span className="flex min-w-0 items-center gap-2"><Avatar person={item.assignedTo} size={20} /><span className="truncate">{displayName(item.assignedTo?.displayName) || 'Unassigned'}</span></span>],
-    ['Iteration', item.iterationPath.split('\\').pop()],
+    ['State', <StateMenu item={item} showChevron />],
+    ['Assigned', <span className="flex min-w-0 items-center gap-2"><Avatar person={item.assignedTo} size={20} /><Truncate className="">{displayName(item.assignedTo?.displayName) || 'Unassigned'}</Truncate></span>],
+    ['Iteration', <IterationMenu item={item} />],
     item.effort != null && ['Effort', item.effort],
     item.remainingWork != null && ['Remaining', `${item.remainingWork}h`],
     item.priority != null && ['Priority', item.priority],
@@ -270,15 +270,7 @@ function Body({ item, onOpen }) {
       <div className="flex items-center gap-2 text-[12px] font-medium text-ink-3">
         <TypeIcon type={item.type} size={12} />
         <span>{item.type}</span>
-        <Tip content={`Copy #${item.id}`}>
-          <button
-            type="button"
-            onClick={() => copy(`#${item.id}`, 'work item number')}
-            className="-mx-1 rounded px-1 font-mono hover:bg-hover hover:text-ink"
-          >
-            #{item.id}
-          </button>
-        </Tip>
+        <CopyId id={item.id} />
       </div>
       <h2 className="mt-2 font-display text-[28px] font-medium leading-[1.15] tracking-[-0.015em] text-ink [font-variation-settings:'opsz'_72]">{item.title}</h2>
       {item.tags.length > 0 && (
@@ -302,14 +294,26 @@ function Body({ item, onOpen }) {
         <Button variant="primary" href={item.url}>
           Open in Azure DevOps <ExternalLink size={13} />
         </Button>
-        <Tip content={branch}>
-          <Button onClick={() => copy(branch, 'branch name')}>
-            <GitBranch size={14} /> Copy branch
-          </Button>
-        </Tip>
-        <Button onClick={() => copy(`#${item.id} ${item.title}`, 'reference')}>
-          <Copy size={13} /> Copy #{item.id}
-        </Button>
+        <MenuPopover
+          open={copyOpen}
+          onOpenChange={setCopyOpen}
+          heading="Copy"
+          trigger={
+            <Button>
+              <Copy size={13} /> Copy <ChevronDown size={13} className="-mr-0.5 text-ink-3" />
+            </Button>
+          }
+        >
+          <MenuItem icon={<GitBranch size={15} className="shrink-0 text-ink-3" />} hint={branch} onClick={() => (setCopyOpen(false), copy(branch, 'branch name'))}>
+            Branch name
+          </MenuItem>
+          <MenuItem icon={<Hash size={15} className="shrink-0 text-ink-3" />} hint={`#${item.id} ${item.title}`} onClick={() => (setCopyOpen(false), copy(`#${item.id} ${item.title}`, 'reference'))}>
+            Number and title
+          </MenuItem>
+          <MenuItem icon={<Link2 size={15} className="shrink-0 text-ink-3" />} hint="Azure DevOps link" onClick={() => (setCopyOpen(false), copy(item.url, 'link'))}>
+            Link
+          </MenuItem>
+        </MenuPopover>
         {cover ? (
           <Tip content="Pinning a parent covers everything under it">
             <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-dashed border-line-strong px-3 text-[12.5px] text-ink-3">
@@ -371,15 +375,17 @@ function Body({ item, onOpen }) {
         <Section title="Children" count={item.children.length}>
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
             {item.children.map((c) => (
-              <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_150px_24px] items-center gap-3 bg-raised pr-3 text-[13px] hover:bg-hover">
+              <ItemContextMenu key={c.id} item={c}>
+              <li className="grid grid-cols-[minmax(0,1fr)_150px_24px] items-center gap-3 bg-raised pr-3 text-[13px] hover:bg-hover">
                 <button type="button" onClick={() => onOpen(c.id)} className="grid min-w-0 grid-cols-[22px_64px_minmax(0,1fr)] items-center gap-3 py-2 pl-3 text-left">
                   <TypeIcon type={c.type} size={11} />
                   <span className="font-mono text-[11.5px] text-ink-2">{c.id}</span>
-                  <span className="truncate">{c.title}</span>
+                  <Truncate className="">{c.title}</Truncate>
                 </button>
                 <StateMenu item={c} className="max-w-full" />
                 <Avatar person={c.assignedTo} size={22} />
               </li>
+              </ItemContextMenu>
             ))}
           </ul>
         </Section>
@@ -441,7 +447,7 @@ export function DetailSheet({ id, onClose, onOpen, onStep, full, onToggleFull })
                   {i > 0 && <ChevronRight size={13} className="shrink-0 text-ink-3" />}
                   <button type="button" onClick={() => onOpen(a.id)} className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ink-2 hover:bg-hover hover:text-ink">
                     <TypeIcon type={a.type} size={10} />
-                    <span className="max-w-[220px] truncate">{a.title}</span>
+                    <Truncate className="max-w-[220px]">{a.title}</Truncate>
                   </button>
                 </span>
               ))}
@@ -463,7 +469,7 @@ export function DetailSheet({ id, onClose, onOpen, onStep, full, onToggleFull })
               <X size={17} />
             </IconButton>
           </div>
-          <div className={cx('min-h-0 flex-1 overflow-y-auto pt-6 pb-16', full ? 'px-[max(28px,calc((100vw-960px)/2))]' : 'px-7')}>
+          <div className={cx('paper-scroll min-h-0 flex-1 overflow-y-auto pt-6 pb-16', full ? 'px-[max(28px,calc((100vw-960px)/2))]' : 'px-7')}>
             {q.isLoading ? (
               <div className="space-y-4">
                 <Skeleton className="h-4 w-32" />

@@ -5,7 +5,8 @@ import { useWorkItem } from '../lib/api.js';
 import { fmtHours, itemKey } from '../lib/time.js';
 import { cx, load, save } from '../lib/util.js';
 import { isMine, stateInfo } from '../lib/workitems.js';
-import { Avatar, IconButton, Tip, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, IconButton, ItemLink, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { StateMenu } from './StateMenu.jsx';
 import { LogHours, TimerButton } from './Time.jsx';
 import { SessionBadge } from './Sessions.jsx';
@@ -70,7 +71,7 @@ function useDropZone(lane, onPin) {
   return { over, before, handlers };
 }
 
-function NowRow({ entry, item, parentTitle, expanded, onExpand, selected, dropLine, weekTotals, onOpen, onPin, onUnpin, onCopyBranch }) {
+function NowRow({ entry, item, parent, parentTitle, expanded, onExpand, selected, dropLine, weekTotals, onOpen, onPin, onUnpin, onCopyBranch }) {
   const { types, me, sessionsIdx, sprintIds } = useApp();
   const offSprint = item && !sprintIds?.has(item.id);
   const children = (useWorkItem(entry.id).data?.children || []).filter((c) => stateInfo(types, c).category !== 'removed');
@@ -92,6 +93,7 @@ function NowRow({ entry, item, parentTitle, expanded, onExpand, selected, dropLi
     : [];
 
   return (
+    <ItemContextMenu item={item}>
     <div data-focus-id={entry.id} className="relative">
       {dropLine && <span className="absolute -top-px right-2 left-2 z-[1] h-0.5 rounded-full bg-accent" />}
       <div
@@ -108,7 +110,7 @@ function NowRow({ entry, item, parentTitle, expanded, onExpand, selected, dropLi
         <div className="flex h-9 min-w-0 items-center gap-2">
           {item ? <TypeIcon type={item.type} size={10} /> : <span className="size-[18px] rounded-md bg-sunken" />}
           <span className="shrink-0 font-mono text-[11px] text-ink-2">{entry.id}</span>
-          <span className="min-w-0 truncate text-[13px] font-medium text-ink">{item?.title || 'Loading...'}</span>
+          <Truncate className="min-w-0 text-[13px] font-medium text-ink">{item?.title || 'Loading...'}</Truncate>
           <SessionBadge entries={sessionsIdx?.get(entry.id)} />
           {offSprint && <OffSprint item={item} />}
           {!expanded && children.length > 0 && (
@@ -167,7 +169,13 @@ function NowRow({ entry, item, parentTitle, expanded, onExpand, selected, dropLi
           >
             <div className="mb-1 ml-[15px] border-l border-accent/50 pt-1 pb-2 pl-4">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-3">
-                {parentTitle && <span className="truncate">in {parentTitle}</span>}
+                {parent?.id ? (
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    in <ItemLink item={parent} className="hover:text-ink" />
+                  </span>
+                ) : (
+                  parentTitle && <Truncate className="">in {parentTitle}</Truncate>
+                )}
                 <span>{sinceLabel(entry.since)}</span>
                 <span className="ml-auto flex items-center gap-0.5">
                   <IconButton label="Open details" className="size-7" onClick={() => onOpen(entry.id)}>
@@ -198,7 +206,7 @@ function NowRow({ entry, item, parentTitle, expanded, onExpand, selected, dropLi
                         <span className="flex min-w-0 items-center gap-2">
                           <TypeIcon type={c.type} size={9} />
                           <span className="shrink-0 font-mono text-[10.5px] text-ink-2">{c.id}</span>
-                          <span className={cx('min-w-0 truncate text-[12.5px]', isDone ? 'text-ink-3 line-through decoration-line-strong' : 'text-ink')}>{c.title}</span>
+                          <Truncate className={cx('min-w-0 text-[12.5px]', isDone ? 'text-ink-3 line-through decoration-line-strong' : 'text-ink')}>{c.title}</Truncate>
                         </span>
                         <span className="flex items-center gap-1.5">
                           <LogHours
@@ -230,6 +238,7 @@ function NowRow({ entry, item, parentTitle, expanded, onExpand, selected, dropLi
         )}
       </AnimatePresence>
     </div>
+    </ItemContextMenu>
   );
 }
 
@@ -245,6 +254,7 @@ function OffSprint({ item }) {
 function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine }) {
   const { sprintIds } = useApp();
   return (
+    <ItemContextMenu item={item}>
     <div data-focus-id={entry.id} className="relative">
       {dropLine && <span className="absolute inset-y-1 -left-1 w-0.5 rounded-full bg-accent" />}
       <div
@@ -255,7 +265,7 @@ function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine }) {
       >
         {item ? <TypeIcon type={item.type} size={9} /> : null}
         <span className="font-mono text-[10.5px] text-ink-2">{entry.id}</span>
-        <span className="min-w-0 truncate text-ink">{item?.title || '...'}</span>
+        <Truncate className="min-w-0 text-ink">{item?.title || '...'}</Truncate>
         {item && !sprintIds?.has(item.id) && <OffSprint item={item} />}
         <span className="flex items-center">
           <IconButton label="Move to Now" className="size-5 opacity-0 group-hover:opacity-100" onClick={() => onPin(entry.id, 'now')}>
@@ -267,6 +277,7 @@ function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine }) {
         </span>
       </div>
     </div>
+    </ItemContextMenu>
   );
 }
 
@@ -315,12 +326,13 @@ export function FocusTray({ focus, lookupItem, selectedId, weekTotals, weekTotal
                 </div>
               ) : (
                 focus.now.map((entry) => {
-                  const { item, parentTitle } = lookupItem(entry.id);
+                  const { item, parent, parentTitle } = lookupItem(entry.id);
                   return (
                     <NowRow
                       key={entry.id}
                       entry={entry}
                       item={item}
+                      parent={parent}
                       parentTitle={parentTitle}
                       expanded={expandedId === entry.id}
                       onExpand={() => setExpandedId(expandedId === entry.id ? null : entry.id)}

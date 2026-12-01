@@ -59,6 +59,20 @@ export function childrenMap(items) {
   return map;
 }
 
+/** What an item is grouped under for the feature filter: its nearest Feature, else its Epic, else its topmost parent. */
+export function groupNodeOf(item, byId) {
+  let epic = null;
+  let top = null;
+  for (let p = byId.get(item.parentId); p; p = byId.get(p.parentId)) {
+    if (p.type === 'Feature') return p;
+    if (p.type === 'Epic' && !epic) epic = p;
+    top = p;
+  }
+  return epic || top || null;
+}
+
+export const groupKey = (node) => (node ? String(node.id) : 'none');
+
 /** Whose work is being viewed: { kind: 'all' | 'unassigned' | 'person', person }. */
 export function inScope(scope, item) {
   if (!scope || scope.kind === 'all') return true;
@@ -69,8 +83,10 @@ export function inScope(scope, item) {
 /** Flattens the tree into visible rows; ancestors of matching items stay visible for context. */
 export function visibleRows(items, { types, scope, filters, collapsed }) {
   const text = filters.text.trim().toLowerCase().replace(/^#(?=\d+$)/, '');
+  const byId = new Map(items.map((i) => [i.id, i]));
   const selfMatches = (item) => {
     if (!item.inSprint) return false;
+    if (filters.group && groupKey(groupNodeOf(item, byId)) !== filters.group) return false;
     if (!inScope(scope, item)) return false;
     if (filters.hideDone && isDone(types, item)) return false;
     if (filters.needsDrive && !item.driveLinks.some((l) => !l.attachments.length)) return false;
@@ -102,7 +118,7 @@ export function visibleRows(items, { types, scope, filters, collapsed }) {
 }
 
 export function isFiltering(filters) {
-  return filters.hideDone || filters.needsDrive || !!filters.text.trim();
+  return filters.hideDone || filters.needsDrive || !!filters.group || !!filters.text.trim();
 }
 
 export function sprintStats(items, types, scope) {

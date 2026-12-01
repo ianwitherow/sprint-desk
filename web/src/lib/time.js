@@ -67,7 +67,16 @@ const post = (path, body, method = 'POST') =>
 export const useWeek = (week) => useQuery({ queryKey: ['timesheet', week], queryFn: () => api(`/api/timesheet?week=${week}`) });
 export const useWeeks = () => useQuery({ queryKey: ['weeks'], queryFn: () => api('/api/timesheet/weeks') });
 export const useTimer = (enabled = true) =>
-  useQuery({ queryKey: ['timer'], queryFn: () => api('/api/timer').then((r) => r.timer), refetchInterval: 60000, enabled });
+  useQuery({ queryKey: ['timer'], queryFn: () => api('/api/timer').then((r) => r.timer), refetchInterval: 30000, enabled });
+
+/** Recent signs of work on an item since `since` (pushes, Claude sessions, ADO updates), for the check-in prompt. */
+export const useTimerActivity = (id, since, enabled) =>
+  useQuery({
+    queryKey: ['timer-activity', id, since],
+    queryFn: () => api(`/api/timer/activity?id=${id}&since=${encodeURIComponent(since)}`),
+    enabled: !!(enabled && id && since),
+    staleTime: 60000,
+  });
 
 function useInvalidateTime() {
   const qc = useQueryClient();
@@ -133,7 +142,9 @@ export function useTimerActions() {
     onSettled: invalidate,
   });
   const discard = useMutation({ mutationFn: () => post('/api/timer/discard', {}), onSettled: invalidate });
-  return { start, stop, discard };
+  const snooze = useMutation({ mutationFn: () => post('/api/timer/snooze', {}), onSettled: invalidate });
+  const shift = useMutation({ mutationFn: (ms) => post('/api/timer/shift', { ms }), onSettled: invalidate });
+  return { start, stop, discard, snooze, shift };
 }
 
 /** Hours logged this week per row key, for chips on the tray. */

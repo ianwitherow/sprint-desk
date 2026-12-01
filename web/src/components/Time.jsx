@@ -1,10 +1,11 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { Play, Square, Timer as TimerIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { DAY_LABELS, DAYS, fmtElapsed, fmtHours, slotOf, useAdjust, useNow, useTimer, useTimerActions, weekOf } from '../lib/time.js';
-import { cx } from '../lib/util.js';
+import { cx, load } from '../lib/util.js';
+import { TimerCheckIn } from './TimerCheckIn.jsx';
 import { Button, Tip } from './ui.jsx';
 
 const LONG_TIMER_HOURS = 10;
@@ -12,9 +13,14 @@ const TimerCtx = createContext(null);
 export const useTimerControl = () => useContext(TimerCtx);
 
 /** Owns the single running timer: start/stop, undo toasts, and the "left it running?" check. */
-export function TimerProvider({ enabled, titleFor, children }) {
+export function TimerProvider({ enabled, titleFor, switchTargets = [], children }) {
   const timer = useTimer(enabled).data || null;
-  const { start, stop, discard } = useTimerActions();
+  const { start, stop, discard, snooze, shift } = useTimerActions();
+  const tick = useNow(!!timer, 15000);
+  // Hides a check-in right away once answered, before the server's new check-in time arrives.
+  const [answered, setAnswered] = useState(null);
+  const due = !!timer?.checkInAt && tick >= new Date(timer.checkInAt).getTime() && answered !== timer.checkInAt;
+  const [sleep, setSleep] = useState(null);
   const adjust = useAdjust();
   const [confirm, setConfirm] = useState(null);
 
@@ -61,7 +67,48 @@ export function TimerProvider({ enabled, titleFor, children }) {
     }
     doStop();
   };
+  // A long gap between ticks means the computer slept (or the tab was frozen) while the timer ran.
+  useEffect(() => {
+    if (!timer) return;
+    let last = Date.now();
+    const id = setInterval(() => {
+      const now = Date.now();
+      const from = Math.max(last, new Date(timer.start).getTime());
+      if (now - from > 15 * 60000) setSleep({ from: new Date(from).toISOString(), to: new Date(now).toISOString() });
+      last = now;
+    }, 30000);
+    return () => clearInterval(id);
+  }, [timer?.key, timer?.start]);
+
+  // A due check-in also shows in the tab title, and as a notification when the tab is in the background.
+  useEffect(() => {
+    if (!due) return;
+    const base = document.title;
+    document.title = `⏱ Still working? · ${base}`;
+    if (document.hidden && load('timerNotify', false) && 'Notification' in window && Notification.permission === 'granted') {
+      const n = new Notification('Still working?', { body: titleFor(timer.key), tag: 'sprint-desk-timer' });
+      n.onclick = () => {
+        window.focus();
+        n.close();
+      };
+    }
+    return () => {
+      document.title = base;
+    };
+  }, [due]);
+
+  const answer = () => {
+    if (timer?.checkInAt) setAnswered(timer.checkInAt);
+    setSleep(null);
+  };
+  const keepGoing = () => {
+    const wasDue = due;
+    answer();
+    if (wasDue) snooze.mutate();
+  };
+
   const value = {
+    due,
     timer,
     isRunning: (key) => timer?.key === key,
     startTimer,
@@ -72,6 +119,35 @@ export function TimerProvider({ enabled, titleFor, children }) {
   return (
     <TimerCtx.Provider value={value}>
       {children}
+      <TimerCheckIn
+        open={!!timer && (due || !!sleep)}
+        timer={timer}
+        title={timer ? titleFor(timer.key) : ''}
+        sleep={sleep}
+        switchTargets={switchTargets}
+        onStillWorking={keepGoing}
+        onStopAt={(end) => {
+          answer();
+          stop.mutate({ end }, { onSuccess: (r) => reportStopped(r.stopped), onError: (e) => toast.error("Couldn't stop the timer", { description: e.message }) });
+        }}
+        onLogHours={(hours) => {
+          answer();
+          doStop(hours);
+        }}
+        onSwitch={(t) => {
+          answer();
+          doStart(t.key, t.meta);
+        }}
+        onDiscard={() => {
+          answer();
+          discard.mutate(undefined, { onSuccess: () => toast('Timer discarded') });
+        }}
+        onSleep={(count) => {
+          const gap = sleep ? new Date(sleep.to) - new Date(sleep.from) : 0;
+          setSleep(null);
+          if (!count && gap > 0) shift.mutate(gap, { onSuccess: () => toast(`Left out ${fmtHours(Math.round((gap / 3600000) * 100) / 100)}h asleep`) });
+        }}
+      />
       <LongTimerDialog
         state={confirm}
         title={timer ? titleFor(timer.key) : ''}
@@ -141,7 +217,7 @@ export function TimerButton({ rowKey, meta, compact = false, className }) {
   const now = useNow(running);
   if (!ctl) return null;
   return (
-    <Tip content={running ? 'Stop timer and log the time' : 'Start a timer (stops any other)'}>
+    <Tip content={running ? 'Stop timer and log the time' : 'Start a timer (stops any other)'} icon>
       <button
         type="button"
         onClick={() => ctl.toggle(rowKey, meta)}
@@ -168,17 +244,19 @@ export function TimerPill({ titleFor, onOpen }) {
   if (!timer) return null;
   const id = timer.key.startsWith('wi:') ? Number(timer.key.slice(3)) : null;
   return (
-    <div className="flex h-9 items-center gap-2 rounded-lg border border-accent-text/40 bg-accent-soft pr-1 pl-3 text-[12.5px]">
-      <span className="live-dot size-2 rounded-full bg-accent" />
-      <span className="font-mono tabular-nums text-ink">{fmtElapsed(now - new Date(timer.start).getTime())}</span>
-      <button
-        type="button"
-        onClick={() => id && onOpen(id)}
-        className={cx('max-w-[220px] truncate text-ink-2', id && 'hover:text-ink hover:underline')}
-      >
-        {titleFor(timer.key)}
-      </button>
-      <Tip content="Stop and log">
+    <div
+      className={cx(
+        'flex h-9 shrink-0 items-center gap-1 rounded-lg border pr-1 pl-2.5 text-[12.5px]',
+        ctl.due ? 'border-warn/50 bg-warn-soft' : 'border-accent-text/40 bg-accent-soft',
+      )}
+    >
+      <Tip content={`Timing ${titleFor(timer.key)}`}>
+        <button type="button" onClick={() => id && onOpen(id)} className="flex items-center gap-2 rounded-md px-0.5 font-mono tabular-nums text-ink">
+          <span className="live-dot size-2 rounded-full bg-accent" />
+          {fmtElapsed(now - new Date(timer.start).getTime())}
+        </button>
+      </Tip>
+      <Tip content="Stop and log" icon>
         <button type="button" onClick={ctl.stopTimer} aria-label="Stop timer" className="flex size-7 items-center justify-center rounded-md text-ink hover:bg-raised">
           <Square size={11} className="fill-current" />
         </button>

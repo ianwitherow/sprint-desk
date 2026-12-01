@@ -30,6 +30,15 @@ const server = new McpServer({ name: 'sprint-desk', version: '1.1.0' }, { instru
 
 const text = (s) => ({ content: [{ type: 'text', text: s }] });
 
+/** Searches the user's team's area paths first; widens to the whole project only when nothing matches there. */
+async function findScoped(ado, query, top) {
+  const team = loadConfig().team;
+  const scoped = await ado.findWork(query, top, { team });
+  if (scoped.matches.length || !team) return { ...scoped, widened: false };
+  return { ...(await ado.findWork(query, top)), widened: true };
+}
+const WIDENED = (team) => `(Nothing matched in ${team}'s areas, so these are from the whole project.)`;
+
 async function run(fn) {
   try {
     const r = await fn();
@@ -272,13 +281,20 @@ server.registerTool(
 server.registerTool(
   'search_work_items',
   {
-    description: 'Search work items in the project by id, title text, or description words.',
+    description: "Search work items by id, title text, or description words, in the user's team's areas first.",
     inputSchema: { query: z.string(), top: z.number().int().optional() },
   },
   ({ query, top }) =>
     run(async () => {
-      const items = await new Ado().search(query, top || 25);
-      return items.length ? items.map((i) => `- ${line(i)}`).join('\n') : 'No matches.';
+      const ado = new Ado();
+      const team = loadConfig().team;
+      let items = await ado.search(query, top || 25, { team });
+      let note = '';
+      if (!items.length && team) {
+        items = await ado.search(query, top || 25);
+        if (items.length) note = WIDENED(team) + '\n';
+      }
+      return items.length ? note + items.map((i) => `- ${line(i)}`).join('\n') : 'No matches.';
     }),
 );
 
@@ -323,7 +339,7 @@ server.registerTool(
   'find_work',
   {
     description:
-      'Search work items by title (any sprint, any state except Removed; falls back to description words). Returns the topmost matches ("roots") and every match with its parent path. Use it to resolve a feature or form name to work item ids.',
+      `Search work items by title in the user's team's areas (any sprint, any state except Removed; falls back to description words, then to the whole project). Returns the topmost matches ("roots") and every match with its parent path. Use it to resolve a feature or form name to work item ids.`,
     inputSchema: {
       query: z.string().describe('Text to look for, e.g. "checkout page", or a work item id'),
       top: z.number().int().optional().describe('Max matches (default 60)'),
@@ -331,9 +347,10 @@ server.registerTool(
   },
   ({ query, top }) =>
     run(async () => {
-      const { matches, roots } = await new Ado().findWork(query, top || 60);
+      const { matches, roots, widened } = await findScoped(new Ado(), query, top || 60);
       if (!matches.length) return `No work items match "${query}".`;
       const out = [`${matches.length} match(es) for "${query}". Topmost matches (call work_status on one of these):`];
+      if (widened) out.unshift(WIDENED(loadConfig().team));
       for (const r of roots.slice(0, 15)) {
         out.push(`- ${r.type} #${r.id} "${r.title}" (${r.state}, ${who(r)}, ${iterName(r.iterationPath)})${r.path.length ? `\n    under: ${pathText(r.path)}` : ''}`);
       }
@@ -450,11 +467,12 @@ server.registerTool(
       let preface = '';
       if (!rootId) {
         if (!query) return 'Pass an id or a query.';
-        const { roots, matches } = await ado.findWork(query, 60);
+        const { roots, matches, widened } = await findScoped(ado, query, 60);
         if (!roots.length) return `No work items match "${query}". Try find_work with a broader term.`;
+        if (widened) preface = WIDENED(loadConfig().team) + '\n';
         rootId = roots[0].id;
         if (roots.length > 1) {
-          preface =
+          preface +=
             `Matched "${query}" to ${roots[0].type} #${roots[0].id} "${roots[0].title}". Other top-level matches (${matches.length} matches total):\n` +
             roots.slice(1, 8).map((r) => `- ${r.type} #${r.id} "${r.title}" (${r.state})${r.path.length ? ` under ${pathText(r.path)}` : ''}`).join('\n') +
             '\nIf the user meant one of these, call work_status again with its id.\n\n';

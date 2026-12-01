@@ -4,7 +4,8 @@ import { dragItem } from './FocusTray.jsx';
 import { SessionBadge } from './Sessions.jsx';
 import { cx } from '../lib/util.js';
 import { isDone, isMine } from '../lib/workitems.js';
-import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { StateMenu } from './StateMenu.jsx';
 
 const INDENT = 22;
@@ -40,12 +41,16 @@ export function SprintToolbar({ filters, setFilter, stats, onExpandAll, onCollap
         </Chip>
       )}
       <div className="ml-auto flex items-center gap-0.5">
-        <IconButton label="Expand all" onClick={onExpandAll}>
-          <ChevronsUpDown size={16} />
-        </IconButton>
-        <IconButton label="Collapse all" onClick={onCollapseAll}>
-          <ChevronsDownUp size={16} />
-        </IconButton>
+        {onExpandAll && (
+          <IconButton label="Expand all" onClick={onExpandAll}>
+            <ChevronsUpDown size={16} />
+          </IconButton>
+        )}
+        {onCollapseAll && (
+          <IconButton label="Collapse all" onClick={onCollapseAll}>
+            <ChevronsDownUp size={16} />
+          </IconButton>
+        )}
         <IconButton label="Refresh sprint" onClick={onRefresh}>
           <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
         </IconButton>
@@ -83,6 +88,7 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
   const done = isDone(types, item);
   const mine = isMine(me, item.assignedTo);
   return (
+    <ItemContextMenu item={item}>
     <div
       role="treeitem"
       aria-level={depth + 1}
@@ -139,9 +145,9 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
             <Pin size={12} className={cx('shrink-0 -rotate-45', lane === 'now' ? 'fill-accent-text text-accent-text' : 'text-ink-3')} />
           </Tip>
         )}
-        <span
+        <Truncate
           className={cx(
-            'min-w-0 truncate',
+            'min-w-0',
             !item.inSprint && 'text-ink-3',
             item.inSprint && !done && 'text-ink',
             done && 'text-ink-3 line-through decoration-line-strong',
@@ -149,7 +155,7 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
           )}
         >
           {item.title}
-        </span>
+        </Truncate>
         <SessionBadge entries={sessionsIdx?.get(item.id)} />
         <span className={cx('ml-auto hidden shrink-0 items-center gap-0.5 pl-2 group-hover:flex', selected && 'flex')}>
           {!cover && (
@@ -164,7 +170,7 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
           <IconButton label="Copy branch name (b)" className="size-7" onClick={() => onCopyBranch(item)}>
             <GitBranch size={14} />
           </IconButton>
-          <Tip content="Open in Azure DevOps">
+          <Tip content="Open in Azure DevOps" icon>
             <a
               href={item.url}
               target="_blank"
@@ -182,6 +188,7 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
         <Avatar person={item.assignedTo} size={24} />
       </span>
     </div>
+    </ItemContextMenu>
   );
 });
 

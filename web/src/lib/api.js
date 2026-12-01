@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export const ALL_REPOS = '*';
 export const FAVORITE_REPOS = '*favorites';
@@ -86,6 +86,21 @@ export function attachmentUrl(url, name) {
 }
 
 /** Changes a work item's state, updating cached sprint rows and the open detail right away and rolling back if ADO refuses. */
+/** Moves an item to the current sprint, the backlog, or (for Undo) a given iteration path. */
+export function useSetIteration() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, to, team }) =>
+      api(`/api/workitem/${id}/iteration`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to, team }) }),
+    onSettled: (_d, _e, { id }) => {
+      qc.invalidateQueries({ queryKey: ['workitem', id] });
+      qc.invalidateQueries({ queryKey: ['sprint'] });
+      qc.invalidateQueries({ queryKey: ['items'] });
+      qc.invalidateQueries({ queryKey: ['find'] });
+    },
+  });
+}
+
 export function useSetState() {
   const qc = useQueryClient();
   return useMutation({
@@ -117,8 +132,15 @@ export function useSetState() {
 export const useFocus = (enabled) => useQuery({ queryKey: ['focus'], queryFn: () => api('/api/focus'), refetchInterval: 15000, enabled });
 
 /** Project-wide title search (any sprint), debounced by the caller. */
-export const useFind = (q) =>
-  useQuery({ queryKey: ['find', q], queryFn: () => api(`/api/find?q=${encodeURIComponent(q)}`), enabled: q.trim().length >= 3, staleTime: 60 * 1000 });
+/** Project search, limited to the selected team's area paths (an exact id finds anything). */
+export const useFind = (q, team) =>
+  useQuery({
+    queryKey: ['find', q, team],
+    queryFn: () => api(`/api/find?q=${encodeURIComponent(q)}${team ? `&team=${encodeURIComponent(team)}` : ''}`),
+    enabled: q.trim().length >= 3,
+    staleTime: 60 * 1000,
+    placeholderData: keepPreviousData,
+  });
 
 /** Returns `value` once it has stopped changing for `ms`. */
 export function useDebounced(value, ms = 250) {

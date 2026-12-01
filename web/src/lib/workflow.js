@@ -1,0 +1,66 @@
+// Workflow columns: an ordered list of { name, states }. They drive the board's columns and the state menu's shortlist.
+// A column's states are in preference order; moving an item there sets the first one its type supports, which is how
+// one "Done" column can hold Done for stories and Closed for tasks.
+
+const CATEGORY_COLUMNS = [
+  ['To do', 'Proposed'],
+  ['In progress', 'InProgress'],
+  ['Resolved', 'Resolved'],
+  ['Done', 'Completed'],
+];
+
+/** Defaults for a team that hasn't set columns: one per ADO state category, holding each type's states in that category. */
+export function defaultColumns(types) {
+  const cols = CATEGORY_COLUMNS.map(([name, category]) => {
+    const states = [];
+    for (const t of Object.values(types || {})) {
+      for (const [s, v] of Object.entries(t.states || {})) if (v.category === category && !states.includes(s)) states.push(s);
+    }
+    return { name, states };
+  });
+  return cols.filter((c) => c.states.length);
+}
+
+export function workflowColumns(config, types) {
+  const custom = (config?.boardColumns || []).filter((c) => c.name && c.states?.length);
+  return custom.length ? custom : defaultColumns(types);
+}
+
+const stateOf = (types, type, state) => types?.[type]?.states?.[state];
+
+/** The state an item gets when moved into a column, or null when none of the column's states apply to its type. */
+export function targetState(column, item, types) {
+  return column.states.find((s) => stateOf(types, item.type, s)) || null;
+}
+
+/** Index of the column an item sits in: the first that lists its state, else the last one holding its state's category. */
+export function columnIndex(columns, item, types) {
+  const direct = columns.findIndex((c) => c.states.includes(item.state));
+  if (direct >= 0) return direct;
+  const category = stateOf(types, item.type, item.state)?.category;
+  if (category === 'Removed') return -1;
+  let match = -1;
+  columns.forEach((c, i) => {
+    if (c.states.some((s) => stateOf(types, item.type, s)?.category === category)) match = i;
+  });
+  return match;
+}
+
+/** One state per column for this type: the state menu's shortlist. */
+export function quickStates(columns, types, type) {
+  const out = [];
+  for (const c of columns) {
+    const s = c.states.find((x) => stateOf(types, type, x));
+    if (s && !out.includes(s)) out.push(s);
+  }
+  return out;
+}
+
+/** A column's dot color: the ADO color of its first state. */
+export function columnColor(column, types) {
+  for (const t of Object.values(types || {})) {
+    const s = t.states?.[column.states[0]];
+    if (s) return s.color;
+  }
+  return '#8a8f98';
+}

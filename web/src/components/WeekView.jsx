@@ -8,7 +8,8 @@ import {
   useWeek, useWeeks, weekLabel, weekOf,
 } from '../lib/time.js';
 import { cx, load, save } from '../lib/util.js';
-import { IconButton, SectionLabel, Tip, TypeIcon } from './ui.jsx';
+import { IconButton, SectionLabel, Tip, Truncate, TypeIcon } from './ui.jsx';
+import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerButton } from './Time.jsx';
 
 const WEEKDAYS = DAYS.slice(0, 5);
@@ -163,7 +164,7 @@ function AddRow({ candidates, onAdd }) {
                   >
                     <TypeIcon type={i.type} size={10} />
                     <span className="w-14 shrink-0 font-mono text-[11.5px] text-ink-2">{i.id}</span>
-                    <span className="truncate">{i.title}</span>
+                    <Truncate className="">{i.title}</Truncate>
                   </Command.Item>
                 ))}
               </Command.Group>
@@ -231,10 +232,12 @@ function Summary({ rows, iterations, week }) {
   );
 }
 
-function PastWeeks({ current, onPick, vertical }) {
-  const weeks = useWeeks().data || [];
+function PastWeeks({ current, onPick, vertical, limit }) {
+  const all = useWeeks().data || [];
+  const [more, setMore] = useState(false);
+  const weeks = limit && !more ? all.slice(0, limit) : all;
   const thisWeek = weekOf();
-  const max = Math.max(1, ...weeks.map((w) => w.total));
+  const max = Math.max(1, ...all.map((w) => w.total));
   if (!weeks.length) return null;
   return (
     <div>
@@ -261,7 +264,7 @@ function PastWeeks({ current, onPick, vertical }) {
             <div className="mt-1.5 space-y-0.5">
               {w.items.slice(0, vertical ? 5 : 2).map((i) => (
                 <div key={i.key} className="flex gap-1.5 text-[11.5px] text-ink-3">
-                  <span className="min-w-0 flex-1 truncate">{i.title}</span>
+                  <Truncate className="min-w-0 flex-1">{i.title}</Truncate>
                   <span className="shrink-0 font-mono">{fmtHours(i.hours)}</span>
                 </div>
               ))}
@@ -270,6 +273,11 @@ function PastWeeks({ current, onPick, vertical }) {
           </button>
         ))}
       </div>
+      {limit && all.length > limit && (
+        <button type="button" onClick={() => setMore((m) => !m)} className="mt-2 text-[12px] text-ink-3 hover:text-ink">
+          {more ? 'Show fewer weeks' : `${all.length - limit} older weeks`}
+        </button>
+      )}
     </div>
   );
 }
@@ -329,8 +337,8 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
                 )}
               </th>
             ))}
-            <th className="w-[58px] py-2 text-right font-semibold">Total</th>
-            <th className="w-[70px]" />
+            <th className="w-[64px] py-2 pr-3 text-right font-semibold">Total</th>
+            <th className="w-[104px]" />
           </tr>
         </thead>
         <tbody>
@@ -342,26 +350,27 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
             const type = m.type || live?.type;
             const title = live?.title || rowTitle(r);
             return (
-              <tr key={r.key} className={cx('group', r.ghost && 'opacity-60 focus-within:opacity-100 hover:opacity-100')}>
+              <ItemContextMenu key={r.key} item={id ? live || { id, title, type } : null}>
+              <tr className={cx('group', r.ghost && 'opacity-60 focus-within:opacity-100 hover:opacity-100')}>
                 <td className="sticky left-0 max-w-[340px] border-t border-line bg-panel py-1 pr-2">
                   <div className="flex min-w-0 items-center gap-2">
                     {isLabel ? <Tag size={13} className="ml-1 shrink-0 text-ink-3" /> : <TypeIcon type={type} size={10} />}
                     {id && <span className="shrink-0 font-mono text-[11px] text-ink-2">{id}</span>}
-                    <button
+                    <Truncate
+                      as="button"
                       type="button"
                       onClick={() => id && onOpen(id)}
-                      className={cx('min-w-0 truncate text-left text-[13px] text-ink', id && 'hover:underline')}
-                      title={title}
+                      className={cx('min-w-0 text-left text-[13px] text-ink', id && 'hover:underline')}
                     >
                       {title}
-                    </button>
+                    </Truncate>
                     {pinnedIds.includes(id) && <Pin size={11} className="shrink-0 -rotate-45 text-ink-3" />}
                   </div>
                 </td>
                 {slots.map((s, ci) => (
                   <Cell key={s} value={r.hours[s]} row={ri} col={ci} today={s === todaySlot} ghost={r.ghost} onCommit={(h) => commit(r, s, h)} />
                 ))}
-                <td className="border-t border-line py-1 text-right font-mono text-[13px] font-semibold tabular-nums text-ink">{r.total ? fmtHours(r.total) : ''}</td>
+                <td className="border-t border-line py-1 pr-3 text-right font-mono text-[13px] font-semibold tabular-nums text-ink">{r.total ? fmtHours(r.total) : ''}</td>
                 <td className="border-t border-line py-1">
                   <div className="flex items-center justify-end gap-0.5">
                     {isThisWeek && <TimerButton rowKey={r.key} meta={r.meta} compact />}
@@ -381,6 +390,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
                   </div>
                 </td>
               </tr>
+              </ItemContextMenu>
             );
           })}
           {!allRows.length && (
@@ -393,22 +403,23 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
         </tbody>
         <tfoot>
           <tr>
-            <td className="sticky left-0 border-t border-line-strong bg-panel pt-1">
-              <AddRow
-                candidates={sprintItems}
-                onAdd={(row) => addRow.mutate({ week, ...row }, { onError: (e) => toast.error("Couldn't add row", { description: e.message }) })}
-              />
-            </td>
+            <td className="sticky left-0 border-t border-line-strong bg-panel py-2 pr-2 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Total</td>
             {slots.map((s) => (
-              <td key={s} className={cx('border-t border-line-strong pt-1 text-center font-mono text-[12px] tabular-nums text-ink-3', s === todaySlot && 'text-accent-text')}>
+              <td key={s} className={cx('border-t border-line-strong py-2 text-center font-mono text-[12px] tabular-nums text-ink-3', s === todaySlot && 'text-accent-text')}>
                 {dayTotal(s) ? fmtHours(dayTotal(s)) : ''}
               </td>
             ))}
-            <td className="border-t border-line-strong pt-1 text-right font-mono text-[13px] font-semibold tabular-nums text-ink">{fmtHours(total)}</td>
+            <td className="border-t border-line-strong py-2 pr-3 text-right font-mono text-[13px] font-semibold tabular-nums text-ink">{fmtHours(total)}</td>
             <td className="border-t border-line-strong" />
           </tr>
         </tfoot>
       </table>
+      <div className="mt-1">
+        <AddRow
+          candidates={sprintItems}
+          onAdd={(row) => addRow.mutate({ week, ...row }, { onError: (e) => toast.error("Couldn't add row", { description: e.message }) })}
+        />
+      </div>
     </div>
   );
 
@@ -470,11 +481,13 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
     );
   }
   return (
-    <div className="space-y-5 pt-4 pb-6">
+    <div className="space-y-6 pt-4 pb-6">
       {header}
       {grid}
-      <Summary rows={rows} iterations={iterations} week={week} />
-      <PastWeeks current={week} onPick={setWeek} />
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
+        <Summary rows={rows} iterations={iterations} week={week} />
+        <PastWeeks current={week} onPick={setWeek} vertical limit={4} />
+      </div>
     </div>
   );
 }

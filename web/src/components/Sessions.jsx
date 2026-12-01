@@ -5,7 +5,7 @@ import { BellRing, ChevronRight, Copy, GitBranch, MoreHorizontal, SquareTerminal
 import { toast } from 'sonner';
 import { api } from '../lib/api.js';
 import { cx, timeAgo } from '../lib/util.js';
-import { SectionLabel, Tip } from './ui.jsx';
+import { SectionLabel, Tip, Truncate } from './ui.jsx';
 
 export const useSessions = (enabled = true) =>
   useQuery({ queryKey: ['sessions'], queryFn: () => api('/api/sessions'), refetchInterval: 20000, enabled });
@@ -76,7 +76,7 @@ function SessionRow({ session: s, link, itemId }) {
       <div className="flex items-start gap-2.5">
         <span className={cx('mt-1.5 size-2 shrink-0 rounded-full', st.dot, s.status === 'active' && 'live-dot')} />
         <div className="min-w-0 flex-1">
-          <div className="line-clamp-2 text-[13px] text-ink">{s.note || s.title || 'Untitled session'}</div>
+          <Truncate as="div" lines={2} className="text-[13px] text-ink">{s.note || s.title || 'Untitled session'}</Truncate>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-ink-3">
             <span className={st.text}>{st.label}</span>
             <span>·</span>
@@ -99,7 +99,7 @@ function SessionRow({ session: s, link, itemId }) {
               </Tip>
             )}
           </div>
-          {s.note && s.title && <div className="mt-1 truncate text-[11.5px] text-ink-3">“{s.title}”</div>}
+          {s.note && s.title && <Truncate as="div" className="mt-1 text-[11.5px] text-ink-3">“{s.title}”</Truncate>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {s.status !== 'closed' && (

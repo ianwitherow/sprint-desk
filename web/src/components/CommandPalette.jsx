@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useDebounced, useFind } from '../lib/api.js';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Command } from 'cmdk';
+import { Command, defaultFilter } from 'cmdk';
 import { ArrowUpRight, CalendarDays, FolderGit2, Hash, Layers, Search, SlidersHorizontal, Star } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS } from '../lib/api.js';
 import { timeAgo } from '../lib/util.js';
-import { StateLabel, TypeIcon } from './ui.jsx';
+import { StateLabel, Truncate, TypeIcon, useApp } from './ui.jsx';
 
 function Item({ value, keywords, onSelect, children }) {
   return (
@@ -25,9 +25,14 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
   const idMatch = search.trim().match(/^#?(\d{2,7})$/);
   // Project-wide matches appear under sprint items, for work outside the sprint.
   const q = useDebounced(search.trim(), 250);
-  const remote = useFind(open && !idMatch ? q : '');
+  const { team } = useApp();
+  const remote = useFind(open && !idMatch ? q : '', team);
   const inList = new Set(items.map((i) => i.id));
-  const others = (remote.data?.matches || []).filter((m) => !inList.has(m.id)).slice(0, 12);
+  // Project matches come already matched by the server (title or description) and sorted newest-changed first.
+  const others = (remote.data?.matches || [])
+    .filter((m) => !inList.has(m.id))
+    .sort((a, b) => (b.changedDate || '').localeCompare(a.changedDate || ''))
+    .slice(0, 12);
   const favSet = new Set((favorites || []).map((f) => f.toLowerCase()));
   const sortedRepos = [...(repos || [])].sort((a, b) => favSet.has(b.name.toLowerCase()) - favSet.has(a.name.toLowerCase()));
 
@@ -40,7 +45,9 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
           className="fixed top-[12vh] left-1/2 z-[71] w-[min(640px,calc(100vw-32px))] -translate-x-1/2 overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-[0_30px_100px_-20px_rgba(0,0,0,0.6)] data-[state=open]:animate-rise"
         >
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
-          <Command loop>
+          {/* cmdk only re-scores an item when its value changes, so server matches would be filtered against stale
+              keywords as you type; they skip its filter and keep the server's order. */}
+          <Command loop filter={(value, search, keywords) => (value.startsWith('other-') ? 1 : defaultFilter(value, search, keywords))}>
             <div className="flex items-center gap-3 border-b border-line px-4">
               <Search size={17} className="text-ink-3" />
               <Command.Input
@@ -66,7 +73,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                   <Item key={i.id} value={`item-${i.id}`} keywords={[String(i.id), i.title, i.assignedTo?.displayName || '', i.type]} onSelect={run(() => onOpenItem(i.id))}>
                     <TypeIcon type={i.type} size={11} />
                     <span className="w-14 shrink-0 font-mono text-[11.5px] text-ink-3">{i.id}</span>
-                    <span className={i.inSprint ? 'min-w-0 flex-1 truncate' : 'min-w-0 flex-1 truncate text-ink-3'}>{i.title}</span>
+                    <Truncate className={i.inSprint ? 'min-w-0 flex-1' : 'min-w-0 flex-1 text-ink-3'}>{i.title}</Truncate>
                     <StateLabel item={i} className="w-[120px] shrink-0" />
                   </Item>
                 ))}
@@ -77,8 +84,10 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                     <Item key={i.id} value={`other-${i.id}`} keywords={[String(i.id), i.title, search]} onSelect={run(() => onOpenItem(i.id))}>
                       <TypeIcon type={i.type} size={11} />
                       <span className="w-14 shrink-0 font-mono text-[11.5px] text-ink-3">{i.id}</span>
-                      <span className="min-w-0 flex-1 truncate">{i.title}</span>
-                      <span className="w-[140px] shrink-0 truncate text-right text-[11.5px] text-ink-3">{(i.iterationPath || '').split('\\').pop()}</span>
+                      <Truncate className="min-w-0 flex-1">{i.title}</Truncate>
+                      <Truncate className="w-[170px] shrink-0 text-right text-[11.5px] text-ink-3">
+                        {timeAgo(i.changedDate)} · {(i.iterationPath || '').split('\\').pop()}
+                      </Truncate>
                     </Item>
                   ))}
                 </Command.Group>
@@ -117,7 +126,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                 {sortedRepos.map((r) => (
                   <Item key={r.id} value={`repo-${r.name}`} keywords={[r.name, 'repo']} onSelect={run(() => onRepo(r.name))}>
                     {favSet.has(r.name.toLowerCase()) ? <Star size={15} className="fill-warn text-warn" /> : <FolderGit2 size={15} className="text-ink-3" />}
-                    <span className="flex-1 truncate">{r.name}</span>
+                    <Truncate className="flex-1">{r.name}</Truncate>
                     {r.lastPush && <span className="text-[11.5px] text-ink-3">{timeAgo(r.lastPush)}</span>}
                   </Item>
                 ))}

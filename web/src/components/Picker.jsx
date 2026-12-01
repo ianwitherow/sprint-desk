@@ -3,27 +3,38 @@ import * as Popover from '@radix-ui/react-popover';
 import { Command } from 'cmdk';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { cx } from '../lib/util.js';
+import { Truncate } from './ui.jsx';
 
 /**
  * Filterable dropdown. groups: [{ heading, items: [{ value, label, hint, keywords, icon }] }]
  * renderAction(item, highlighted) renders an optional trailing control (e.g. a favorite star).
  * onKeyAction(e, highlightedValue) lets the caller bind extra shortcuts while the list is open.
  */
-export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search...', width = 360, footer, renderAction, onKeyAction, triggerClassName, align = 'start' }) {
+export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search...', width = 360, footer, renderAction, onKeyAction, triggerClassName, align = 'start', variant = 'field' }) {
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState('');
+  const inline = variant === 'inline';
+  // An inline picker with nothing else to pick is just a label.
+  if (inline && groups.reduce((n, g) => n + g.items.length, 0) <= 1) {
+    return <span className={cx('inline-flex h-8 min-w-0 items-center px-2 text-[13.5px] font-medium text-ink', triggerClassName)}>{trigger}</span>;
+  }
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
           type="button"
           className={cx(
-            'group inline-flex h-9 min-w-0 items-center gap-2 rounded-lg border border-line bg-raised/70 px-3 text-left text-[13px] transition-colors hover:border-line-strong data-[state=open]:border-accent-text/50',
+            inline
+              ? 'group inline-flex h-8 min-w-0 items-center gap-1 rounded-lg px-2 text-left text-[13.5px] font-medium text-ink transition-colors hover:bg-hover data-[state=open]:bg-hover'
+              : 'group inline-flex h-9 min-w-0 items-center gap-2 rounded-lg border border-line bg-raised/70 px-3 text-left text-[13px] transition-colors hover:border-line-strong data-[state=open]:border-accent-text/50',
             triggerClassName,
           )}
         >
-          <span className="min-w-0 flex-1 truncate">{trigger}</span>
-          <ChevronDown size={15} className="shrink-0 text-ink-3 transition-transform group-data-[state=open]:rotate-180" />
+          <span className={cx("min-w-0 flex-1", !inline && "truncate")}>{trigger}</span>
+          <ChevronDown
+            size={inline ? 13 : 15}
+            className={cx('shrink-0 text-ink-3 transition-[transform,opacity] group-data-[state=open]:rotate-180', inline && 'opacity-50 group-hover:opacity-100 group-data-[state=open]:opacity-100')}
+          />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -61,8 +72,8 @@ export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search
                       >
                         {item.icon}
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-ink">{item.label}</span>
-                          {item.hint && <span className="block truncate text-[11.5px] text-ink-3">{item.hint}</span>}
+                          <Truncate className="block text-ink">{item.label}</Truncate>
+                          {item.hint && <Truncate className="block text-[11.5px] text-ink-3">{item.hint}</Truncate>}
                         </span>
                         {item.right && <span className="shrink-0 text-[11.5px] text-ink-3">{item.right}</span>}
                         {renderAction?.(item, highlighted === item.value)}

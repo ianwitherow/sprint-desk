@@ -1,6 +1,6 @@
 import { CircleDashed, Users } from 'lucide-react';
 import { displayName, firstName } from '../lib/util.js';
-import { Avatar } from './ui.jsx';
+import { Avatar, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 
 /** Top-bar scope switch: you, a teammate, unassigned work, or everyone. */
@@ -21,9 +21,10 @@ export function PersonPicker({ me, people, value, onChange, onManage }) {
       onSelect={(v) => onChange(v === me?.id ? 'me' : v)}
       width={320}
       placeholder="Search people..."
-      triggerClassName="w-[200px]"
+      variant="inline"
+      triggerClassName="max-w-[220px]"
       trigger={
-        <span className="flex items-center gap-2">
+        <span className="flex min-w-0 items-center gap-1.5">
           {currentPerson ? (
             <Avatar person={currentPerson} size={20} ring={false} />
           ) : value === 'all' ? (
@@ -31,7 +32,7 @@ export function PersonPicker({ me, people, value, onChange, onManage }) {
           ) : (
             <CircleDashed size={14} className="text-ink-3" />
           )}
-          <span className="truncate">{current}</span>
+          <Truncate>{current}</Truncate>
         </span>
       }
       groups={[

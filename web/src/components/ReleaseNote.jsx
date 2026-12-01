@@ -7,7 +7,7 @@ import { Check, Copy, FilePlus2, Link2, Plus, Rocket, Trash2, X } from 'lucide-r
 import { toast } from 'sonner';
 import { api } from '../lib/api.js';
 import { cx, load, save } from '../lib/util.js';
-import { Button, IconButton, SectionLabel, Tip, TypeIcon } from './ui.jsx';
+import { Button, IconButton, SectionLabel, Tip, Truncate, TypeIcon } from './ui.jsx';
 
 const ORG_URL = 'https://dev.azure.com/your-org/YourProject';
 const itemUrl = (id) => `${ORG_URL}/_workitems/edit/${id}`;
@@ -147,7 +147,7 @@ function HashTextarea({ value, onChange, candidates }) {
             >
               <TypeIcon type={c.type} size={10} />
               <span className="w-[60px] shrink-0 font-mono text-[12px] text-ink-2">#{c.id}</span>
-              <span className="min-w-0 flex-1 truncate text-ink">{c.title}</span>
+              <Truncate className="min-w-0 flex-1 text-ink">{c.title}</Truncate>
               {c.reason && <span className="shrink-0 rounded bg-sunken px-1.5 text-[10.5px] text-ink-3">{c.reason}</span>}
             </li>
           ))}
@@ -252,8 +252,8 @@ function ReleasePicker({ value, onChange, team }) {
                       >
                         <Rocket size={14} className="shrink-0 text-ink-3" />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-ink">{r.name}</span>
-                          <span className="block truncate text-[11.5px] text-ink-3">{r.definition}</span>
+                          <Truncate className="block text-ink">{r.name}</Truncate>
+                          <Truncate className="block text-[11.5px] text-ink-3">{r.definition}</Truncate>
                         </span>
                         <span className="shrink-0 text-right text-[11px] text-ink-3">
                           {new Date(r.createdOn).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
@@ -400,7 +400,7 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
                       <Trash2 size={12} />
                     </IconButton>
                   </div>
-                  <div className="mt-0.5 line-clamp-2 text-[12px] text-ink-3">{n.summary || 'No summary'}</div>
+                  <Truncate as="div" lines={2} className="mt-0.5 text-[12px] text-ink-3">{n.summary || 'No summary'}</Truncate>
                 </div>
               ))}
             </div>

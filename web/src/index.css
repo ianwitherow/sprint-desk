@@ -35,6 +35,8 @@
   --color-danger: var(--danger);
   --color-hover: var(--hover);
   --color-select: var(--select);
+  --color-spot: var(--spot);
+  --color-spot-ink: var(--spot-ink);
 
   --animate-rise: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   @keyframes rise {
@@ -46,6 +48,9 @@
 :root {
   /* Type-colored text is nudged toward this so badges stay readable on either background. */
   --type-ink-mix: black;
+  /* Highlight on the inverted Now card in Focus; Graphite's accent is the ink color, so it uses paper instead. */
+  --spot: var(--accent);
+  --spot-ink: var(--accent-ink);
   --bg: #f3efe6;
   --panel: #fbf9f4;
   --raised: #ffffff;
@@ -68,6 +73,8 @@
   --hover: #f0ebe0;
   --select: #e9f3c9;
   --grain-opacity: 0.35;
+  --paper-tex: none;
+  --paper-tex-fibers: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360'%3E%3Cfilter id='f' x='0' y='0' width='100%' height='100%'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.018' numOctaves='4' seed='21' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.3 0 0 0 0 0.27 0 0 0 0 0.22 -6 0 0 0 0.42'/%3E%3C/filter%3E%3Crect width='100%' height='100%' filter='url(%23f)'/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='f' x='0' y='0' width='100%' height='100%'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='1' seed='5' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.3 0 0 0 0 0.27 0 0 0 0 0.22 4 0 0 0 -2.7'/%3E%3C/filter%3E%3Crect width='100%' height='100%' filter='url(%23f)'/%3E%3C/svg%3E");
   --glow: rgba(201, 239, 63, 0.22);
   color-scheme: light;
 }
@@ -96,6 +103,7 @@
   --hover: #1a1e25;
   --select: #1f2614;
   --grain-opacity: 0.5;
+  --paper-tex-fibers: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360'%3E%3Cfilter id='f' x='0' y='0' width='100%' height='100%'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.018' numOctaves='4' seed='21' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.92 0 0 0 0 0.88 0 0 0 0 0.8 -2.2 0 0 0 0.15'/%3E%3C/filter%3E%3Crect width='100%' height='100%' filter='url(%23f)'/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='f' x='0' y='0' width='100%' height='100%'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='1' seed='5' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.92 0 0 0 0 0.88 0 0 0 0 0.8 1.5 0 0 0 -1.02'/%3E%3C/filter%3E%3Crect width='100%' height='100%' filter='url(%23f)'/%3E%3C/svg%3E");
   --glow: rgba(212, 242, 90, 0.07);
   color-scheme: dark;
 }
@@ -138,6 +146,7 @@
   --accent: #ff6fb5; --accent-ink: #22030f; --accent-text: #ff8cc4; --accent-soft: #33142a;
   --hover: #241823; --select: #2e1426; --glow: rgba(255, 111, 181, 0.08);
 }
+:root[data-scheme="graphite"] { --spot: var(--bg); --spot-ink: var(--ink); }
 :root[data-scheme="graphite"] {
   --bg: #f2f2f1; --panel: #fafafa; --raised: #ffffff; --sunken: #e9e9e8; --line: #e1e1e0; --line-strong: #cbcbca;
   --ink: #111111; --ink-2: #3f3f3f; --ink-3: #666666;
@@ -156,15 +165,27 @@
   --ink: #25221e; --ink-2: #4b463f; --ink-3: #6c665d;
   --accent: #8b2e1f; --accent-ink: #fbf3e2; --accent-text: #8b2e1f; --accent-soft: #ead8cf;
   --hover: #e7e3dc; --select: #e6d9d1; --glow: rgba(139, 46, 31, 0.1);
-  --paper-overlay: 0.55; --grain-opacity: 0.6;
 }
 .dark[data-scheme="parchment"] {
   --bg: #161514; --panel: #1d1c1a; --raised: #252321; --sunken: #191817; --line: #312e2a; --line-strong: #44403a;
   --ink: #e7e3dc; --ink-2: #bdb7ad; --ink-3: #8f897f;
   --accent: #d9734f; --accent-ink: #1d0b05; --accent-text: #e8906c; --accent-soft: #35201a;
   --hover: #262422; --select: #30221d; --glow: rgba(217, 115, 79, 0.07);
-  --paper-overlay: 0.5; --grain-opacity: 0.55;
 }
+/* @mentions in work item text. */
+.mention { color: var(--accent-text); font-weight: 500; }
+
+/* Inverted cards (the Focus Now card) flip the tint used for type icons. */
+.inverted { --type-ink-mix: white; }
+.dark .inverted { --type-ink-mix: black; }
+
+/* Texture picked in Settings → Appearance. It replaces the fixed grain overlay. */
+:root[data-texture="fibers"] { --paper-tex: var(--paper-tex-fibers); --grain-opacity: 0; }
+:root[data-texture="cream-pixels"] { --paper-tex: url("/textures/cream-pixels.png"); --grain-opacity: 0; }
+:root[data-texture="cross-scratches"] { --paper-tex: url("/textures/cross-scratches.png"); --grain-opacity: 0; }
+:root[data-texture="brushed-alum"] { --paper-tex: url("/textures/brushed-alum.png"); --grain-opacity: 0; }
+:root[data-texture="brushed-alum-dark"] { --paper-tex: url("/textures/brushed-alum-dark.png"); --grain-opacity: 0; }
+:root[data-texture="dark-stripes-light"] { --paper-tex: url("/textures/dark-stripes-light.png"); --grain-opacity: 0; }
 
 @layer base {
 html, body, #root { height: 100%; }
@@ -201,7 +222,7 @@ body::after {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.35 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* Parchment: period type, tight corners, and paper fibers and specks laid over everything. */
+/* Parchment: period type and tight corners. */
 :root[data-scheme="parchment"] {
   --font-display: "IM Fell English", Georgia, serif;
   --font-sans: "Literata Variable", Georgia, serif;
@@ -218,16 +239,13 @@ body::after {
   text-transform: lowercase;
   letter-spacing: 0.06em;
 }
-:root[data-scheme="parchment"]::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 99;
-  mix-blend-mode: multiply;
-  opacity: var(--paper-overlay);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.03' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.3 0 0 0 0 0.28 0 0 0 0 0.25 -3.2 0 0 0 0.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='s' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='1' seed='5' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.26 0 0 0 0 0.24 0 0 0 0 0.21 4 0 0 0 -2.75'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23s)'/%3E%3C/svg%3E");
+/* The paper texture lives on the surfaces themselves, so it scrolls with the content. Scroll areas take their
+   parent's color so the texture isn't painted twice. */
+:root:not([data-texture="none"]) :is(body, .bg-bg, .bg-panel, .bg-raised, .bg-sunken, .paper-scroll) {
+  background-image: var(--paper-tex);
+  background-attachment: local;
 }
+:root:not([data-texture="none"]) .paper-scroll { background-color: inherit; }
 
 ::selection { background: var(--accent); color: var(--accent-ink); }
 :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 6px; }
@@ -275,11 +293,12 @@ kbd {
 [cmdk-empty] { padding: 24px; text-align: center; color: var(--ink-3); }
 }
 
-@keyframes pulse-ring {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); }
-  100% { box-shadow: 0 0 0 8px transparent; }
+/* A slow fade on "live" dots: enough to read as live without drawing the eye. */
+@keyframes live-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
-.live-dot { animation: pulse-ring 1.8s ease-out infinite; }
+.live-dot { animation: live-breathe 3.6s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

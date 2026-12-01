@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
 import { api, useSaveConfig } from '../lib/api.js';
 import { branchName, cx } from '../lib/util.js';
-import { Button, IconButton } from './ui.jsx';
+import { Button, IconButton, Tip, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 
 const PRESETS = ['{type}/{id}-{slug}', '{Type}/{folder}/{id}_{slug}'];
@@ -87,15 +87,17 @@ function WikiPicker({ value, onChange }) {
       <div className="flex items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2">
         <BookOpen size={15} className="shrink-0 text-ink-3" />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] text-ink">{value.path.split('/').pop()}</div>
-          <div className="truncate text-[11.5px] text-ink-3">
+          <Truncate as="div" className="text-[13px] text-ink">{value.path.split('/').pop()}</Truncate>
+          <Truncate as="div" className="text-[11.5px] text-ink-3">
             {value.wiki} {value.path}
-          </div>
+          </Truncate>
         </div>
         {value.url && (
-          <a href={value.url} target="_blank" rel="noreferrer" className="text-ink-3 hover:text-ink" title="Open in Azure DevOps">
+<Tip content="Open in Azure DevOps" icon>
+          <a href={value.url} target="_blank" rel="noreferrer" className="text-ink-3 hover:text-ink">
             <ExternalLink size={14} />
           </a>
+          </Tip>
         )}
         <IconButton label="Remove wiki page" onClick={() => onChange(null)}>
           <X size={15} />
@@ -258,10 +260,10 @@ export function BranchSettings({ config, sampleItems = [] }) {
       <div className="space-y-1.5 rounded-lg bg-sunken px-3 py-2.5">
         {samples.slice(0, 4).map((x) => (
           <div key={x.id} className="min-w-0">
-            <div className="truncate text-[11px] text-ink-3">
+            <Truncate as="div" className="text-[11px] text-ink-3">
               #{x.id} {x.title}
-            </div>
-            <div className="truncate font-mono text-[12px] text-ink">{branchName(b, x)}</div>
+            </Truncate>
+            <Truncate as="div" className="font-mono text-[12px] text-ink">{branchName(b, x)}</Truncate>
           </div>
         ))}
       </div>

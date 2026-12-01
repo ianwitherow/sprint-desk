@@ -213,4 +213,4 @@ const url = chosen === 'iis' ? 'http://sprint.localhost' : `http://sprint.localh
 if (chosen === 'console') console.log(`Start it with ${cyan('npm start')}, then open ${url}`);
 else console.log(`Sprint Desk is running at ${url}`);
 console.log('Paste your Azure DevOps token when the page asks for it.');
-console.log(dim('Token scopes: Work Items (Read & Write), Code (Read), Project and Team (Read), Release (Read).'));
+console.log(dim('Token scopes: Work Items (Read & Write), Code (Read), Project and Team (Read), Release (Read), Wiki (Read).'));

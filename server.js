@@ -135,7 +135,20 @@ async function rowMeta(key, meta) {
   };
 }
 
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki'];
+const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
+
 const routes = [
+  [
+    "GET",
+    /^\/api\/wiki\/pages$/,
+    async () => ado().wikiPages(),
+  ],
+  [
+    "GET",
+    /^\/api\/wiki\/page$/,
+    async (req, url) => ado().wikiPage(JSON.parse(url.searchParams.get("ref") || "null")),
+  ],
   [
     "GET",
     /^\/api\/config$/,
@@ -153,10 +166,7 @@ const routes = [
         project: c.project,
         team: c.team,
         defaultRepo: c.defaultRepo,
-        branchFormat: c.branchFormat,
-        branchSeparator: c.branchSeparator,
-        branchCase: c.branchCase,
-        branchFolder: c.branchFolder,
+        ...branchSettings(c),
         favoriteRepos: c.favoriteRepos,
         people: c.people,
         me,
@@ -174,10 +184,7 @@ const routes = [
       return {
         team: c.team,
         defaultRepo: c.defaultRepo,
-        branchFormat: c.branchFormat,
-        branchSeparator: c.branchSeparator,
-        branchCase: c.branchCase,
-        branchFolder: c.branchFolder,
+        ...branchSettings(c),
         favoriteRepos: c.favoriteRepos,
         people: c.people,
       };

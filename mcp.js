@@ -17,7 +17,8 @@ const MAX_INLINE = 200 * 1024;
 const INSTRUCTIONS = `Azure DevOps work tracking for org your-org, project YourProject (the user's team is YourTeam).
 - When the user names a feature or topic ("checkout page", "billing export", "login page"), call work_status with that text as the query. It finds the topmost matching Feature/Epic and returns the whole hierarchy across all sprints: progress, outstanding work by person, recently finished items, pull requests, branches, Drive files still missing, and recent discussion. Use it before answering "where are we" or "what's left".
 - If work_status reports several candidate roots, or the name is ambiguous, call find_work to see all matches and their parent paths, then call work_status with the right id.
-- For full requirements of a specific item (description, acceptance criteria, comments), call work_item. Requirements often live in Google Drive links, which cannot be fetched directly. If a link shows ATTACHED, read it with get_attachment. If not, ask the user to attach it from the Sprint Desk dashboard at http://sprint.localhost/#item=<id>.
+- Before creating, naming or suggesting a git branch for a work item, call branch_name and follow what it returns. Reuse an existing branch for the item when there is one. Say which name you chose and why in one line.
+- For full requirements of a specific item (description, acceptance criteria, comments), call work_item. Requirements often live in Google Drive links, which cannot be fetched directly. If a link shows ATTACHED, read it with get_attachment. If it shows NOT ATTACHED and the file matters for what you are doing (requirements, a template or spec you need), ask the user to attach it, naming the file and giving the dashboard link http://sprint.localhost/#item=<id>; don't ask about files that aren't relevant to the task.
 - The user pins what they are actively working on in the dashboard (a "Now" lane, plus "Next" for what is queued). When they say "let's continue", "what was I doing", "what am I working on", or ask for a standup or status update, call my_focus first and start from those items.
 - The user logs hours per work item in the dashboard's "My week" timesheet. For the weekly hours report ("write my weekly summary", "how many hours on X"), call timesheet; it returns the ready-to-paste summary.
 - When this session starts working on specific work items, including planning, reviewing requirements or investigating as well as implementing, fixing or reviewing code ("start planning #1234"), call link_session once with those ids and a short note of what the session is doing. The dashboard then shows this session on those items so the user can find and resume it. Looking items up records a weaker link on its own; only call link_session for actual work, and again if the focus moves to different items.
@@ -124,7 +125,7 @@ server.registerTool(
           d.effort != null ? `Effort: ${d.effort}` : null,
           d.remainingWork != null ? `Remaining: ${d.remainingWork}h` : null,
           `URL: ${d.url}`,
-          `Suggested branch: ${branchName(cfg, d)}`,
+          `Suggested branch: ${branchName(cfg, d)} (call branch_name before creating one)`,
         ]
           .filter(Boolean)
           .join('\n'),
@@ -143,7 +144,7 @@ server.registerTool(
               .map((l) => {
                 const status = l.attachments.length
                   ? `ATTACHED as ${l.attachments.map((a) => `"${a.name}"`).join(', ')} - use get_attachment`
-                  : 'NOT ATTACHED - ask the user to attach it from the dashboard';
+                  : `NOT ATTACHED - if you need it, ask the user to attach it at ${DASH}${d.id}`;
                 return `- ${l.label || l.kind} (${l.url}) [found in ${l.sources.join(', ')}]: ${status}`;
               })
               .join('\n'),
@@ -158,6 +159,67 @@ server.registerTool(
             d.comments.map((c) => `### ${c.author} - ${c.date?.slice(0, 10)}\n${htmlToText(c.html)}`).join('\n\n'),
         );
       }
+      return parts.join('\n\n');
+    }),
+);
+
+server.registerTool(
+  'branch_name',
+  {
+    description:
+      "Everything needed to name a git branch for a work item: the name from the user's Sprint Desk format and folder rules, the item's parent chain, existing branches that already mention the item, the user's branch guidelines and linked wiki page, and current branch names in the repo as examples of the team's convention.",
+    inputSchema: {
+      id: z.number().int().describe('Work item id'),
+      repo: z.string().optional().describe("Repository name (defaults to the user's default repo)"),
+    },
+  },
+  ({ id, repo }) =>
+    run(async () => {
+      const ado = new Ado();
+      const cfg = loadConfig();
+      const repoName = repo || cfg.defaultRepo;
+      const [d, branches, wiki] = await Promise.all([
+        ado.detail(id),
+        repoName ? ado.branches(repoName).catch((e) => ({ error: e.message })) : [],
+        cfg.branchWiki ? ado.wikiPage(cfg.branchWiki).catch((e) => ({ error: e.message })) : null,
+      ]);
+      linkItems([{ id: d.id, title: d.title }], { how: 'viewed' });
+      const parts = [`# Branch for #${d.id} ${d.title}`];
+      const rules = (cfg.branchRules || []).map((r) => `\`${r.pattern}\` -> \`${r.folder}\``);
+      parts.push(
+        [
+          `Sprint Desk suggests: \`${branchName(cfg, d)}\``,
+          `Format: \`${cfg.branchFormat}\` (words joined with ${cfg.branchSeparator === '_' ? 'underscores' : 'dashes'}, ${cfg.branchCase === 'keep' ? 'title casing kept' : 'lowercase'})`,
+          /\{folder\}/i.test(cfg.branchFormat || '')
+            ? `Folder rules: ${rules.length ? rules.join('; ') : 'none'}; fallback folder: ${cfg.branchFolder ? `\`${cfg.branchFolder}\`` : 'none (folder left out)'}`
+            : null,
+          `Type: ${d.type}`,
+          d.ancestors.length ? `Parent chain: ${d.ancestors.map((a) => `${a.type} #${a.id} ${a.title}`).join(' > ')}` : null,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      );
+      if (Array.isArray(branches)) {
+        const mine = branches.filter((b) => b.includes(String(d.id)));
+        parts.push(
+          mine.length
+            ? `## Existing branches for #${d.id} in ${repoName}\n${mine.map((b) => `- ${b}`).join('\n')}\nReuse one of these unless the user wants a new branch.`
+            : `No branch in ${repoName} mentions #${d.id} yet.`,
+        );
+        const examples = branches.filter((b) => b.includes('/') && !mine.includes(b)).slice(-60);
+        if (examples.length) parts.push(`## Current branches in ${repoName} (the team's actual convention)\n${examples.map((b) => `- ${b}`).join('\n')}`);
+      } else if (branches?.error) {
+        parts.push(`Could not list branches in ${repoName}: ${branches.error}`);
+      }
+      if (cfg.branchGuidelines?.trim()) parts.push(`## The user's branch guidelines (these take priority)\n${cfg.branchGuidelines.trim()}`);
+      if (wiki?.error) parts.push(`Could not read the linked wiki page: ${wiki.error}`);
+      else if (wiki) {
+        const body = wiki.content.length > 6000 ? wiki.content.slice(0, 6000) + '\n...(truncated)' : wiki.content;
+        parts.push(`## Wiki: ${wiki.path}\n${wiki.url}\n\n${body}`);
+      }
+      parts.push(
+        "When these disagree, follow the user's guidelines first, then the team's current branches, then the wiki. Sprint Desk's suggestion is a mechanical starting point, not a rule.",
+      );
       return parts.join('\n\n');
     }),
 );

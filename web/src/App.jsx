@@ -190,6 +190,16 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, [openItem]);
 
+  // A few real sprint items, with parents, for the branch name preview in Settings.
+  const branchSamples = useMemo(() => {
+    const leaves = items.filter((i) => i.inSprint && /story|bug|task/i.test(i.type));
+    return leaves.slice(0, 4).map((i) => {
+      const ancestors = [];
+      for (let p = byId.get(i.parentId); p; p = byId.get(p.parentId)) ancestors.unshift(p);
+      return { ...i, ancestors };
+    });
+  }, [items, byId]);
+
   const copyBranch = useCallback(
     async (item) => {
       const ancestors = [];
@@ -642,6 +652,7 @@ export function App() {
           theme={theme}
           team={team}
           sprintPeople={sprintPeople}
+          sampleItems={branchSamples}
           onChangePat={() => {
             setSettingsOpen(false);
             setPat({ open: true, reason: null });

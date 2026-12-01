@@ -2,42 +2,13 @@ import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Check, Monitor, Moon, Sun, UserPlus, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { toast } from 'sonner';
 import { api, useSaveConfig } from '../lib/api.js';
 import { SCHEMES } from '../lib/theme.js';
-import { branchName, cx, displayName } from '../lib/util.js';
+import { cx, displayName } from '../lib/util.js';
 import { Avatar, Button, IconButton, SectionLabel } from './ui.jsx';
 import { Picker } from './Picker.jsx';
+import { BranchSettings } from './BranchSettings.jsx';
 
-const SAMPLES = [
-  { id: 12347, title: 'Add a tab and template for shipping', type: 'User Story', ancestors: [{ type: 'Epic', title: 'Customer Portal' }, { type: 'Feature', title: 'Order entry' }] },
-  { id: 12346, title: 'Update to dotnet 9', type: 'User Story', ancestors: [{ type: 'Epic', title: 'Customer Portal' }, { type: 'Feature', title: 'Project Maintenance' }] },
-];
-const PRESETS = ['{type}/{id}-{slug}', '{Type}/{folder}/{id}_{slug}'];
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder'];
-const pick = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k] ?? '']));
-
-function Segmented({ label, value, options, onChange }) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-sunken p-0.5">
-      {options.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          role="radio"
-          aria-checked={value === o.id}
-          onClick={() => onChange(o.id)}
-          className={cx(
-            'inline-flex h-7 items-center rounded-md px-3 text-[12.5px] font-medium transition-colors',
-            value === o.id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink',
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
 const MODES = [
   { id: 'system', label: 'System', icon: Monitor },
   { id: 'light', label: 'Light', icon: Sun },
@@ -152,36 +123,23 @@ function MyTeam({ config, team, sprintPeople, open }) {
   );
 }
 
-export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat, team, sprintPeople = [] }) {
-  const [branch, setBranch] = useState(() => pick(config));
-  const save = useSaveConfig();
-  useEffect(() => {
-    if (open) setBranch(pick(config));
-  }, [open, config.branchFormat, config.branchSeparator, config.branchCase, config.branchFolder]);
-
-  const saveFormat = (patch = {}) => {
-    const next = { ...branch, ...patch, branchFormat: (patch.branchFormat ?? branch.branchFormat).trim() || PRESETS[0] };
-    next.branchFolder = next.branchFolder.trim();
-    setBranch(next);
-    if (BRANCH_KEYS.every((k) => next[k] === (config[k] ?? ''))) return;
-    save.mutate(next, { onSuccess: () => toast.success('Branch names saved', { description: branchName(next, SAMPLES[0]) }) });
-  };
-
+export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat, team, sprintPeople = [], sampleItems = [] }) {
   return (
     <Dialog.Root
       open={open}
-      onOpenChange={(o) => {
-        if (!o) saveFormat();
-        onOpenChange(o);
-      }}
+      onOpenChange={onOpenChange}
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px]" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed top-1/2 left-1/2 z-[71] max-h-[calc(100vh-32px)] w-[min(620px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise"
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            e.currentTarget.focus();
+          }}
+          className="fixed top-1/2 left-1/2 z-[71] max-h-[calc(100vh-32px)] outline-none w-[min(620px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl data-[state=open]:animate-rise"
         >
-          <div className="flex items-center">
+          <div className="flex shrink-0 items-center px-6 pt-6 pb-2">
             <Dialog.Title className="font-display text-[24px] font-medium">Settings</Dialog.Title>
             <Dialog.Close asChild>
               <IconButton label="Close" className="ml-auto">
@@ -190,7 +148,8 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
             </Dialog.Close>
           </div>
 
-          <SectionLabel className="mt-6 mb-3">Appearance</SectionLabel>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6">
+          <SectionLabel className="mt-4 mb-3">Appearance</SectionLabel>
           <div role="radiogroup" aria-label="Mode" className="inline-flex rounded-lg border border-line bg-sunken p-0.5">
             {MODES.map((m) => (
               <button
@@ -218,70 +177,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
           <MyTeam config={config} team={team} sprintPeople={sprintPeople} open={open} />
 
           <SectionLabel className="mt-8 mb-3">Branch names</SectionLabel>
-          <form
-            className="space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveFormat();
-            }}
-          >
-            <input
-              id="branch-format"
-              aria-label="Branch name format"
-              value={branch.branchFormat}
-              onChange={(e) => setBranch((b) => ({ ...b, branchFormat: e.target.value }))}
-              onBlur={() => saveFormat()}
-              spellCheck={false}
-              className="h-9 w-full rounded-lg border border-line-strong bg-panel px-3 font-mono text-[13px] outline-none focus:border-accent-text"
-            />
-            <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3">
-              Presets:
-              {PRESETS.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => saveFormat({ branchFormat: p, branchSeparator: p.includes('_') ? '_' : branch.branchSeparator })}
-                  className="rounded-md border border-line px-2 py-0.5 font-mono text-[11.5px] text-ink-2 hover:border-line-strong hover:text-ink"
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-            <p className="text-[12px] leading-relaxed text-ink-3">
-              Tokens: <code className="font-mono">{'{type}'}</code> / <code className="font-mono">{'{Type}'}</code> (feature or bugfix),{' '}
-              <code className="font-mono">{'{id}'}</code>, <code className="font-mono">{'{slug}'}</code> (the title),{' '}
-              <code className="font-mono">{'{folder}'}</code> (the area name like Checkout from the item or a parent, else the parent Feature's name)
-            </p>
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-ink-2">
-              <div className="flex items-center gap-2">
-                Words
-                <Segmented label="Word separator" value={branch.branchSeparator} onChange={(v) => saveFormat({ branchSeparator: v })} options={[{ id: '-', label: 'dash-es' }, { id: '_', label: 'under_scores' }]} />
-              </div>
-              <div className="flex items-center gap-2">
-                Case
-                <Segmented label="Title case" value={branch.branchCase} onChange={(v) => saveFormat({ branchCase: v })} options={[{ id: 'lower', label: 'lowercase' }, { id: 'keep', label: 'As titled' }]} />
-              </div>
-            </div>
-            {branch.branchFormat.includes('{folder}') && (
-              <label className="flex items-center gap-2 text-[12.5px] text-ink-2">
-                <span className="shrink-0">Folder when nothing matches</span>
-                <input
-                  aria-label="Fallback folder"
-                  value={branch.branchFolder}
-                  onChange={(e) => setBranch((b) => ({ ...b, branchFolder: e.target.value }))}
-                  onBlur={() => saveFormat()}
-                  placeholder="leave blank to skip the folder"
-                  spellCheck={false}
-                  className="h-8 min-w-0 flex-1 rounded-lg border border-line-strong bg-panel px-3 font-mono text-[12.5px] outline-none placeholder:font-sans placeholder:text-ink-3 focus:border-accent-text"
-                />
-              </label>
-            )}
-            <div className="space-y-1 rounded-lg bg-sunken px-3 py-2 font-mono text-[12px] text-ink-2">
-              {SAMPLES.map((x) => (
-                <div key={x.id} className="truncate">{branchName(branch, x)}</div>
-              ))}
-            </div>
-          </form>
+          <BranchSettings config={config} sampleItems={sampleItems} />
 
           <SectionLabel className="mt-8 mb-3">Azure DevOps</SectionLabel>
           <div className="flex items-center gap-3 rounded-xl border border-line bg-panel px-4 py-3">
@@ -292,7 +188,9 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
             <Button size="sm" onClick={onChangePat}>Change token</Button>
           </div>
 
-          <div className="mt-6 flex justify-end">
+          </div>
+
+          <div className="flex shrink-0 justify-end border-t border-line px-6 py-4">
             <Dialog.Close asChild>
               <Button variant="primary">Done</Button>
             </Dialog.Close>

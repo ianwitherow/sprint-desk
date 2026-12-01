@@ -13,9 +13,22 @@ A personal Azure DevOps desk for the `your-org` / `YourProject` project: your sp
 
 ![My week timesheet](docs/screenshots/week.png)
 
-## Setup
+## What you need
 
-You need [Node.js](https://nodejs.org) 20 or newer and an Azure DevOps personal access token with **Work Items (Read & Write)**, **Code (Read)**, **Project and Team (Read)** and **Release (Read)**.
+- [Node.js](https://nodejs.org) 20 or newer
+- An Azure DevOps **personal access token** ([create one](https://dev.azure.com/your-org/_usersSettings/tokens)) with these scopes:
+
+| Scope | Access | Used for |
+| --- | --- | --- |
+| Work Items | Read & Write | Sprint tree, item details, state changes, attaching Drive files, creating items through Claude |
+| Code | Read | Push feed, branches, pull requests |
+| Project and Team | Read | Teams, sprints and team members |
+| Release | Read | Release links in production release notes |
+| Wiki | Read | Branch guidelines from a wiki page |
+
+Under "Scopes", choose **Custom defined** and then **Show all scopes** to find Release and Wiki.
+
+## Setup
 
 ```sh
 git clone <this repository's URL> SprintDesk
@@ -62,7 +75,31 @@ Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `�
 - Every sprint item shows its full parent chain. Parents not in the sprint appear dimmed and tagged `context`.
 - The person picker in the top bar switches between you, everyone, unassigned, or a teammate (add teammates in Settings → My team).
 - Filters: Hide done, Drive files to attach, and a text filter (type `#1234` + Enter to open any item).
-- Hover a row to copy a branch name or open it in ADO. Branch names are set in Settings: a format with `{type}`/`{Type}`, `{id}`, `{slug}` and `{folder}` (the area name from the item or a parent, like `Checkout`, else the parent Feature's name), dashes or underscores, lowercase or as titled. For example `{Type}/{folder}/{id}_{slug}` gives `Feature/Checkout/12348_Checkout_minor_update`.
+- Hover a row to copy a branch name or open it in ADO (see [Branch names](#branch-names)).
+
+## Branch names
+
+Settings → Branch names controls the name Sprint Desk copies and suggests to Claude.
+
+- **Format** with tokens `{type}` (feature or bugfix), `{id}`, `{slug}` (the title) and `{folder}`. The token's casing sets the output: `{type}` gives feature, `{Type}` Feature, `{TYPE}` FEATURE (same for `{Slug}`, `{Folder}`).
+- **Words** joined with dashes or underscores, and the title either lowercased or kept as titled.
+- **Folder rules** fill `{folder}`: a list of regular expressions (case-insensitive) checked against the item's title and then each parent's. The first match wins, `$1`, `$2` insert captured groups, and the matched text is dropped from the slug so it isn't repeated. When nothing matches, the "Otherwise" folder is used, or the folder is left out if that's blank.
+
+  For forms, for example:
+
+  | Pattern | Folder |
+  | --- | --- |
+  | `E?Form\s*#?\s*(\d+)(?:\s*-?\s*([A-Z])\b)?` | `Form$1$2` |
+
+  With `{Type}/{folder}/{id}_{slug}`, underscores, "As titled" and "Otherwise" set to `Shared`:
+
+  | Work item | Branch |
+  | --- | --- |
+  | #12345 Checkout - Update the payment step | `Feature/Checkout/12345_Update_the_payment_step` |
+  | #12347 Base (under Feature "Billing export") | `Feature/Billing/12347_Base` |
+  | #12346 Add truncate option to DataTable | `Feature/Shared/12346_Add_truncate_option_to_DataTable` |
+
+- **Guidelines for Claude**: link a wiki page (search the project's wikis or paste a link) and/or write your own rules. Claude's `branch_name` tool reads them together with the repo's current branches, so it can make the calls a pattern can't (Shared or Maintenance?) and reuse an existing branch for the item. Your text takes priority over the wiki.
 
 ## Working on (Now / Next)
 
@@ -125,10 +162,11 @@ Tools:
 | Tool | Purpose |
 | --- | --- |
 | `sprint_items` | Sprint tree with context parents (`current`/`previous`/`next`/name, optional `assignedToMe`) |
-| `work_item` | Full requirements: description, AC, repro, comments, parents, children, Drive links and whether each is attached |
+| `work_item` | Full requirements: description, AC, repro, comments, parents, children, and each Drive link marked ATTACHED or NOT ATTACHED, so Claude can ask you to attach a file it needs |
 | `get_attachment` | Downloads an attachment (or the attached copy of a Drive link) to `.cache/` and returns the path |
 | `search_work_items` | Search by id, title, or description words |
 | `recent_pushes` | Recent pushes and commits for a repo |
+| `branch_name` | What Claude needs to name a branch: the Sprint Desk suggestion, the item's parent chain, existing branches for the item, your guidelines and wiki page, and the repo's current branch names |
 | `find_work` | Resolve a name like "checkout page" to work items across all sprints, rolled up to topmost matches |
 | `my_focus` | Your pinned Now/Next items with requirement summaries, plus a per-day log of what was in Now (for "let's continue" and standups) |
 | `timesheet` | A week's hours by day plus the ready-to-paste report (by item and by feature), or `history` for past weeks |

@@ -1,0 +1,124 @@
+import { BookOpen, Bug, ClipboardCheck, Crown, Target, Trophy, TriangleAlert } from 'lucide-react';
+
+const FALLBACK_TYPE_COLORS = {
+  'Epic': '#ff7b00', 'Feature': '#a259d9', 'Product Backlog Item': '#009ccc', 'User Story': '#009ccc',
+  'Bug': '#cc293d', 'Task': '#e5b821', 'Issue': '#b4009e', 'Impediment': '#b4009e', 'Test Case': '#00a3a3',
+};
+
+const TYPE_ICONS = {
+  'Epic': Crown,
+  'Feature': Trophy,
+  'User Story': BookOpen,
+  'Product Backlog Item': BookOpen,
+  'Requirement': BookOpen,
+  'Bug': Bug,
+  'Task': ClipboardCheck,
+  'Issue': TriangleAlert,
+  'Impediment': TriangleAlert,
+};
+
+const CATEGORY = { Proposed: 'todo', InProgress: 'doing', Resolved: 'done', Completed: 'done', Removed: 'removed' };
+const FALLBACK_DONE = new Set(['done', 'closed', 'completed', 'resolved']);
+
+export function typeColor(types, type) {
+  const c = types?.[type]?.color || FALLBACK_TYPE_COLORS[type] || '#8a8f98';
+  // Feature purple from ADO is too dark to read on a dark background.
+  return c.toLowerCase() === '#773b93' ? '#a259d9' : c;
+}
+
+export function typeIcon(type) {
+  return TYPE_ICONS[type] || Target;
+}
+
+export function stateInfo(types, item) {
+  const s = types?.[item.type]?.states?.[item.state];
+  if (s) return { color: s.color, category: CATEGORY[s.category] || 'todo' };
+  const k = (item.state || '').toLowerCase();
+  if (k === 'removed') return { color: '#8a8f98', category: 'removed' };
+  return FALLBACK_DONE.has(k) ? { color: '#339947', category: 'done' } : { color: '#b2b2b2', category: 'todo' };
+}
+
+export function isDone(types, item) {
+  const c = stateInfo(types, item).category;
+  return c === 'done' || c === 'removed';
+}
+
+export function isMine(me, person) {
+  if (!person || !me) return false;
+  return person.id === me.id || (!!person.uniqueName && person.uniqueName.toLowerCase() === me.uniqueName?.toLowerCase());
+}
+
+export function childrenMap(items) {
+  const map = new Map();
+  for (const i of items) {
+    const k = i.parentId ?? 0;
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(i);
+  }
+  for (const list of map.values()) list.sort((a, b) => (a.order ?? 1e15) - (b.order ?? 1e15) || a.id - b.id);
+  return map;
+}
+
+/** Whose work is being viewed: { kind: 'all' | 'unassigned' | 'person', person }. */
+export function inScope(scope, item) {
+  if (!scope || scope.kind === 'all') return true;
+  if (scope.kind === 'unassigned') return !item.assignedTo;
+  return isMine(scope.person, item.assignedTo);
+}
+
+/** Flattens the tree into visible rows; ancestors of matching items stay visible for context. */
+export function visibleRows(items, { types, scope, filters, collapsed }) {
+  const text = filters.text.trim().toLowerCase().replace(/^#(?=\d+$)/, '');
+  const selfMatches = (item) => {
+    if (!item.inSprint) return false;
+    if (!inScope(scope, item)) return false;
+    if (filters.hideDone && isDone(types, item)) return false;
+    if (filters.needsDrive && !item.driveLinks.some((l) => !l.attachments.length)) return false;
+    if (text && !`${item.id} ${item.title} ${item.tags.join(' ')} ${item.assignedTo?.displayName || ''}`.toLowerCase().includes(text)) return false;
+    return true;
+  };
+  const kids = childrenMap(items);
+  const visible = new Map();
+  const isVisible = (item) => {
+    if (visible.has(item.id)) return visible.get(item.id);
+    let v = selfMatches(item);
+    for (const c of kids.get(item.id) || []) if (isVisible(c)) v = true;
+    visible.set(item.id, v);
+    return v;
+  };
+  const rows = [];
+  const walk = (pid, depth, guides) => {
+    const list = (kids.get(pid) || []).filter(isVisible);
+    list.forEach((item, idx) => {
+      const last = idx === list.length - 1;
+      const hasKids = (kids.get(item.id) || []).some(isVisible);
+      const open = !collapsed.has(item.id);
+      rows.push({ item, depth, hasKids, open, guides, last });
+      if (hasKids && open) walk(item.id, depth + 1, [...guides, !last]);
+    });
+  };
+  walk(0, 0, []);
+  return rows;
+}
+
+export function isFiltering(filters) {
+  return filters.hideDone || filters.needsDrive || !!filters.text.trim();
+}
+
+export function sprintStats(items, types, scope) {
+  const scoped = items.filter((i) => i.inSprint && inScope(scope, i));
+  const inSprint = scoped.filter((i) => stateInfo(types, i).category !== 'removed');
+  const cats = { todo: 0, doing: 0, done: 0 };
+  const byState = {};
+  for (const i of inSprint) {
+    cats[stateInfo(types, i).category]++;
+    byState[i.state] = (byState[i.state] || 0) + 1;
+  }
+  return {
+    total: inSprint.length,
+    cats,
+    byState,
+    remaining: inSprint.reduce((s, i) => s + (i.remainingWork || 0), 0),
+    unattached: scoped.reduce((s, i) => s + i.driveLinks.filter((l) => !l.attachments.length).length, 0),
+  };
+}

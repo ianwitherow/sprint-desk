@@ -1,0 +1,679 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { ChevronsDownUp, ChevronsUpDown, EyeOff, Moon, Paperclip, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
+import { ALL_REPOS, FAVORITE_REPOS, api, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSprint, useTeams, useTypes } from './lib/api.js';
+import { fmtHours, itemKey, useWeek, useWeekTotals, weekOf } from './lib/time.js';
+import { branchName, cx, displayName, load, save } from './lib/util.js';
+import { childrenMap, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
+import { SCHEMES, useThemePrefs } from './lib/theme.js';
+import { AppContext, Button, Empty } from './components/ui.jsx';
+import { TopBar } from './components/TopBar.jsx';
+import { SprintHeader } from './components/SprintHeader.jsx';
+import { SprintToolbar, SprintTree } from './components/SprintTree.jsx';
+import { PushFeed } from './components/PushFeed.jsx';
+import { DetailSheet } from './components/DetailSheet.jsx';
+import { CommandPalette } from './components/CommandPalette.jsx';
+import { SettingsDialog } from './components/SettingsDialog.jsx';
+import { PatDialog, PatSetup } from './components/PatPrompt.jsx';
+import { FocusTray, isDragFrom, isItemDrag, readDrag } from './components/FocusTray.jsx';
+import { TimerPill, TimerProvider, useTimerControl } from './components/Time.jsx';
+import { WeekView } from './components/WeekView.jsx';
+import { PersonPicker } from './components/PersonPicker.jsx';
+import { ReleaseNoteDialog } from './components/ReleaseNote.jsx';
+import { sessionsByItem, useSessions } from './components/Sessions.jsx';
+
+const EMPTY_FOCUS = { now: [], next: [], log: [] };
+const EMPTY_PEOPLE = [];
+const hashId = () => Number(location.hash.match(/^#item=(\d+)$/)?.[1]) || null;
+
+function isTyping(e) {
+  return e.target.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"]:not(aside)');
+}
+
+export function App() {
+  const qc = useQueryClient();
+  const configQ = useConfig();
+  const config = configQ.data;
+  const ready = !!config;
+  const saveConfig = useSaveConfig();
+  const theme = useThemePrefs();
+
+  const types = useTypes(ready).data || {};
+  const teams = useTeams(ready).data || [];
+  const [team, setTeam] = useState('');
+  const [iterationId, setIterationId] = useState('');
+  const iterations = useIterations(team).data || [];
+  const sprintQ = useSprint(team, iterationId);
+  const items = sprintQ.data?.items || [];
+  const iteration = sprintQ.data?.iteration || iterations.find((i) => i.id === iterationId);
+
+  const reposQ = useRepos(ready);
+  const [repo, setRepo] = useState('');
+
+  const [filters, setFilters] = useState(() => ({ hideDone: load('hideDone', false), needsDrive: load('needsDrive', false), text: '' }));
+  // Whose work the sprint view shows: 'me' (default), 'all', 'unassigned', or a teammate's identity id.
+  const [scopeKey, setScopeKey] = useState(() => load('scope', 'me'));
+  const [savedCollapsed, setSavedCollapsed] = useState(() => new Set(load('collapsed', [])));
+  // While filtering, everything starts expanded so matches are never hidden, but carets still work.
+  // That collapse state is temporary and resets whenever the filters change.
+  const [filterCollapsed, setFilterCollapsed] = useState(() => new Set());
+  const filtering = isFiltering(filters);
+  const collapsed = filtering ? filterCollapsed : savedCollapsed;
+  const setCollapsed = useCallback(
+    (next) => {
+      if (filtering) {
+        setFilterCollapsed(next);
+      } else {
+        setSavedCollapsed(next);
+        save('collapsed', [...next]);
+      }
+    },
+    [filtering],
+  );
+  useEffect(() => setFilterCollapsed(new Set()), [filters]);
+  const [selectedId, setSelectedId] = useState(hashId);
+  const [drawerId, setDrawerId] = useState(hashId);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pat, setPat] = useState({ open: false, reason: null });
+  const [unpinOver, setUnpinOver] = useState(false);
+  const [full, setFull] = useState(() => new URLSearchParams(location.search).has('full'));
+  const searchRef = useRef(null);
+
+  // Team: saved choice, else the first team that owns a dated current sprint.
+  useEffect(() => {
+    if (!config || !teams.length || team) return;
+    if (teams.some((t) => t.name === config.team)) {
+      setTeam(config.team);
+      return;
+    }
+    (async () => {
+      for (const t of teams) {
+        const its = await api(`/api/iterations?team=${encodeURIComponent(t.name)}`).catch(() => []);
+        if (its.some((i) => i.timeFrame === 'current' && i.startDate)) {
+          setTeam(t.name);
+          saveConfig.mutate({ team: t.name });
+          return;
+        }
+      }
+      setTeam(teams[0].name);
+    })();
+  }, [config, teams, team]);
+
+  useEffect(() => {
+    if (!iterations.length || iterations.some((i) => i.id === iterationId)) return;
+    const current = iterations.find((i) => i.timeFrame === 'current') || iterations.filter((i) => i.startDate).pop() || iterations[0];
+    setIterationId(current.id);
+  }, [iterations, iterationId]);
+
+  useEffect(() => {
+    if (config && !repo) setRepo(config.defaultRepo || ALL_REPOS);
+  }, [config, repo]);
+
+  // Unstarring the last favorite would otherwise leave an empty Favorites feed selected.
+  useEffect(() => {
+    if (repo === FAVORITE_REPOS && config && !config.favoriteRepos?.length) changeRepo(ALL_REPOS);
+  }, [repo, config?.favoriteRepos]);
+
+  const changeRepo = (r) => {
+    setRepo(r);
+    saveConfig.mutate({ defaultRepo: r });
+  };
+  const changeTeam = (t) => {
+    setTeam(t);
+    setIterationId('');
+    saveConfig.mutate({ team: t });
+  };
+
+  const setFilter = useCallback((k, v) => {
+    setFilters((f) => ({ ...f, [k]: v }));
+    if (k !== 'text') save(k, v);
+  }, []);
+
+  const me = config?.me;
+  const people = config?.people || EMPTY_PEOPLE;
+  const scope = useMemo(() => {
+    if (scopeKey === 'all') return { kind: 'all', label: 'Everyone' };
+    if (scopeKey === 'unassigned') return { kind: 'unassigned', label: 'Unassigned' };
+    const p = scopeKey !== 'me' && people.find((x) => x.id === scopeKey);
+    if (p) return { kind: 'person', person: p, label: `${displayName(p.displayName).split(' ')[0]}'s work` };
+    return { kind: 'person', person: me, label: 'Your work' };
+  }, [scopeKey, people, me]);
+  const changeScope = useCallback((k) => {
+    setScopeKey(k);
+    save('scope', k);
+  }, []);
+  const rows = useMemo(() => visibleRows(items, { types, scope, filters, collapsed }), [items, types, scope, filters, collapsed]);
+  const stats = useMemo(() => sprintStats(items, types, scope), [items, types, scope]);
+  // Everyone assigned to something in the loaded sprint, offered as teammates in Settings.
+  const sprintPeople = useMemo(() => {
+    const m = new Map();
+    for (const i of items) if (i.assignedTo?.id && !m.has(i.assignedTo.id)) m.set(i.assignedTo.id, i.assignedTo);
+    return [...m.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
+  }, [items]);
+  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const sprintIds = useMemo(() => new Set(items.filter((i) => i.inSprint).map((i) => i.id)), [items]);
+
+  const toggle = useCallback(
+    (id, force) => {
+      const next = new Set(collapsed);
+      (force ?? !collapsed.has(id)) ? next.add(id) : next.delete(id);
+      setCollapsed(next);
+    },
+    [collapsed, setCollapsed],
+  );
+
+  const openItem = useCallback((id) => {
+    setSelectedId(id);
+    setDrawerId(id);
+    if (hashId() !== id) history.replaceState(null, '', `#item=${id}`);
+  }, []);
+  const closeItem = useCallback(() => {
+    setDrawerId(null);
+    setFull(false);
+    history.replaceState(null, '', location.pathname + location.search);
+  }, []);
+
+  useEffect(() => {
+    const onAuth = (e) => setPat({ open: true, reason: e.detail });
+    window.addEventListener('ado:auth', onAuth);
+    return () => window.removeEventListener('ado:auth', onAuth);
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => {
+      const id = hashId();
+      id ? openItem(id) : setDrawerId(null);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [openItem]);
+
+  const copyBranch = useCallback(
+    async (item) => {
+      const ancestors = [];
+      for (let p = byId.get(item.parentId); p; p = byId.get(p.parentId)) ancestors.unshift(p);
+      const name = branchName(config, { ...item, ancestors: item.ancestors || (ancestors.length ? ancestors : item.path) });
+      try {
+        await navigator.clipboard.writeText(name);
+        toast.success('Copied branch name', { description: name });
+      } catch {
+        toast.error('Clipboard unavailable');
+      }
+    },
+    [config, byId],
+  );
+
+  const focusQ = useFocus(ready);
+  const focus = focusQ.data || EMPTY_FOCUS;
+  const saveFocus = useSaveFocus();
+  const focusLane = useMemo(() => {
+    const m = new Map();
+    focus.now.forEach((e) => m.set(e.id, 'now'));
+    focus.next.forEach((e) => m.set(e.id, 'next'));
+    return m;
+  }, [focus]);
+  // Pinning a parent covers its whole family: every sprint row under a pinned item maps to { root, lane }.
+  const focusInherited = useMemo(() => {
+    const m = new Map();
+    const kids = childrenMap(items);
+    const walk = (id, root, lane) => {
+      for (const c of kids.get(id) || []) {
+        if (m.has(c.id)) continue;
+        m.set(c.id, { root, lane });
+        walk(c.id, root, lane);
+      }
+    };
+    focus.now.forEach((e) => walk(e.id, e.id, 'now'));
+    focus.next.forEach((e) => walk(e.id, e.id, 'next'));
+    return m;
+  }, [items, focus]);
+  const descendantsOf = useCallback(
+    (id) => {
+      const kids = childrenMap(items);
+      const out = new Set();
+      const walk = (pid) => (kids.get(pid) || []).forEach((c) => (out.has(c.id) ? null : (out.add(c.id), walk(c.id))));
+      walk(id);
+      return out;
+    },
+    [items],
+  );
+  /** Puts id in a lane (moving it if it is already pinned), before beforeId or at the end. */
+  const pin = useCallback(
+    (id, lane, beforeId = null) => {
+      if (beforeId === id) return;
+      const cover = focusInherited.get(id);
+      if (cover && !focusLane.has(id)) {
+        toast(`Already covered by pinned #${cover.root}`, { description: 'Pinning a parent includes everything under it.' });
+        return;
+      }
+      // Children pinned on their own fold into a newly pinned parent.
+      const absorbed = descendantsOf(id);
+      const keep = (x) => x !== id && !absorbed.has(x);
+      const merged = [...focus.now, ...focus.next].filter((e) => absorbed.has(e.id)).map((e) => `#${e.id}`);
+      const lanes = { now: focus.now.map((e) => e.id).filter(keep), next: focus.next.map((e) => e.id).filter(keep) };
+      const target = lanes[lane];
+      const at = beforeId == null ? -1 : target.indexOf(beforeId);
+      at >= 0 ? target.splice(at, 0, id) : target.push(id);
+      saveFocus.mutate(lanes);
+      if (merged.length) toast(`Folded ${merged.join(', ')} into #${id}`, { description: 'They are covered by the parent now.' });
+    },
+    [focus, focusLane, focusInherited, descendantsOf, saveFocus],
+  );
+  const unpin = useCallback(
+    (id) => saveFocus.mutate({ now: focus.now.map((e) => e.id).filter((x) => x !== id), next: focus.next.map((e) => e.id).filter((x) => x !== id) }),
+    [focus, saveFocus],
+  );
+  const togglePin = useCallback(
+    (id, lane) => {
+      if (focusLane.get(id) === lane) {
+        unpin(id);
+        toast(`Unpinned #${id}`);
+      } else if (focusInherited.has(id) && !focusLane.has(id)) {
+        pin(id, lane);
+      } else {
+        pin(id, lane);
+        toast(`#${id} pinned to ${lane === 'now' ? 'Now' : 'Next'}`);
+      }
+    },
+    [focusLane, focusInherited, pin, unpin],
+  );
+
+  // Pinned items outside the loaded sprint still need titles for the tray, week grid and timer.
+  const pinnedIds = useMemo(() => [...focus.now, ...focus.next].map((e) => e.id), [focus]);
+  const extraIds = pinnedIds.filter((id) => !byId.has(id));
+  const extraItems = useItems(extraIds).data;
+  const lookupItem = useCallback(
+    (id) => {
+      const item = byId.get(id) || extraItems?.find((i) => i.id === id);
+      const parentTitle = item ? byId.get(item.parentId)?.title || item.path?.at(-1)?.title || '' : '';
+      return { item, parentTitle };
+    },
+    [byId, extraItems],
+  );
+  const weekTotals = useWeekTotals();
+  const weekTotal = [...weekTotals.values()].reduce((a, b) => a + b, 0);
+  const timesheetWeek = useWeek(weekOf()).data;
+  const titleFor = useCallback(
+    (key) => {
+      if (key.startsWith('label:')) return timesheetWeek?.rows.find((r) => r.key === key)?.meta?.label || key.slice(6);
+      const id = Number(key.slice(3));
+      const t = lookupItem(id).item?.title || timesheetWeek?.rows.find((r) => r.key === key)?.meta?.title;
+      return t ? `#${id} ${t}` : `#${id}`;
+    },
+    [lookupItem, timesheetWeek],
+  );
+  // ?view=week (and ?view=week-full) open the timesheet directly, e.g. from a bookmark.
+  const urlView = new URLSearchParams(location.search).get('view');
+  // Work items offered when typing "#" in a release note, most relevant first.
+  const noteCandidates = useMemo(() => {
+    const m = new Map();
+    const add = (id, title, type, score, reason) => {
+      if (!id || !title) return;
+      const cur = m.get(id);
+      if (!cur || cur.score < score) m.set(id, { id, title, type, score, reason });
+    };
+    focus.now.forEach((e) => {
+      const i = lookupItem(e.id).item;
+      add(e.id, i?.title, i?.type, 100, 'Now');
+    });
+    focus.next.forEach((e) => {
+      const i = lookupItem(e.id).item;
+      add(e.id, i?.title, i?.type, 90, 'Next');
+    });
+    for (const r of timesheetWeek?.rows || []) {
+      if (!r.key.startsWith('wi:') || !r.total) continue;
+      const id = Number(r.key.slice(3));
+      add(id, r.meta?.title || lookupItem(id).item?.title, r.meta?.type, 80, `${fmtHours(r.total)}h this week`);
+    }
+    for (const i of items) {
+      if (i.inSprint) add(i.id, i.title, i.type, isMine(me, i.assignedTo) ? 60 : 40, isMine(me, i.assignedTo) ? 'Your sprint' : 'Sprint');
+      else add(i.id, i.title, i.type, 30, i.type);
+    }
+    return [...m.values()].sort((a, b) => b.score - a.score || b.id - a.id);
+  }, [focus, timesheetWeek, items, me, lookupItem]);
+  const sessions = useSessions(ready).data;
+  const sessionsIdx = useMemo(() => sessionsByItem(sessions), [sessions]);
+  const [releaseOpen, setReleaseOpen] = useState(() => new URLSearchParams(location.search).has('release-note'));
+  const [view, setView] = useState(() => (urlView?.startsWith('week') ? 'week' : load('view', 'sprint')));
+  const [weekFull, setWeekFull] = useState(() => (urlView ? urlView === 'week-full' : load('weekFull', false)));
+  const switchView = useCallback((v) => {
+    setView(v);
+    save('view', v);
+  }, []);
+  const toggleWeekFull = useCallback(() => {
+    setWeekFull((f) => {
+      save('weekFull', !f);
+      return !f;
+    });
+  }, []);
+
+  const stepTimer = useRef(null);
+  const step = useCallback(
+    (delta) => {
+      if (!rows.length) return;
+      const idx = rows.findIndex((r) => r.item.id === selectedId);
+      const next = rows[Math.min(Math.max(idx === -1 ? 0 : idx + delta, 0), rows.length - 1)].item.id;
+      setSelectedId(next);
+      if (drawerId) {
+        clearTimeout(stepTimer.current);
+        stepTimer.current = setTimeout(() => openItem(next), 140);
+      }
+    },
+    [rows, selectedId, drawerId, openItem],
+  );
+
+  const expandAll = () => setCollapsed(new Set());
+  const collapseAll = () => setCollapsed(new Set(items.map((i) => i.parentId).filter(Boolean)));
+  const refreshAll = () => {
+    qc.invalidateQueries({ queryKey: ['sprint'] });
+    qc.invalidateQueries({ queryKey: ['pushes'] });
+    if (drawerId) qc.invalidateQueries({ queryKey: ['workitem', drawerId] });
+  };
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+        return;
+      }
+      if (paletteOpen || settingsOpen) return;
+      if (e.key === 'Escape' && weekFull && !drawerId && !isTyping(e)) {
+        toggleWeekFull();
+        return;
+      }
+      if (e.key === 'Escape' && drawerId && !isTyping(e)) {
+        full ? setFull(false) : closeItem();
+        return;
+      }
+      if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const sel = byId.get(selectedId);
+      switch (e.key) {
+        case '/':
+          e.preventDefault();
+          searchRef.current?.focus();
+          break;
+        case 'ArrowDown':
+        case 'j':
+          e.preventDefault();
+          step(1);
+          break;
+        case 'ArrowUp':
+        case 'k':
+          e.preventDefault();
+          step(-1);
+          break;
+        case 'ArrowLeft':
+          if (!sel) break;
+          e.preventDefault();
+          if (rows.find((r) => r.item.id === sel.id)?.hasKids && !collapsed.has(sel.id)) toggle(sel.id, true);
+          else if (sel.parentId && byId.has(sel.parentId)) setSelectedId(sel.parentId);
+          break;
+        case 'ArrowRight':
+          if (!sel) break;
+          e.preventDefault();
+          toggle(sel.id, false);
+          break;
+        case 'Enter':
+          if (sel && !e.target.closest('a,button')) {
+            e.preventDefault();
+            openItem(sel.id);
+          }
+          break;
+        case 'b':
+          if (sel) copyBranch(sel);
+          break;
+        case 'o':
+          if (sel) window.open(sel.url, '_blank', 'noopener');
+          break;
+        case 'f':
+          if (drawerId) setFull((f) => !f);
+          break;
+        case 'n':
+          if (sel) togglePin(sel.id, 'now');
+          break;
+        case 'N':
+          if (sel) togglePin(sel.id, 'next');
+          break;
+        case 'w':
+          switchView(view === 'week' ? 'sprint' : 'week');
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull]);
+
+  const ctx = useMemo(
+    () => ({ types, me, config: config || {}, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx }),
+    [types, me, config, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx],
+  );
+
+  // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
+  if (configQ.isError) {
+    if (configQ.error.status === 401) return <PatSetup reason={configQ.error.code} />;
+    return <Setup error={configQ.error} />;
+  }
+  const actions = [
+    ...[
+      { key: 'me', label: 'View: your work' },
+      ...people.filter((p) => p.id !== me?.id).map((p) => ({ key: p.id, label: `View: ${displayName(p.displayName)}` })),
+      { key: 'unassigned', label: 'View: unassigned work' },
+      { key: 'all', label: 'View: everyone' },
+    ]
+      .filter((v) => v.key !== scopeKey)
+      .map((v) => ({ id: `scope-${v.key}`, label: v.label, icon: <User size={15} className="text-ink-3" />, run: () => changeScope(v.key) })),
+    { id: 'done', label: filters.hideDone ? 'Show done items' : 'Hide done items', icon: <EyeOff size={15} className="text-ink-3" />, run: () => setFilter('hideDone', !filters.hideDone) },
+    { id: 'drive', label: filters.needsDrive ? 'Show all items' : 'Show items with Drive files to attach', icon: <Paperclip size={15} className="text-ink-3" />, run: () => setFilter('needsDrive', !filters.needsDrive) },
+    { id: 'expand', label: 'Expand all', icon: <ChevronsUpDown size={15} className="text-ink-3" />, run: expandAll },
+    { id: 'collapse', label: 'Collapse all', icon: <ChevronsDownUp size={15} className="text-ink-3" />, run: collapseAll },
+    { id: 'refresh', label: 'Refresh everything', icon: <RefreshCw size={15} className="text-ink-3" />, run: refreshAll },
+    { id: 'theme', label: theme.dark ? 'Switch to light mode' : 'Switch to dark mode', icon: <Moon size={15} className="text-ink-3" />, run: theme.toggleDark },
+    ...SCHEMES.filter((s) => s.id !== theme.scheme).map((s) => ({
+      id: `scheme-${s.id}`,
+      label: `Color scheme: ${s.name}`,
+      icon: <span className="size-3.5 rounded-full border border-line-strong" style={{ background: (theme.dark ? s.dark : s.light)[2] }} />,
+      run: () => theme.setScheme(s.id),
+    })),
+    ...(sessions || [])
+      .filter((s) => s.status !== 'closed' && s.items?.length)
+      .map((s) => ({
+        id: `session-${s.id}`,
+        label: `Claude session: ${s.note || s.title || s.id} (#${s.items[0].id})`,
+        icon: <SquareTerminal size={15} className={s.status === 'active' ? 'text-ok' : 'text-warn'} />,
+        run: () => openItem(s.items[0].id),
+      })),
+    { id: 'release-note', label: 'Write a production release note', icon: <Rocket size={15} className="text-ink-3" />, run: () => setReleaseOpen(true) },
+    { id: 'settings', label: 'Settings', icon: <Settings size={15} className="text-ink-3" />, run: () => setSettingsOpen(true) },
+  ];
+
+  const viewToggle = (
+    <div className="inline-flex rounded-lg border border-line bg-sunken p-0.5" role="tablist" aria-label="View">
+      {[
+        ['sprint', 'Sprint'],
+        ['week', 'My week'],
+      ].map(([v, l]) => (
+        <button
+          key={v}
+          type="button"
+          role="tab"
+          aria-selected={view === v}
+          onClick={() => switchView(v)}
+          className={cx('h-7 rounded-md px-3 text-[12.5px] font-medium transition-colors', view === v ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink')}
+        >
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+  const weekView = (layout) => (
+    <WeekView
+      layout={layout}
+      onToggleFull={toggleWeekFull}
+      onOpen={openItem}
+      pinnedIds={focus.now.map((e) => e.id)}
+      lookupItem={(id) => lookupItem(id).item}
+      sprintItems={items.filter((i) => i.inSprint)}
+      iterations={iterations}
+    />
+  );
+
+  return (
+    <AppContext.Provider value={ctx}>
+      <TimerProvider enabled={ready} titleFor={titleFor}>
+      <TimerHotkey selected={byId.get(selectedId)} />
+      <div className="relative z-[1] flex h-full flex-col">
+        <TopBar
+          timerPill={<TimerPill titleFor={titleFor} onOpen={openItem} />}
+          onReleaseNote={() => setReleaseOpen(true)}
+          personPicker={
+            config && <PersonPicker me={me} people={people} value={scopeKey} onChange={changeScope} onManage={() => setSettingsOpen(true)} />
+          }
+          teams={teams}
+          team={team}
+          onTeam={changeTeam}
+          iterations={iterations}
+          iterationId={iterationId}
+          onIteration={setIterationId}
+          onPalette={() => setPaletteOpen(true)}
+          dark={theme.dark}
+          onTheme={theme.toggleDark}
+          onSettings={() => setSettingsOpen(true)}
+        />
+        <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_440px]">
+          <section className="relative flex min-h-0 flex-col rounded-2xl border border-line bg-panel">
+            <div className="absolute top-4 right-5 z-[2]">{viewToggle}</div>
+            {view === 'week' ? (
+              <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-12">{weekFull ? null : weekView('panel')}</div>
+            ) : (
+            <>
+            <div className="space-y-5 border-b border-line px-6 pt-5 pb-4">
+              {iteration ? <SprintHeader team={team} iteration={iteration} stats={stats} scopeLabel={scope.label} /> : <div className="h-[150px]" />}
+              {config && (
+                <FocusTray
+                  focus={focus}
+                  lookupItem={lookupItem}
+                  selectedId={selectedId}
+                  weekTotals={weekTotals}
+                  weekTotal={weekTotal}
+                  sprintItems={items.filter((i) => i.inSprint)}
+                  onOpen={openItem}
+                  onPin={pin}
+                  onUnpin={unpin}
+                  onCopyBranch={copyBranch}
+                />
+              )}
+              <SprintToolbar
+                filters={filters}
+                setFilter={setFilter}
+                stats={stats}
+                onExpandAll={expandAll}
+                onCollapseAll={collapseAll}
+                onRefresh={() => sprintQ.refetch()}
+                refreshing={sprintQ.isFetching}
+                searchRef={searchRef}
+              />
+            </div>
+            <div
+              className={cx('min-h-0 flex-1 overflow-y-auto px-4 transition-colors', unpinOver && 'bg-danger/5')}
+              onDragOver={(e) => {
+                // A card dragged out of the tray and dropped on the tree is unpinned.
+                if (!isItemDrag(e) || isDragFrom(e, 'tree')) return;
+                e.preventDefault();
+                setUnpinOver(true);
+              }}
+              onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setUnpinOver(false)}
+              onDrop={(e) => {
+                setUnpinOver(false);
+                const d = readDrag(e);
+                if (d && d.from !== 'tree') {
+                  e.preventDefault();
+                  unpin(d.id);
+                  toast(`Unpinned #${d.id}`);
+                }
+              }}
+            >
+              {sprintQ.isError ? (
+                <Empty title="Couldn't load the sprint">{sprintQ.error.message}</Empty>
+              ) : (
+                <SprintTree
+                  rows={rows}
+                  loading={!sprintQ.data}
+                  hasItems={items.length > 0}
+                  selectedId={selectedId}
+                  onSelect={setSelectedId}
+                  onOpen={openItem}
+                  onToggle={toggle}
+                  onCopyBranch={copyBranch}
+                />
+              )}
+            </div>
+            </>
+            )}
+          </section>
+          {config && <PushFeed repos={reposQ.data} repo={repo} onRepo={changeRepo} config={config} onOpen={openItem} />}
+        </main>
+      </div>
+
+      {weekFull && view === 'week' && (
+        <div className="fixed inset-0 z-30 bg-panel p-6 pt-5">{weekView('full')}</div>
+      )}
+      <DetailSheet id={drawerId} onClose={closeItem} onOpen={openItem} onStep={step} full={full} onToggleFull={() => setFull((f) => !f)} />
+      <ReleaseNoteDialog open={releaseOpen} onOpenChange={setReleaseOpen} candidates={noteCandidates} team={team} />
+      <PatDialog open={pat.open && !!config} onOpenChange={(o) => setPat((p) => ({ ...p, open: o }))} reason={pat.reason} />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        items={items}
+        iterations={iterations}
+        repos={reposQ.data}
+        favorites={config?.favoriteRepos}
+        actions={actions}
+        onOpenItem={openItem}
+        onIteration={setIterationId}
+        onRepo={changeRepo}
+      />
+      {config && <SettingsDialog
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          config={config}
+          theme={theme}
+          team={team}
+          sprintPeople={sprintPeople}
+          onChangePat={() => {
+            setSettingsOpen(false);
+            setPat({ open: true, reason: null });
+          }}
+        />}
+      </TimerProvider>
+    </AppContext.Provider>
+  );
+}
+
+/** "t" starts or stops the timer on the selected row. Lives inside TimerProvider to reach the timer. */
+function TimerHotkey({ selected }) {
+  const ctl = useTimerControl();
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 't' || e.ctrlKey || e.metaKey || e.altKey || isTyping(e) || !selected || !ctl) return;
+      ctl.toggle(itemKey(selected.id), { kind: 'item', id: selected.id, title: selected.title, type: selected.type });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selected, ctl]);
+  return null;
+}
+
+function Setup({ error }) {
+  return (
+    <div className="relative z-[1] flex h-full items-center justify-center p-6">
+      <div className="w-full max-w-lg animate-rise rounded-2xl border border-line-strong bg-panel p-8 shadow-2xl">
+        <h1 className="font-display text-[26px] font-medium">Can't reach Azure DevOps</h1>
+        <p className="mt-2 text-ink-2">{error.message}</p>
+        <Button className="mt-5" onClick={() => location.reload()}>Try again</Button>
+      </div>
+    </div>
+  );
+}

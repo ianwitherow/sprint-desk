@@ -1,0 +1,158 @@
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+export const ALL_REPOS = '*';
+export const FAVORITE_REPOS = '*favorites';
+
+export async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {}
+  if (!res.ok) throw Object.assign(new Error(body?.error || `${res.status} ${res.statusText}`), { status: res.status, code: body?.code });
+  return body;
+}
+
+const enc = encodeURIComponent;
+const MIN = 60 * 1000;
+
+export const useConfig = () => useQuery({ queryKey: ['config'], queryFn: () => api('/api/config'), staleTime: Infinity, retry: false });
+export const useTypes = (enabled) => useQuery({ queryKey: ['types'], queryFn: () => api('/api/types'), staleTime: Infinity, enabled });
+export const useTeams = (enabled) => useQuery({ queryKey: ['teams'], queryFn: () => api('/api/teams'), staleTime: Infinity, enabled });
+
+export const useIterations = (team) =>
+  useQuery({ queryKey: ['iterations', team], queryFn: () => api(`/api/iterations?team=${enc(team)}`), enabled: !!team, staleTime: 30 * MIN });
+
+export const useSprint = (team, iterationId) =>
+  useQuery({
+    queryKey: ['sprint', team, iterationId],
+    queryFn: () => api(`/api/sprint?team=${enc(team)}&iteration=${enc(iterationId)}`),
+    enabled: !!team && !!iterationId,
+    refetchInterval: 5 * MIN,
+  });
+
+export const useRepos = (enabled) => useQuery({ queryKey: ['repos'], queryFn: () => api('/api/repos'), staleTime: 10 * MIN, enabled });
+
+export const usePushes = (repo, favKey) =>
+  useQuery({
+    queryKey: ['pushes', repo, repo === FAVORITE_REPOS ? favKey : null],
+    queryFn: () => api(`/api/pushes?repo=${enc(repo)}&top=60`),
+    enabled: !!repo,
+    refetchInterval: 2 * MIN,
+  });
+
+export const useWorkItem = (id) =>
+  useQuery({ queryKey: ['workitem', id], queryFn: () => api(`/api/workitem/${id}`), enabled: !!id, staleTime: MIN });
+
+export function useSaveConfig() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch) => api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }),
+    onMutate: (patch) => {
+      const prev = qc.getQueryData(['config']);
+      qc.setQueryData(['config'], (old) => ({ ...old, ...patch }));
+      return { prev };
+    },
+    onError: (_e, _p, ctx) => ctx?.prev && qc.setQueryData(['config'], ctx.prev),
+    onSuccess: (c) => qc.setQueryData(['config'], (old) => ({ ...old, ...c })),
+  });
+}
+
+export function useAttach() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, file, driveId, driveUrl }) => {
+      const params = new URLSearchParams({ fileName: file.name });
+      if (driveId) {
+        params.set('driveId', driveId);
+        params.set('driveUrl', driveUrl);
+      }
+      return api(`/api/workitem/${id}/attach?${params}`, { method: 'POST', body: file });
+    },
+    onSuccess: (detail, { id }) => {
+      qc.setQueryData(['workitem', id], detail);
+      // Sprint rows only count links found in item fields, not in comments.
+      const fieldLinks = detail.driveLinks.filter((l) => !l.sources.every((s) => s.startsWith('Comment')));
+      qc.setQueriesData({ queryKey: ['sprint'] }, (old) =>
+        old ? { ...old, items: old.items.map((i) => (i.id === id ? { ...i, driveLinks: fieldLinks } : i)) } : old,
+      );
+    },
+  });
+}
+
+export function attachmentUrl(url, name) {
+  return `/api/attachment?url=${enc(url)}${name ? `&name=${enc(name)}` : ''}`;
+}
+
+/** Changes a work item's state, updating cached sprint rows and the open detail right away and rolling back if ADO refuses. */
+export function useSetState() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, state }) => api(`/api/workitem/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state }) }),
+    onMutate: async ({ id, state }) => {
+      await qc.cancelQueries({ queryKey: ['sprint'] });
+      const sprints = qc.getQueriesData({ queryKey: ['sprint'] });
+      const detail = qc.getQueryData(['workitem', id]);
+      const apply = (i) => (i.id === id ? { ...i, state } : i);
+      qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old ? { ...old, items: old.items.map(apply) } : old));
+      if (detail) qc.setQueryData(['workitem', id], { ...detail, state });
+      // Children lists inside other open details show this item too.
+      qc.setQueriesData({ queryKey: ['workitem'] }, (old) => (old?.children ? { ...old, children: old.children.map(apply) } : old));
+      return { sprints, detail };
+    },
+    onError: (_e, { id }, ctx) => {
+      ctx?.sprints?.forEach(([key, data]) => qc.setQueryData(key, data));
+      if (ctx?.detail) qc.setQueryData(['workitem', id], ctx.detail);
+    },
+    onSettled: (_d, _e, { id }) => {
+      qc.invalidateQueries({ queryKey: ['workitem', id] });
+      qc.invalidateQueries({ queryKey: ['sprint'] });
+      qc.invalidateQueries({ queryKey: ['items'] });
+    },
+  });
+}
+
+// Refetched so items Claude pins through the MCP show up without a reload.
+export const useFocus = (enabled) => useQuery({ queryKey: ['focus'], queryFn: () => api('/api/focus'), refetchInterval: 15000, enabled });
+
+/** Project-wide title search (any sprint), debounced by the caller. */
+export const useFind = (q) =>
+  useQuery({ queryKey: ['find', q], queryFn: () => api(`/api/find?q=${encodeURIComponent(q)}`), enabled: q.trim().length >= 3, staleTime: 60 * 1000 });
+
+/** Returns `value` once it has stopped changing for `ms`. */
+export function useDebounced(value, ms = 250) {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+/** Summaries for pinned items that are not in the loaded sprint. */
+export const useItems = (ids) =>
+  useQuery({
+    queryKey: ['items', [...ids].sort((a, b) => a - b).join(',')],
+    queryFn: () => api(`/api/items?ids=${ids.join(',')}`),
+    enabled: ids.length > 0,
+    staleTime: 5 * MIN,
+  });
+
+/** Saves the Now/Next lanes ({ now: [ids], next: [ids] }), showing the change immediately. */
+export function useSaveFocus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (lanes) => api('/api/focus', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(lanes) }),
+    onMutate: async (lanes) => {
+      await qc.cancelQueries({ queryKey: ['focus'] });
+      const prev = qc.getQueryData(['focus']);
+      const at = new Date().toISOString();
+      const keep = (lane) => lanes[lane].map((id) => prev?.[lane]?.find((e) => e.id === id) || { id, since: at });
+      qc.setQueryData(['focus'], { ...prev, now: keep('now'), next: keep('next') });
+      return { prev };
+    },
+    onError: (_e, _l, ctx) => ctx?.prev && qc.setQueryData(['focus'], ctx.prev),
+    onSuccess: (data) => qc.setQueryData(['focus'], data),
+  });
+}

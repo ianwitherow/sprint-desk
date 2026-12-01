@@ -1,0 +1,118 @@
+import { attachmentUrl } from './api.js';
+
+export function timeAgo(iso) {
+  if (!iso) return '';
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)}d ago`;
+  if (s < 86400 * 365) return `${Math.floor(s / 86400 / 30)}mo ago`;
+  return `${Math.floor(s / 86400 / 365)}y ago`;
+}
+
+export function dayLabel(iso) {
+  const d = new Date(iso);
+  const today = new Date();
+  const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((startOf(today) - startOf(d)) / 86400000);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  if (diff < 7) return d.toLocaleDateString(undefined, { weekday: 'long' });
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+}
+
+export function fmtDate(iso, opts = { month: 'short', day: 'numeric' }) {
+  return new Date(iso).toLocaleDateString(undefined, { ...opts, timeZone: 'UTC' });
+}
+
+export function fmtSize(n) {
+  if (n == null) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export function initials(name) {
+  if (!name) return '?';
+  const parts = name.replace(/\(.*?\)|<.*?>/g, '').trim().split(/[\s,]+/).filter(Boolean);
+  if (name.includes(',') && parts.length >= 2) return (parts[1][0] + parts[0][0]).toUpperCase();
+  return ((parts[0]?.[0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+export function hue(name) {
+  let h = 0;
+  for (const c of name || '') h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h % 360;
+}
+
+/** "Last, First" -> "First Last" for friendlier display. */
+export function displayName(name) {
+  if (!name) return '';
+  const m = name.match(/^([^,]+),\s*(.+)$/);
+  return m ? `${m[2]} ${m[1]}` : name;
+}
+
+export function firstName(name) {
+  return displayName(name).split(' ')[0];
+}
+
+export { branchName } from '../../../lib/branch.js';
+
+export function sanitize(html) {
+  const doc = new DOMParser().parseFromString(`<div>${html || ''}</div>`, 'text/html');
+  const root = doc.body.firstElementChild;
+  root.querySelectorAll('script,style,iframe,object,embed,form,link,meta,base').forEach((n) => n.remove());
+  root.querySelectorAll('*').forEach((el) => {
+    for (const attr of [...el.attributes]) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on') || name === 'srcset' || name === 'style') el.removeAttribute(attr.name);
+      if ((name === 'href' || name === 'src') && /^\s*(javascript|data|vbscript):/i.test(attr.value) && !(el.tagName === 'IMG' && /^\s*data:image\//i.test(attr.value))) {
+        el.removeAttribute(attr.name);
+      }
+    }
+    if (el.tagName === 'A') {
+      el.setAttribute('target', '_blank');
+      el.setAttribute('rel', 'noopener noreferrer');
+    }
+    if (el.tagName === 'IMG' && /dev\.azure\.com\/.*\/_apis\/wit\/attachments\//i.test(el.getAttribute('src') || '')) {
+      el.setAttribute('src', attachmentUrl(el.getAttribute('src')));
+    }
+  });
+  for (const el of root.querySelectorAll('div, p')) {
+    if (!el.textContent.trim() && !el.querySelector('img, table, hr') && el.querySelector('br')) el.className = 'rich-gap';
+  }
+  return root.innerHTML;
+}
+
+/** Splits a commit message into text and work item references (#123, AB#123). */
+export function splitRefs(msg) {
+  const parts = [];
+  let last = 0;
+  for (const m of msg.matchAll(/(?:AB)?#(\d{2,7})\b/g)) {
+    if (m.index > last) parts.push({ text: msg.slice(last, m.index) });
+    parts.push({ text: m[0], id: Number(m[1]) });
+    last = m.index + m[0].length;
+  }
+  if (last < msg.length) parts.push({ text: msg.slice(last) });
+  return parts;
+}
+
+export function cx(...args) {
+  return args.filter(Boolean).join(' ');
+}
+
+export function load(key, fallback) {
+  try {
+    const v = localStorage.getItem('sd:' + key);
+    return v == null ? fallback : JSON.parse(v);
+  } catch {
+    return fallback;
+  }
+}
+
+export function save(key, value) {
+  try {
+    localStorage.setItem('sd:' + key, JSON.stringify(value));
+  } catch {}
+}

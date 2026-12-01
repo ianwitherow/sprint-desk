@@ -1,20 +1,141 @@
-# Introduction 
-TODO: Give a short introduction of your project. Let this section explain the objectives or the motivation behind this project. 
+# Sprint Desk
 
-# Getting Started
-TODO: Guide users through getting your code up and running on their own system. In this section you can talk about:
-1.	Installation process
-2.	Software dependencies
-3.	Latest releases
-4.	API references
+A personal Azure DevOps desk for the `your-org` / `YourProject` project: your sprint as a tree with parent context, a live feed of what teammates are pushing, a Now/Next tray with time tracking, release note composer, and an MCP server so Claude Code can read requirements, attachments and status.
 
-# Build and Test
-TODO: Describe and show how to build your code and run the tests. 
+![Sprint Desk](docs/screenshots/overview.png)
 
-# Contribute
-TODO: Explain how other users and developers can contribute to make your code better. 
+| | |
+| --- | --- |
+| ![Work item panel with Google Drive files](docs/screenshots/item.png) | ![Production release note composer](docs/screenshots/release-note.png) |
+| **Work items**: requirements, state, branch names, timer, and Google Drive files you can attach for Claude to read. | **Release notes**: the roadmap blurb with `#` autocomplete for work items and release links, copied as rich text for Google Docs. |
+| ![Dark mode, Tide scheme](docs/screenshots/dark.png) | ![Parchment scheme](docs/screenshots/parchment.png) |
+| **Color schemes**, each with light and dark: Graphite, Chartreuse, Ember, Tide, Orchid, Parchment. | **Parchment** also changes type, corners and adds a paper texture. |
 
-If you want to learn more about creating good readme files then refer the following [guidelines](https://docs.microsoft.com/en-us/azure/devops/repos/git/create-a-readme?view=azure-devops). You can also seek inspiration from the below readme files:
-- [ASP.NET Core](https://github.com/aspnet/Home)
-- [Visual Studio Code](https://github.com/Microsoft/vscode)
-- [Chakra Core](https://github.com/Microsoft/ChakraCore)
+![My week timesheet](docs/screenshots/week.png)
+
+## Setup
+
+You need [Node.js](https://nodejs.org) 20 or newer and an Azure DevOps personal access token with **Work Items (Read & Write)**, **Code (Read)**, **Project and Team (Read)** and **Release (Read)**.
+
+```sh
+git clone <this repository's URL> SprintDesk
+cd SprintDesk
+npm run setup
+```
+
+Setup installs packages, builds the UI, registers the `ado` MCP with Claude Code (if the `claude` CLI is installed), and asks how you want to run it:
+
+1. **Start when you log in** (default). Windows gets a hidden Startup entry, macOS a LaunchAgent, Linux a systemd user service. Opens at http://sprint.localhost:5179.
+2. **IIS** (Windows). Runs at **http://sprint.localhost** with no port and starts with Windows, before you log in. Needs IIS plus [HttpPlatformHandler](https://www.iis.net/downloads/microsoft/httpplatformhandler) or the .NET Hosting Bundle, and approves one admin prompt.
+3. **Console**. Run `npm start` yourself when you want it.
+
+Open the page and paste your token when it asks; it is saved to `.env` in this folder (gitignored). The page asks again if the token expires or is revoked.
+
+Run setup again any time to change how it runs. `npm run setup -- --remove-startup` removes the login entry; `scripts/remove-iis.ps1` (elevated) removes the IIS site. Non-interactive: `npm run setup -- --yes --mode=login|iis|console`.
+
+### Updating
+
+```sh
+git pull
+npm install
+npm run build      # UI changes: refresh the page afterwards
+npm run restart    # under IIS: restarts the server (no admin needed)
+```
+
+Under the login or console options, restart the server process instead (log out and in, `systemctl --user restart sprint-desk`, or stop and rerun `npm start`).
+
+### Working on Sprint Desk
+
+Keep the server running for the API, then `npm run dev` serves the UI with hot reload at http://localhost:5173 (with file polling, since WSL misses Windows file events). The frontend is React + Vite + Tailwind in `web/src`; the server is plain Node in `server.js` and `lib/`.
+
+- Logs under IIS: `.cache/iis-node*.log`.
+- `SPRINT_DESK_DATA=<dir>` keeps focus, timesheet, notes and sessions somewhere else, which is handy for a test instance on another `PORT`.
+
+### Security
+
+The server binds to 127.0.0.1 only and rejects requests whose Host or Origin isn't localhost, since it holds your token. Everything personal stays in this folder and is gitignored: `.env`, `config.json` (team, repo and branch settings), `focus.json`, `timesheet.json`, `notes.json` and `sessions/`.
+
+Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next, `t` timer, `w` My week, `Esc` close.
+
+## Sprint view
+
+- Every sprint item shows its full parent chain. Parents not in the sprint appear dimmed and tagged `context`.
+- The person picker in the top bar switches between you, everyone, unassigned, or a teammate (add teammates in Settings → My team).
+- Filters: Hide done, Drive files to attach, and a text filter (type `#1234` + Enter to open any item).
+- Hover a row to copy a branch name or open it in ADO. Branch names are set in Settings: a format with `{type}`/`{Type}`, `{id}`, `{slug}` and `{folder}` (the area name from the item or a parent, like `Checkout`, else the parent Feature's name), dashes or underscores, lowercase or as titled. For example `{Type}/{folder}/{id}_{slug}` gives `Feature/Checkout/12348_Checkout_minor_update`.
+
+## Working on (Now / Next)
+
+A private tray above the sprint tree. Drag rows into **Now** or **Next**, or select a row and press `n` (Now) / `Shift+N` (Next); the item panel has a "Work on this" toggle too. Pinning a parent covers its whole family: rows under it show a rail on the left and can't be pinned separately, and children you had pinned fold into the parent. Now rows show family progress, hours this week, a timer and state; click a row to expand its children. Drag to reorder, drop a row on the tree to unpin. Stored in `focus.json` (gitignored), never in Azure DevOps.
+
+**Adding work from outside the sprint:** "+ Add" in the tray header searches sprint items first, then the whole project (Enter adds to Now, the hourglass adds to Next). Ctrl+K also lists project-wide matches under "Outside this sprint". Desk items outside the sprint show a ⊘ marker; the tree stays sprint-only.
+
+## Time tracking (My week)
+
+- **Timer**: the play button on any Now row, child, week row or item panel (or `t` on the selected row). One timer at a time; it shows in the top bar. Stopping logs to the day(s) it ran, with Undo; a timer left running over 10 hours asks how much to log.
+- **Manual**: the hours chip on a Now row or "Log time" in the item panel (+15m/+30m/+1h/+2h or any amount, for a weekday or "any day").
+- **My week** (`w`, or the Sprint / My week switch; the expand button goes full screen): an editable grid per item or free-text label (Meetings, PR Reviews) with Mon to Fri, optional weekend, and a "Week" column for hours not tied to a day. Pinned items appear as empty rows. The summary is ready to paste, by item or rolled up by feature, rounded to quarter hours:
+
+  ```
+  Sprint 2026-24
+  12 hours: #12350 Raise the attachment size limit
+  6 hours: #12351 Checkout receipt template (New)
+  ```
+- **History**: every past week with totals; click to open it. `?view=week` or `?view=week-full` opens the timesheet directly.
+
+Hours live in `timesheet.json` (gitignored). Set `SPRINT_DESK_DATA=<dir>` to keep focus/timesheet data elsewhere (handy for a test instance).
+
+## Production release notes
+
+The rocket button in the top bar (or Ctrl+K, or `?release-note`) opens a composer for the roadmap blurb: date, "Completed -" prefix, project line, what shipped, optional CHG #, releases and status. Type `#` in "What shipped" for work item suggestions (Now/Next pins first, then items with hours this week, your sprint items, the rest of the sprint). Releases come from the chosen release pipeline (defaults to your team's Production pipeline; needs the PAT's **Release (Read)** scope) or can be typed by hand. "Copy for Google Docs" copies rich text with working links for work items and releases, and saves the note to the list on the left so a later publish can be added to it. Notes live in `notes.json` (gitignored).
+
+## Claude sessions on work items
+
+Each Claude Code session's `ado` MCP knows its session id, project folder and Windows Terminal tab (from Claude Code's environment). When a session calls `link_session` (or looks an item up with `work_item` / `work_status` / `get_attachment`), it writes `sessions/<id>.json` here and keeps a 30-second heartbeat; sessions that never touch a work item never appear. The dashboard shows them on linked items (terminal icon in the tree and Now rows, a "Claude sessions" section in the item panel, and Ctrl+K):
+
+- **Active** (used in the last 30 minutes), **Idle** (open but quiet), **Closed** (heartbeat stopped). Closed ones stay as history for 120 days.
+- **Find tab** makes the session's Windows Terminal tab ring and show a progress ring for 8 seconds.
+- **Resume** copies `cd '<dir>' && claude --resume <id>`; the menu also copies a `wt.exe` command that resumes in a new tab, or forgets the session.
+
+Sessions started before this existed register once their MCP restarts (new session, or `/mcp` reconnect).
+
+## Push feed
+
+The repo picker is searchable; star a repo (or `Ctrl+S` in the picker) to pin it to the top and include it in the Favorites feed. Uses the pushes API, so you see who pushed to which branch (including new/deleted branches) and the commits in each push. `#1234` / `AB#1234` in commit messages open the work item; items in the current sprint are highlighted. Auto-refreshes every 2 minutes.
+
+## Google Drive links
+
+Open a work item. Every Drive/Docs/Sheets/Slides link in the description, acceptance criteria, repro steps or comments gets a card with:
+
+1. **Download as PDF / DOCX / XLSX / PPTX** buttons (direct export links that use your browser's Google login).
+2. A drop zone. Drop the downloaded file and it is uploaded as a real ADO attachment on the work item, with the attachment comment `gdrive:<fileId> | <url>`.
+
+That comment is how the link and the file are tied together, so the mapping lives in ADO and teammates see the attachment too. PDF is the best format for Claude (it can read PDFs directly).
+
+## MCP server (Claude Code)
+
+`npm run setup` registers it for you. By hand:
+
+```sh
+claude mcp add ado -s user -- node /path/to/SprintDesk/mcp.js
+```
+
+Tools:
+
+| Tool | Purpose |
+| --- | --- |
+| `sprint_items` | Sprint tree with context parents (`current`/`previous`/`next`/name, optional `assignedToMe`) |
+| `work_item` | Full requirements: description, AC, repro, comments, parents, children, Drive links and whether each is attached |
+| `get_attachment` | Downloads an attachment (or the attached copy of a Drive link) to `.cache/` and returns the path |
+| `search_work_items` | Search by id, title, or description words |
+| `recent_pushes` | Recent pushes and commits for a repo |
+| `find_work` | Resolve a name like "checkout page" to work items across all sprints, rolled up to topmost matches |
+| `my_focus` | Your pinned Now/Next items with requirement summaries, plus a per-day log of what was in Now (for "let's continue" and standups) |
+| `timesheet` | A week's hours by day plus the ready-to-paste report (by item and by feature), or `history` for past weeks |
+| `link_session` / `unlink_session` | Show (or stop showing) this Claude session on work items in the dashboard |
+| `pin_item` / `unpin_item` | Add or remove an item on your Desk (any sprint; refuses items already covered by a pinned parent) |
+| `create_work_items` | Create Epic/Feature/Story/Task/Bug under existing parents. Always previews first (tree, fields, validation, similar existing items) and only creates with the preview's confirmToken. Defaults: team backlog, assigned to you, pinned to Now; Tasks get Original Estimate 0 and a Task Category |
+| `move_to_sprint` | Move items to current/next sprint or back to the backlog |
+| `work_status` | "Where are we with X": full hierarchy, progress, outstanding work by person/sprint, PRs, Drive files, recent discussion |
+
+The MCP reads `.env` and `config.json` from this folder, so it works from any project directory.

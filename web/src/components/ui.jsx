@@ -1,0 +1,181 @@
+import { createContext, forwardRef, useContext } from 'react';
+import * as RTooltip from '@radix-ui/react-tooltip';
+import { Check } from 'lucide-react';
+import { cx, displayName, hue, initials } from '../lib/util.js';
+import { isMine, stateInfo, typeColor, typeIcon } from '../lib/workitems.js';
+
+export const AppContext = createContext(null);
+export const useApp = () => useContext(AppContext);
+
+export function Tip({ content, children, side = 'top', delay = 300 }) {
+  if (!content) return children;
+  return (
+    <RTooltip.Root delayDuration={delay}>
+      <RTooltip.Trigger asChild>{children}</RTooltip.Trigger>
+      <RTooltip.Portal>
+        <RTooltip.Content
+          side={side}
+          sideOffset={6}
+          className="z-[90] max-w-xs whitespace-pre-line rounded-lg border border-line-strong bg-raised px-2.5 py-1.5 text-[12px] text-ink shadow-xl shadow-black/20"
+        >
+          {content}
+        </RTooltip.Content>
+      </RTooltip.Portal>
+    </RTooltip.Root>
+  );
+}
+
+export function Avatar({ person, size = 24, ring }) {
+  const { me } = useApp();
+  const name = person?.displayName;
+  if (!name) {
+    return (
+      <Tip content="Unassigned">
+        <span className="inline-block shrink-0 rounded-full border-[1.5px] border-dashed border-line-strong" style={{ width: size, height: size }} />
+      </Tip>
+    );
+  }
+  const mine = ring ?? isMine(me, person);
+  const h = hue(name);
+  return (
+    <Tip content={`${displayName(name)}${mine ? ' (you)' : ''}`}>
+      <span
+        className={cx(
+          'inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold tracking-tight',
+          mine && 'ring-2 ring-accent ring-offset-2 ring-offset-panel',
+        )}
+        style={{
+          width: size,
+          height: size,
+          fontSize: Math.max(9, size * 0.4),
+          background: `linear-gradient(140deg, hsl(${h} 45% 48%), hsl(${(h + 40) % 360} 50% 36%))`,
+          color: 'white',
+        }}
+      >
+        {initials(name)}
+      </span>
+    </Tip>
+  );
+}
+
+export function StateLabel({ item, className }) {
+  const { types } = useApp();
+  const s = stateInfo(types, item);
+  return (
+    <span className={cx('inline-flex min-w-0 items-center gap-2 text-[12.5px] text-ink-2', className)}>
+      <span className="relative flex size-2 shrink-0">
+        {s.category === 'doing' && <span className="absolute inset-0 animate-ping rounded-full opacity-40" style={{ background: s.color }} />}
+        <span className="relative size-2 rounded-full" style={{ background: s.color }} />
+      </span>
+      <span className="truncate">{item.state}</span>
+    </span>
+  );
+}
+
+export function TypeIcon({ type, size = 14, className }) {
+  const { types } = useApp();
+  const Icon = typeIcon(type);
+  const color = typeColor(types, type);
+  return (
+    <Tip content={type}>
+      <span
+        className={cx('inline-flex shrink-0 items-center justify-center rounded-md', className)}
+        style={{ width: size + 8, height: size + 8, color: `color-mix(in srgb, ${color} 80%, var(--type-ink-mix))`, background: `color-mix(in srgb, ${color} 18%, transparent)` }}
+      >
+        <Icon size={size} strokeWidth={2.2} />
+      </span>
+    </Tip>
+  );
+}
+
+export const Button = forwardRef(function Button({ variant = 'default', size = 'md', className, children, ...props }, ref) {
+  const Comp = props.href ? 'a' : 'button';
+  return (
+    <Comp
+      ref={ref}
+      {...(props.href ? { target: '_blank', rel: 'noopener noreferrer' } : { type: 'button' })}
+      {...props}
+      className={cx(
+        'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-[background,border-color,color,transform] active:translate-y-px disabled:pointer-events-none disabled:opacity-50',
+        size === 'sm' ? 'h-7 px-2.5 text-[12px]' : 'h-8 px-3 text-[13px]',
+        variant === 'primary' && 'bg-accent text-accent-ink hover:brightness-105',
+        variant === 'default' && 'border border-line-strong bg-raised text-ink hover:border-ink-3',
+        variant === 'ghost' && 'text-ink-2 hover:bg-hover hover:text-ink',
+        className,
+      )}
+    >
+      {children}
+    </Comp>
+  );
+});
+
+export const IconButton = forwardRef(function IconButton({ label, className, children, active, ...props }, ref) {
+  return (
+    <Tip content={label}>
+      <button
+        ref={ref}
+        type="button"
+        aria-label={label}
+        {...props}
+        className={cx(
+          'inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-hover hover:text-ink',
+          active && 'bg-hover text-ink',
+          className,
+        )}
+      >
+        {children}
+      </button>
+    </Tip>
+  );
+});
+
+export function Chip({ on, onClick, children, tone = 'accent', count }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={cx(
+        'inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium transition-all',
+        on
+          ? tone === 'warn'
+            ? 'border-warn/50 bg-warn-soft text-warn'
+            : 'border-accent-text/40 bg-accent-soft text-accent-text'
+          : 'border-line-strong text-ink-2 hover:border-ink-3 hover:text-ink',
+      )}
+    >
+      {on && <Check size={13} strokeWidth={3} />}
+      {children}
+      {count != null && (
+        <span className={cx('rounded-full px-1.5 text-[11px] tabular-nums', on ? 'bg-black/10 dark:bg-white/10' : 'bg-sunken text-ink-3')}>{count}</span>
+      )}
+    </button>
+  );
+}
+
+export function SectionLabel({ children, className, right }) {
+  return (
+    <div className={cx('section-label flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3', className)}>
+      {children}
+      {right && <span className="ml-auto normal-case tracking-normal">{right}</span>}
+    </div>
+  );
+}
+
+export function Empty({ icon: Icon, title, children }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
+      {Icon && (
+        <span className="mb-1 flex size-10 items-center justify-center rounded-xl bg-sunken text-ink-3">
+          <Icon size={18} />
+        </span>
+      )}
+      <div className="font-medium text-ink-2">{title}</div>
+      {children && <div className="max-w-sm text-[13px] text-ink-3">{children}</div>}
+    </div>
+  );
+}
+
+export function Skeleton({ className, ...props }) {
+  return <div {...props} className={cx('animate-pulse rounded-md bg-sunken', className)} />;
+}

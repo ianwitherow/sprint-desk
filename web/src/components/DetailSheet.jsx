@@ -1,0 +1,486 @@
+import { useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { toast } from 'sonner';
+import {
+  ArrowDown, ArrowUp, Check, ChevronRight, CloudUpload, Copy, Download, ExternalLink, File, FileText, Folder, GitBranch, Maximize2, Minimize2, SquareArrowOutUpRight,
+  Loader2, MessageSquare, Paperclip, Pin, PinOff, Presentation, Sheet, X,
+} from 'lucide-react';
+import { attachmentUrl, useAttach, useWorkItem } from '../lib/api.js';
+import { branchName, cx, displayName, fmtSize, sanitize, timeAgo } from '../lib/util.js';
+import { Avatar, Button, Empty, IconButton, SectionLabel, Skeleton, Tip, TypeIcon, useApp } from './ui.jsx';
+import { StateMenu } from './StateMenu.jsx';
+import { SessionsSection } from './Sessions.jsx';
+import { LogHours, TimerButton } from './Time.jsx';
+import { fmtHours, itemKey, useWeekTotals } from '../lib/time.js';
+
+const KIND = {
+  document: { icon: FileText, color: '#4285f4', label: 'Google Doc' },
+  spreadsheet: { icon: Sheet, color: '#0f9d58', label: 'Google Sheet' },
+  presentation: { icon: Presentation, color: '#f4b400', label: 'Google Slides' },
+  form: { icon: FileText, color: '#7248b9', label: 'Google Form' },
+  folder: { icon: Folder, color: '#8a8f98', label: 'Drive folder' },
+  file: { icon: File, color: '#8a8f98', label: 'Drive file' },
+};
+
+function useDropTarget(onFile, disabled) {
+  const [over, setOver] = useState(false);
+  const depth = useRef(0);
+  const handlers = disabled
+    ? {}
+    : {
+        onDragEnter: (e) => {
+          if (!e.dataTransfer.types.includes('Files')) return;
+          e.preventDefault();
+          depth.current++;
+          setOver(true);
+        },
+        onDragOver: (e) => e.dataTransfer.types.includes('Files') && e.preventDefault(),
+        onDragLeave: () => {
+          depth.current = Math.max(0, depth.current - 1);
+          if (!depth.current) setOver(false);
+        },
+        onDrop: (e) => {
+          e.preventDefault();
+          depth.current = 0;
+          setOver(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f) onFile(f);
+        },
+      };
+  return [over, handlers];
+}
+
+function useUpload(itemId, extra) {
+  const attach = useAttach();
+  const [busy, setBusy] = useState(null);
+  const upload = (file) => {
+    setBusy(file.name);
+    attach.mutate(
+      { id: itemId, file, ...extra },
+      {
+        onSuccess: () => toast.success(`Attached ${file.name}`, { description: `Added to work item #${itemId} in Azure DevOps` }),
+        onError: (e) => toast.error('Upload failed', { description: e.message }),
+        onSettled: () => setBusy(null),
+      },
+    );
+  };
+  return [busy, upload];
+}
+
+function FilePickButton({ onFile, children, variant = 'default' }) {
+  const input = useRef(null);
+  return (
+    <>
+      <Button variant={variant} size="sm" onClick={() => input.current.click()}>
+        {children}
+      </Button>
+      <input ref={input} type="file" hidden onChange={(e) => e.target.files?.[0] && (onFile(e.target.files[0]), (e.target.value = ''))} />
+    </>
+  );
+}
+
+function DriveCard({ link, itemId }) {
+  const [busy, upload] = useUpload(itemId, { driveId: link.fileId, driveUrl: link.url });
+  const canAttach = link.kind !== 'folder';
+  const [over, drop] = useDropTarget(upload, !canAttach || !!busy);
+  const kind = KIND[link.kind] || KIND.file;
+  const Icon = kind.icon;
+  const attached = link.attachments.length > 0;
+
+  return (
+    <div
+      {...drop}
+      className={cx(
+        'relative overflow-hidden rounded-xl border p-4 transition-all',
+        over ? 'scale-[1.01] border-accent-text bg-accent-soft' : attached ? 'border-ok/35 bg-ok-soft/40' : 'border-line bg-raised',
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl" style={{ background: `color-mix(in srgb, ${kind.color} 16%, transparent)`, color: kind.color }}>
+          <Icon size={20} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="font-medium text-ink">{link.label || `Untitled ${kind.label}`}</div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-ink-3">
+            <span>{kind.label}</span>·<span>from {link.sources.join(', ')}</span>·
+            <a href={link.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent-text hover:underline">
+              Open in Drive <ExternalLink size={11} />
+            </a>
+          </div>
+        </div>
+        {canAttach && (
+          <span className={cx('flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold', attached ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn')}>
+            {attached ? <Check size={12} strokeWidth={3} /> : <Paperclip size={12} />}
+            {attached ? 'Attached' : 'Needs a copy'}
+          </span>
+        )}
+      </div>
+
+      {attached && (
+        <ul className="mt-3 space-y-1 border-t border-ok/20 pt-3">
+          {link.attachments.map((a) => (
+            <li key={a.url} className="flex items-center gap-2 text-[13px]">
+              <Check size={14} className="text-ok" />
+              <a href={attachmentUrl(a.url, a.name)} className="min-w-0 truncate text-ink hover:text-accent-text">{a.name}</a>
+              <span className="text-[11.5px] text-ink-3">{fmtSize(a.size)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {canAttach && (
+        <div className={cx('mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t pt-3', attached ? 'border-ok/20' : 'border-line')}>
+          {link.exports.length > 0 && (
+            <div className="flex shrink-0 items-center gap-2">
+              <Step n={1} />
+              <span className="text-[12px] font-medium text-ink-2">Download</span>
+              {link.exports.map((x) => (
+                <Tip key={x.label} content="Downloads through your browser's Google login">
+                  <Button size="sm" href={x.url}>
+                    <Download size={13} /> {x.label}
+                  </Button>
+                </Tip>
+              ))}
+            </div>
+          )}
+          <div className="flex shrink-0 items-center gap-2">
+            <Step n={link.exports.length ? 2 : 1} />
+            {busy ? (
+              <span className="flex items-center gap-2 text-[12.5px] text-ink-2">
+                <Loader2 size={14} className="animate-spin" /> Uploading {busy}...
+              </span>
+            ) : (
+              <>
+                <span className="text-[12px] font-medium text-ink-2">{attached ? 'Replace' : 'Attach'}</span>
+                <FilePickButton onFile={upload} variant={attached ? 'default' : 'primary'}>
+                  <CloudUpload size={13} /> Choose file
+                </FilePickButton>
+                <span className="text-[11.5px] text-ink-3">or drop it on this card</span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      <AnimatePresence>
+        {over && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-accent-soft/90 text-[14px] font-semibold text-accent-text"
+          >
+            <CloudUpload size={18} className="mr-2" /> Drop to attach to #{itemId}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function Step({ n }) {
+  return <span className="flex size-5 items-center justify-center rounded-full border border-line-strong font-mono text-[10.5px] font-semibold text-ink-2">{n}</span>;
+}
+
+function Section({ title, count, children, right }) {
+  return (
+    <section className="mt-8">
+      <SectionLabel right={right} className="mb-3">
+        {title}
+        {count != null && <span className="rounded-full bg-sunken px-1.5 py-px font-mono text-[10.5px] tracking-normal text-ink-2">{count}</span>}
+      </SectionLabel>
+      {children}
+    </section>
+  );
+}
+
+function Attachments({ item }) {
+  const [busy, upload] = useUpload(item.id, {});
+  const [over, drop] = useDropTarget(upload, !!busy);
+  const others = item.attachments.filter((a) => !a.driveFileId);
+  return (
+    <Section title="Attachments" count={others.length || null}>
+      {others.length > 0 && (
+        <ul className="mb-3 divide-y divide-line overflow-hidden rounded-xl border border-line">
+          {others.map((a) => (
+            <li key={a.url} className="flex items-center gap-3 bg-raised px-3 py-2 text-[13px]">
+              <Paperclip size={14} className="text-ink-3" />
+              <a href={attachmentUrl(a.url, a.name)} className="min-w-0 flex-1 truncate hover:text-accent-text">{a.name}</a>
+              <span className="text-[11.5px] text-ink-3">{fmtSize(a.size)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div
+        {...drop}
+        className={cx(
+          'flex items-center justify-center gap-3 rounded-xl border-[1.5px] border-dashed px-4 py-4 text-[12.5px] transition-colors',
+          over ? 'border-accent-text bg-accent-soft text-accent-text' : 'border-line-strong text-ink-3',
+        )}
+      >
+        {busy ? (
+          <>
+            <Loader2 size={15} className="animate-spin" /> Uploading {busy}...
+          </>
+        ) : (
+          <>
+            <CloudUpload size={16} /> Drop a file to attach it, or
+            <FilePickButton onFile={upload}>Choose file</FilePickButton>
+          </>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+function Body({ item, onOpen }) {
+  const { config, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
+  const lane = focusLane?.get(item.id);
+  const cover = !lane ? focusInherited?.get(item.id) : null;
+  const weekTotals = useWeekTotals();
+  const rowMeta = (i) => ({ kind: 'item', id: i.id, title: i.title, type: i.type });
+  const openChildren = item.children.filter((c) => !/^(done|closed|removed|cancelled)$/i.test(c.state));
+  const logTargets = [
+    { key: itemKey(item.id), label: `${item.title} (#${item.id})`, title: item.title, meta: rowMeta(item) },
+    ...openChildren.map((c) => ({ key: itemKey(c.id), label: `  ${c.title} (#${c.id})`, title: c.title, meta: rowMeta(c) })),
+  ];
+  const familyHours = logTargets.reduce((a, t) => a + (weekTotals.get(t.key) || 0), 0);
+  const branch = branchName(config, item);
+  const copy = async (text, label) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`Copied ${label}`, { description: text });
+    } catch {
+      toast.error('Clipboard unavailable');
+    }
+  };
+  const meta = [
+    ['State', <StateMenu item={item} />],
+    ['Assigned', <span className="flex min-w-0 items-center gap-2"><Avatar person={item.assignedTo} size={20} /><span className="truncate">{displayName(item.assignedTo?.displayName) || 'Unassigned'}</span></span>],
+    ['Iteration', item.iterationPath.split('\\').pop()],
+    item.effort != null && ['Effort', item.effort],
+    item.remainingWork != null && ['Remaining', `${item.remainingWork}h`],
+    item.priority != null && ['Priority', item.priority],
+    ['Updated', <Tip content={new Date(item.changedDate).toLocaleString()}><span>{timeAgo(item.changedDate)} · {displayName(item.changedBy).split(' ')[0]}</span></Tip>],
+  ].filter(Boolean);
+  const unattached = item.driveLinks.filter((l) => !l.attachments.length && l.kind !== 'folder').length;
+
+  return (
+    <>
+      <div className="flex items-center gap-2 text-[12px] font-medium text-ink-3">
+        <TypeIcon type={item.type} size={12} />
+        <span>{item.type}</span>
+        <Tip content={`Copy #${item.id}`}>
+          <button
+            type="button"
+            onClick={() => copy(`#${item.id}`, 'work item number')}
+            className="-mx-1 rounded px-1 font-mono hover:bg-hover hover:text-ink"
+          >
+            #{item.id}
+          </button>
+        </Tip>
+      </div>
+      <h2 className="mt-2 font-display text-[28px] font-medium leading-[1.15] tracking-[-0.015em] text-ink [font-variation-settings:'opsz'_72]">{item.title}</h2>
+      {item.tags.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {item.tags.map((t) => (
+            <span key={t} className="rounded-md bg-sunken px-2 py-0.5 text-[11.5px] text-ink-2">{t}</span>
+          ))}
+        </div>
+      )}
+
+      <dl className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-6 gap-y-4 rounded-xl border border-line bg-raised/60 p-4">
+        {meta.map(([k, v]) => (
+          <div key={k} className="min-w-0">
+            <dt className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3">{k}</dt>
+            <dd className="mt-1 flex min-w-0 items-center text-[13px] text-ink">{v}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button variant="primary" href={item.url}>
+          Open in Azure DevOps <ExternalLink size={13} />
+        </Button>
+        <Tip content={branch}>
+          <Button onClick={() => copy(branch, 'branch name')}>
+            <GitBranch size={14} /> Copy branch
+          </Button>
+        </Tip>
+        <Button onClick={() => copy(`#${item.id} ${item.title}`, 'reference')}>
+          <Copy size={13} /> Copy #{item.id}
+        </Button>
+        {cover ? (
+          <Tip content="Pinning a parent covers everything under it">
+            <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-dashed border-line-strong px-3 text-[12.5px] text-ink-3">
+              <Pin size={13} /> Covered by pinned #{cover.root}
+            </span>
+          </Tip>
+        ) : (
+        <Tip content={lane === 'now' ? 'Remove from your Now lane' : 'Pin to your Now lane (only visible to you)'}>
+          <Button
+            onClick={() => (lane === 'now' ? unpin(item.id) : pin(item.id, 'now'))}
+            className={lane === 'now' ? '!border-accent-text/50 !bg-accent-soft !text-accent-text' : ''}
+          >
+            {lane === 'now' ? <PinOff size={13} /> : <Pin size={13} />}
+            {lane === 'now' ? 'Working on it' : 'Work on this'}
+          </Button>
+        </Tip>
+        )}
+        <span className="flex items-center gap-1 rounded-lg border border-line-strong bg-raised px-1">
+          <TimerButton rowKey={itemKey(item.id)} meta={rowMeta(item)} />
+          <LogHours targets={logTargets} weekHours={familyHours}>
+            <button type="button" className="h-7 rounded-md px-2 font-mono text-[12px] text-ink-2 hover:bg-hover hover:text-ink">
+              {familyHours ? `${fmtHours(familyHours)}h this week` : 'Log time'}
+            </button>
+          </LogHours>
+        </span>
+      </div>
+
+      <SessionsSection entries={sessionsIdx?.get(item.id)} itemId={item.id} />
+
+      {item.driveLinks.length > 0 && (
+        <Section
+          title="Google Drive files"
+          count={item.driveLinks.length}
+          right={unattached ? <span className="text-[11.5px] text-warn">{unattached === 1 ? '1 file still needs' : `${unattached} files still need`} a copy attached for Claude to read</span> : <span className="text-[11.5px] text-ok">All attached</span>}
+        >
+          <div className="space-y-3">
+            {item.driveLinks.map((l) => (
+              <DriveCard key={l.fileId} link={l} itemId={item.id} />
+            ))}
+          </div>
+        </Section>
+      )}
+
+      <Section title="Description">
+        {item.description ? <div className="rich text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(item.description) }} /> : <p className="text-ink-3 italic">No description.</p>}
+      </Section>
+      {item.acceptanceCriteria && (
+        <Section title="Acceptance criteria">
+          <div className="rich rounded-xl border-l-[3px] border-accent bg-raised/60 py-3 pr-4 pl-4 text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(item.acceptanceCriteria) }} />
+        </Section>
+      )}
+      {item.reproSteps && (
+        <Section title="Repro steps">
+          <div className="rich text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(item.reproSteps) }} />
+        </Section>
+      )}
+
+      {item.children.length > 0 && (
+        <Section title="Children" count={item.children.length}>
+          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+            {item.children.map((c) => (
+              <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_150px_24px] items-center gap-3 bg-raised pr-3 text-[13px] hover:bg-hover">
+                <button type="button" onClick={() => onOpen(c.id)} className="grid min-w-0 grid-cols-[22px_64px_minmax(0,1fr)] items-center gap-3 py-2 pl-3 text-left">
+                  <TypeIcon type={c.type} size={11} />
+                  <span className="font-mono text-[11.5px] text-ink-2">{c.id}</span>
+                  <span className="truncate">{c.title}</span>
+                </button>
+                <StateMenu item={c} className="max-w-full" />
+                <Avatar person={c.assignedTo} size={22} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      <Attachments item={item} />
+
+      <Section title="Discussion" count={item.comments.length}>
+        {item.comments.length ? (
+          <ol className="space-y-5">
+            {item.comments.map((c) => (
+              <li key={c.id} className="grid grid-cols-[28px_minmax(0,1fr)] gap-3">
+                <Avatar person={{ displayName: c.author }} size={28} ring={false} />
+                <div className="min-w-0">
+                  <div className="text-[12.5px]">
+                    <span className="font-semibold text-ink">{displayName(c.author)}</span>
+                    <Tip content={new Date(c.date).toLocaleString()}>
+                      <span className="ml-2 text-ink-3">{timeAgo(c.date)}</span>
+                    </Tip>
+                  </div>
+                  <div className="rich mt-1 text-[13.5px]" dangerouslySetInnerHTML={{ __html: sanitize(c.html) }} />
+                </div>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="flex items-center gap-2 text-ink-3"><MessageSquare size={14} /> No comments yet.</p>
+        )}
+      </Section>
+    </>
+  );
+}
+
+export function DetailSheet({ id, onClose, onOpen, onStep, full, onToggleFull }) {
+  const q = useWorkItem(id);
+  const item = q.data;
+  return (
+    <AnimatePresence>
+      {id && (
+        <motion.aside
+          key="sheet"
+          initial={{ x: 40, opacity: 0 }}
+          animate={{ x: 0, opacity: 1 }}
+          exit={{ x: 40, opacity: 0 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 38 }}
+          aria-label="Work item details"
+          layout
+          className={cx(
+            'fixed z-40 flex flex-col overflow-hidden border-line-strong bg-panel',
+            full
+              ? 'inset-0 rounded-none border-0'
+              : 'top-[64px] right-3 bottom-3 w-[min(760px,calc(100vw-24px))] rounded-2xl border shadow-[0_24px_80px_-12px_rgba(0,0,0,0.45)]',
+          )}
+        >
+          <div className="flex items-center gap-2 border-b border-line bg-panel/95 px-4 py-2.5 backdrop-blur">
+            <nav aria-label="Parents" className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[12.5px]">
+              {item?.ancestors.map((a, i) => (
+                <span key={a.id} className="flex min-w-0 items-center gap-1">
+                  {i > 0 && <ChevronRight size={13} className="shrink-0 text-ink-3" />}
+                  <button type="button" onClick={() => onOpen(a.id)} className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ink-2 hover:bg-hover hover:text-ink">
+                    <TypeIcon type={a.type} size={10} />
+                    <span className="max-w-[220px] truncate">{a.title}</span>
+                  </button>
+                </span>
+              ))}
+            </nav>
+            <IconButton label={full ? 'Exit full screen (f)' : 'Full screen (f)'} onClick={onToggleFull}>
+              {full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            </IconButton>
+            <IconButton label="Open in a new tab" onClick={() => window.open(`/?full#item=${id}`, '_blank', 'noopener')}>
+              <SquareArrowOutUpRight size={15} />
+            </IconButton>
+            <span className="mx-1 h-5 w-px bg-line" />
+            <IconButton label="Previous item (↑)" onClick={() => onStep(-1)}>
+              <ArrowUp size={16} />
+            </IconButton>
+            <IconButton label="Next item (↓)" onClick={() => onStep(1)}>
+              <ArrowDown size={16} />
+            </IconButton>
+            <IconButton label="Close (Esc)" onClick={onClose}>
+              <X size={17} />
+            </IconButton>
+          </div>
+          <div className={cx('min-h-0 flex-1 overflow-y-auto pt-6 pb-16', full ? 'px-[max(28px,calc((100vw-960px)/2))]' : 'px-7')}>
+            {q.isLoading ? (
+              <div className="space-y-4">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-8 w-4/5" />
+                <Skeleton className="h-24 w-full" />
+                <Skeleton className="h-40 w-full" />
+              </div>
+            ) : q.isError ? (
+              <Empty title={`Couldn't load #${id}`}>{q.error.message}</Empty>
+            ) : (
+              <motion.div key={item.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
+                <Body item={item} onOpen={onOpen} />
+              </motion.div>
+            )}
+          </div>
+        </motion.aside>
+      )}
+    </AnimatePresence>
+  );
+}

@@ -1,0 +1,81 @@
+import { useEffect, useState } from 'react';
+
+/** Preview swatches only; the real palettes live in index.css under [data-scheme]. */
+export const SCHEMES = [
+  { id: 'graphite', name: 'Graphite', blurb: 'Pure monochrome, no accent hue', light: ['#f2f2f1', '#fafafa', '#111111'], dark: ['#0b0b0b', '#131313', '#f2f2f2'] },
+  { id: 'chartreuse', name: 'Chartreuse', blurb: 'Graphite and paper, electric lime', light: ['#f3efe6', '#fbf9f4', '#c9ef3f'], dark: ['#0c0e11', '#13161b', '#d4f25a'] },
+  { id: 'ember', name: 'Ember', blurb: 'Warm umber, signal orange', light: ['#f5efe8', '#fcf8f3', '#ff6b2c'], dark: ['#100c0a', '#18120f', '#ff7a3d'] },
+  { id: 'tide', name: 'Tide', blurb: 'Deep slate, sea-glass cyan', light: ['#edf2f5', '#f7fafc', '#0ea5b7'], dark: ['#0a1016', '#0f1720', '#3fd6e6'] },
+  { id: 'orchid', name: 'Orchid', blurb: 'Dusk plum, hot pink', light: ['#f5eff3', '#fcf8fb', '#d9468f'], dark: ['#110b10', '#191118', '#ff6fb5'] },
+  { id: 'parchment', name: 'Parchment', blurb: 'Warm grey paper, serif type, sealing wax', light: ['#e4e1da', '#eeebe5', '#8b2e1f'], dark: ['#161514', '#1d1c1a', '#d9734f'] },
+];
+
+const MODES = ['system', 'light', 'dark'];
+
+/** Same mark as the top bar logo: three falling bars and an accent dot. */
+export function faviconSvg(accent) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#14171c"/><g stroke="#edebe4" stroke-width="3.2" stroke-linecap="round"><path d="M8 24V8"/><path d="M13.5 24V13" opacity=".65"/><path d="M19 24v-6" opacity=".4"/></g><circle cx="24.5" cy="21.5" r="3.2" fill="${accent}"/></svg>`;
+}
+
+function setFavicon(accent) {
+  const link = document.querySelector('link[rel="icon"]');
+  if (link) link.href = `data:image/svg+xml,${encodeURIComponent(faviconSvg(accent))}`;
+}
+
+function read(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function write(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+
+function initialPrefs() {
+  const legacy = read('sd:theme');
+  const mode = read('sd:mode') || (legacy === 'dark' || legacy === 'light' ? legacy : 'system');
+  const scheme = read('sd:scheme');
+  return {
+    mode: MODES.includes(mode) ? mode : 'system',
+    scheme: SCHEMES.some((s) => s.id === scheme) ? scheme : 'graphite',
+  };
+}
+
+const media = () => window.matchMedia('(prefers-color-scheme: dark)');
+
+export function useThemePrefs() {
+  const [prefs, setPrefs] = useState(initialPrefs);
+  const [systemDark, setSystemDark] = useState(() => media().matches);
+
+  useEffect(() => {
+    const mq = media();
+    const onChange = (e) => setSystemDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const dark = prefs.mode === 'dark' || (prefs.mode === 'system' && systemDark);
+
+  useEffect(() => {
+    const el = document.documentElement;
+    el.classList.toggle('dark', dark);
+    el.dataset.scheme = prefs.scheme;
+    const scheme = SCHEMES.find((s) => s.id === prefs.scheme) || SCHEMES[0];
+    // The tile is always dark, so use each scheme's dark-mode accent.
+    setFavicon(scheme.dark[2]);
+    write('sd:mode', prefs.mode);
+    write('sd:scheme', prefs.scheme);
+  }, [dark, prefs]);
+
+  return {
+    ...prefs,
+    dark,
+    setMode: (mode) => setPrefs((p) => ({ ...p, mode })),
+    setScheme: (scheme) => setPrefs((p) => ({ ...p, scheme })),
+    toggleDark: () => setPrefs((p) => ({ ...p, mode: dark ? 'light' : 'dark' })),
+  };
+}

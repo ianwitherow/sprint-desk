@@ -1,0 +1,235 @@
+import { memo, useEffect, useRef } from 'react';
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GitBranch, ListTree, Paperclip, Pin, PinOff, RefreshCw, Search, X } from 'lucide-react';
+import { dragItem } from './FocusTray.jsx';
+import { SessionBadge } from './Sessions.jsx';
+import { cx } from '../lib/util.js';
+import { isDone, isMine } from '../lib/workitems.js';
+import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, TypeIcon, useApp } from './ui.jsx';
+import { StateMenu } from './StateMenu.jsx';
+
+const INDENT = 22;
+
+export function SprintToolbar({ filters, setFilter, stats, onExpandAll, onCollapseAll, onRefresh, refreshing, searchRef }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="relative">
+        <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
+        <input
+          ref={searchRef}
+          value={filters.text}
+          onChange={(e) => setFilter('text', e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && (setFilter('text', ''), e.currentTarget.blur())}
+          placeholder="Filter this sprint"
+          aria-label="Filter this sprint"
+          className="h-8 w-[220px] rounded-lg border border-line bg-raised/70 pr-8 pl-8 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:border-line-strong focus:border-accent-text/60"
+        />
+        {filters.text ? (
+          <button type="button" aria-label="Clear filter" onClick={() => setFilter('text', '')} className="absolute top-1/2 right-2 -translate-y-1/2 text-ink-3 hover:text-ink">
+            <X size={14} />
+          </button>
+        ) : (
+          <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">/</kbd>
+        )}
+      </div>
+      <Chip on={filters.hideDone} onClick={() => setFilter('hideDone', !filters.hideDone)}>
+        Hide done
+      </Chip>
+      {stats.unattached > 0 && (
+        <Chip tone="warn" on={filters.needsDrive} onClick={() => setFilter('needsDrive', !filters.needsDrive)} count={stats.unattached}>
+          <Paperclip size={13} /> Drive files to attach
+        </Chip>
+      )}
+      <div className="ml-auto flex items-center gap-0.5">
+        <IconButton label="Expand all" onClick={onExpandAll}>
+          <ChevronsUpDown size={16} />
+        </IconButton>
+        <IconButton label="Collapse all" onClick={onCollapseAll}>
+          <ChevronsDownUp size={16} />
+        </IconButton>
+        <IconButton label="Refresh sprint" onClick={onRefresh}>
+          <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
+        </IconButton>
+      </div>
+    </div>
+  );
+}
+
+function DriveCell({ item }) {
+  if (!item.driveLinks?.length) return <span />;
+  const attached = item.driveLinks.filter((l) => l.attachments.length).length;
+  const total = item.driveLinks.length;
+  const done = attached === total;
+  return (
+    <Tip content={`${attached} of ${total} Google Drive file${total === 1 ? '' : 's'} attached`}>
+      <span
+        className={cx(
+          'inline-flex h-5 items-center gap-1 justify-self-start rounded-md px-1.5 font-mono text-[11px] font-semibold tabular-nums',
+          done ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn',
+        )}
+      >
+        <Paperclip size={11} strokeWidth={2.6} />
+        {attached}/{total}
+      </span>
+    </Tip>
+  );
+}
+
+const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle, onCopyBranch }) {
+  const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
+  const { item, depth, hasKids, open } = row;
+  const lane = focusLane?.get(item.id);
+  const cover = !lane ? focusInherited?.get(item.id) : null;
+  const familyLane = lane || cover?.lane;
+  const done = isDone(types, item);
+  const mine = isMine(me, item.assignedTo);
+  return (
+    <div
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-expanded={hasKids ? open : undefined}
+      aria-selected={selected}
+      data-id={item.id}
+      draggable
+      onDragStart={(e) => dragItem(e, item.id, 'tree')}
+      onClick={(e) => {
+        if (e.target.closest('a,button')) return;
+        onSelect(item.id);
+        onOpen(item.id);
+      }}
+      className={cx(
+        'group relative grid h-[38px] cursor-pointer grid-cols-[minmax(0,1fr)_68px_150px_36px] items-center rounded-lg pr-2 transition-colors',
+        index < 20 && 'animate-rise',
+        selected ? 'bg-select' : 'hover:bg-hover',
+      )}
+      style={index < 20 ? { animationDelay: `${index * 10}ms` } : undefined}
+    >
+      {selected && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent" />}
+      {familyLane && (
+        <Tip content={cover ? `Covered by pinned #${cover.root}` : lane === 'now' ? 'Pinned to Now' : 'Queued in Next'} side="left">
+          <span
+            className={cx(
+              'absolute -left-3 w-[3px]',
+              lane ? 'top-2 bottom-0 rounded-t-full' : 'inset-y-0',
+              familyLane === 'now' ? 'bg-accent' : 'bg-ink-3/45',
+            )}
+          />
+        </Tip>
+      )}
+      <div className="relative flex h-full min-w-0 items-center gap-2" style={{ paddingLeft: depth * INDENT + 6 }}>
+        {Array.from({ length: depth }, (_, i) => (
+          <span key={i} className="absolute inset-y-0 w-px bg-line" style={{ left: i * INDENT + 17 }} />
+        ))}
+        {hasKids ? (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={open ? 'Collapse' : 'Expand'}
+            onClick={() => onToggle(item.id)}
+            className="flex size-[22px] shrink-0 items-center justify-center rounded-md text-ink-3 hover:bg-line hover:text-ink"
+          >
+            <ChevronRight size={14} className={cx('transition-transform duration-150', open && 'rotate-90')} />
+          </button>
+        ) : (
+          <span className="w-[22px] shrink-0" />
+        )}
+        <TypeIcon type={item.type} size={12} />
+        <span className="shrink-0 font-mono text-[11.5px] text-ink-2 tabular-nums">{item.id}</span>
+        {lane && (
+          <Tip content={lane === 'now' ? 'Pinned to Now' : 'Queued in Next'}>
+            <Pin size={12} className={cx('shrink-0 -rotate-45', lane === 'now' ? 'fill-accent-text text-accent-text' : 'text-ink-3')} />
+          </Tip>
+        )}
+        <span
+          className={cx(
+            'min-w-0 truncate',
+            !item.inSprint && 'text-ink-3',
+            item.inSprint && !done && 'text-ink',
+            done && 'text-ink-3 line-through decoration-line-strong',
+            mine && !done && 'font-semibold',
+          )}
+        >
+          {item.title}
+        </span>
+        <SessionBadge entries={sessionsIdx?.get(item.id)} />
+        <span className={cx('ml-auto hidden shrink-0 items-center gap-0.5 pl-2 group-hover:flex', selected && 'flex')}>
+          {!cover && (
+            <IconButton
+              label={lane === 'now' ? 'Unpin (n)' : 'Pin to Now (n)'}
+              className="size-7"
+              onClick={() => (lane === 'now' ? unpin(item.id) : pin(item.id, 'now'))}
+            >
+              {lane === 'now' ? <PinOff size={14} /> : <Pin size={14} />}
+            </IconButton>
+          )}
+          <IconButton label="Copy branch name (b)" className="size-7" onClick={() => onCopyBranch(item)}>
+            <GitBranch size={14} />
+          </IconButton>
+          <Tip content="Open in Azure DevOps">
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex size-7 items-center justify-center rounded-lg text-ink-3 hover:bg-line hover:text-ink"
+            >
+              <ExternalLink size={14} />
+            </a>
+          </Tip>
+        </span>
+      </div>
+      <DriveCell item={item} />
+      <StateMenu item={item} className="max-w-full" />
+      <span className="flex justify-end">
+        <Avatar person={item.assignedTo} size={24} />
+      </span>
+    </div>
+  );
+});
+
+export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems }) {
+  const ref = useRef(null);
+  const hasRows = rows.length > 0;
+  useEffect(() => {
+    ref.current?.querySelector(`[data-id="${selectedId}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [selectedId, hasRows, loading]);
+
+  if (loading) {
+    return (
+      <div className="space-y-2 pt-3">
+        {Array.from({ length: 12 }, (_, i) => (
+          <div key={i} className="flex items-center gap-3" style={{ paddingLeft: (i % 3) * INDENT }}>
+            <Skeleton className="size-5" />
+            <Skeleton className="h-4 w-14" />
+            <Skeleton className="h-4" style={{ width: `${40 + ((i * 37) % 40)}%` }} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (!rows.length) {
+    return <Empty icon={ListTree} title={hasItems ? 'Nothing matches these filters' : 'No items in this sprint'} />;
+  }
+  return (
+    <div ref={ref} role="tree" aria-label="Sprint items" className="pb-4">
+      <div className="sticky top-0 z-[1] grid grid-cols-[minmax(0,1fr)_68px_150px_36px] border-b border-line bg-panel py-2 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3 backdrop-blur">
+        <span className="pl-[64px]">Work item</span>
+        <span>Drive</span>
+        <span>State</span>
+        <span />
+      </div>
+      <div className="pt-1">
+        {rows.map((row, i) => (
+          <Row
+            key={row.item.id}
+            row={row}
+            index={i}
+            selected={row.item.id === selectedId}
+            onSelect={onSelect}
+            onOpen={onOpen}
+            onToggle={onToggle}
+            onCopyBranch={onCopyBranch}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}

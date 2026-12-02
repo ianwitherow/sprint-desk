@@ -2,9 +2,9 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { LayoutGroup, motion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
 import { toast } from 'sonner';
-import { ArrowRight, Check, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, GitCommitHorizontal, Hourglass, ListPlus, MessageSquare, Paperclip, Pin, Play, Square, X } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Check, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, GitCommitHorizontal, Hourglass, MessageSquare, Paperclip, Pin, Play, Square, X } from 'lucide-react';
 import { attachmentUrl, useFeed, usePushes } from '../lib/api.js';
-import { CommentText, KIND, kindOf } from './Feed.jsx';
+import { CommentText, KIND, kindOf, whoName } from './Feed.jsx';
 import { fmtElapsed, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
 import { cx, displayName, firstName, fmtDate, load, save, timeAgo } from '../lib/util.js';
 import { isDone, stateInfo } from '../lib/workitems.js';
@@ -225,7 +225,7 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal }) {
     <motion.div layoutId={`now-${item.id}`} transition={MORPH} style={{ borderRadius: 24 }} className="relative z-10 overflow-hidden shadow-card">
     <ItemContextMenu item={item}>
     <section {...dragProps(item.id, 'now')} className="relative overflow-hidden rounded-3xl border border-accent-text/25 bg-hero p-7 text-hero-ink">
-      <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-[44px] border-spot/15" />
+      <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-[44px] border-spot/20" />
       <motion.div layout="position" transition={MORPH} initial={reveal ? { opacity: 0.4 } : false} animate={{ opacity: 1 }}>
       <div className="relative flex min-w-0 items-center gap-3 text-[12.5px]">
         <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-spot px-2.5 py-0.5 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot-ink uppercase">
@@ -778,24 +778,25 @@ function SprintRing({ iteration, columns, counts, loading }) {
 
 const STREAM_FILTERS = [
   ['push', 'Pushes', GitCommitHorizontal],
-  ['added', 'Added', ListPlus],
+  ['added', 'Sprint', ArrowLeftRight],
   ['comment', 'Comments', MessageSquare],
   ['attachment', 'Files', Paperclip],
 ];
 const STREAM_ON = { push: true, added: true, comment: true, attachment: true };
-const STREAM_KIND = { added: 'added', mention: 'comment', comment: 'comment', attachment: 'attachment' };
+const STREAM_KIND = { added: 'added', removed: 'added', mention: 'comment', comment: 'comment', attachment: 'attachment' };
 
-/** A sprint addition, comment or attachment from the bell's feed, in the team stream. */
+/** A sprint change, comment or attachment from the bell's feed, in the team stream. */
 function UpdateRow({ event: e }) {
+  const { me } = useApp();
   const kind = kindOf(e);
   const Icon = KIND[kind].icon;
-  const label = kind === 'added' ? (e.how === 'created' ? 'Created' : 'Added') : kind === 'mention' ? 'Mentioned you on' : kind === 'comment' ? 'Commented on' : 'Attached to';
+  const label = kind === 'added' ? (e.how === 'created' ? 'Created' : 'Added') : kind === 'removed' ? 'Took out' : kind === 'mention' ? 'Mentioned you on' : kind === 'comment' ? 'Commented on' : 'Attached to';
   return (
     <li className="flex gap-3 py-3">
       <Avatar person={e.by} size={30} ring={false} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <Truncate className="text-[13px] font-medium text-ink">{displayName(e.by.displayName)}</Truncate>
+          <Truncate className="text-[13px] font-medium text-ink">{whoName(e, me)}</Truncate>
           <span className="ml-auto shrink-0 text-[11.5px] text-ink-3">{timeAgo(e.at)}</span>
         </div>
         <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
@@ -818,6 +819,12 @@ function UpdateRow({ event: e }) {
         {kind === 'added' && (
           <Truncate as="div" className="text-[11px] text-ink-3">
             to {e.iteration.name}
+          </Truncate>
+        )}
+        {kind === 'removed' && (
+          <Truncate as="div" className="text-[11px] text-ink-3">
+            of {e.iteration.name}
+            {e.to ? `, now in ${e.to}` : ''}
           </Truncate>
         )}
       </div>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Paperclip, Pin, PinOff } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronsLeft, ChevronsRight, Paperclip, Pin, PinOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSetState } from '../lib/api.js';
 import { cx, load, save } from '../lib/util.js';
@@ -7,7 +7,7 @@ import { childrenMap, groupKey, groupNodeOf, inScope, isDone } from '../lib/work
 import { columnColor, columnIndex, targetState, workflowColumns } from '../lib/workflow.js';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
 import { NewMark } from './Feed.jsx';
-import { Avatar, CopyId, ItemLink, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, CopyId, IconButton, ItemLink, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 
 const CONTAINERS = new Set(['Epic', 'Feature']);
@@ -210,6 +210,15 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
   const [mode, setMode] = useState(() => load('boardMode', 'tasks'));
   const [over, setOver] = useState(null);
   const setState = useSetState();
+  // Columns folded to a narrow strip, by name, remembered between visits.
+  const [folded, setFolded] = useState(() => new Set(load('boardFolded', [])));
+  const fold = (name, on) =>
+    setFolded((cur) => {
+      const next = new Set(cur);
+      on ? next.add(name) : next.delete(name);
+      save('boardFolded', [...next]);
+      return next;
+    });
 
   const cards = useMemo(() => buildCards(items, { mode, types, scope, filters }), [items, mode, types, scope, filters]);
   const group = filters.group && cards.some((c) => c.groupKey === filters.group) ? filters.group : null;
@@ -267,7 +276,9 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
         </div>
       </div>
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-2 pb-1">
-        {columns.map((c, i) => (
+        {columns.map((c, i) => {
+          const isFolded = folded.has(c.name);
+          return (
           <section
             key={c.name + i}
             aria-label={c.name}
@@ -288,25 +299,45 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
               }
             }}
             className={cx(
-              'flex w-[260px] min-w-[220px] shrink-0 flex-col rounded-2xl border bg-sunken/70 transition-colors xl:w-auto xl:flex-1',
+              'flex shrink-0 flex-col rounded-2xl border bg-sunken/70 transition-colors',
+              isFolded ? 'w-11' : 'w-[260px] min-w-[220px] xl:w-auto xl:flex-1',
               over === i ? 'border-accent-text/60 bg-accent-soft/40' : 'border-transparent',
             )}
           >
-            <Tip content={columnTip(c, byColumn[i])}>
-              <header className="flex w-fit items-center gap-2 px-3 pt-3 pb-2">
-                <span className="size-2 rounded-full" style={{ background: columnColor(c, types) }} />
-                <span className="text-[13px] font-semibold text-ink">{c.name}</span>
-                <span className="rounded-full bg-raised px-1.5 font-mono text-[11px] text-ink-3">{byColumn[i].length}</span>
-              </header>
-            </Tip>
+            {isFolded ? (
+              <Tip content={`Expand ${c.name}`} side="right">
+                <button type="button" onClick={() => fold(c.name, false)} aria-label={`Expand ${c.name}`} className="group/fold flex h-full flex-col items-center gap-2 rounded-2xl pt-3 pb-3 hover:bg-hover">
+                  <ChevronsRight size={14} className="text-ink-3 group-hover/fold:text-ink" />
+                  <span className="size-2 shrink-0 rounded-full" style={{ background: columnColor(c, types) }} />
+                  <span className="rounded-full bg-raised px-1.5 font-mono text-[11px] text-ink-3">{byColumn[i].length}</span>
+                  <span className="text-[13px] font-semibold whitespace-nowrap text-ink [writing-mode:vertical-rl]">{c.name}</span>
+                </button>
+              </Tip>
+            ) : (
+            <>
+            <header className="group/col flex items-center gap-2 px-3 pt-3 pb-2">
+              <Tip content={columnTip(c, byColumn[i])}>
+                <span className="flex w-fit items-center gap-2">
+                  <span className="size-2 rounded-full" style={{ background: columnColor(c, types) }} />
+                  <span className="text-[13px] font-semibold text-ink">{c.name}</span>
+                  <span className="rounded-full bg-raised px-1.5 font-mono text-[11px] text-ink-3">{byColumn[i].length}</span>
+                </span>
+              </Tip>
+              <IconButton label={`Collapse ${c.name}`} onClick={() => fold(c.name, true)} className="-my-2 -mr-2 ml-auto size-9 opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100">
+                <ChevronsLeft size={16} />
+              </IconButton>
+            </header>
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
               {byColumn[i].map((card) => (
                 <Card key={card.item.id} card={card} columns={columns} col={i} onOpen={onOpen} onMove={move} showOwner={scope.kind !== 'person'} />
               ))}
               {!byColumn[i].length && <div className="rounded-xl border border-dashed border-line-strong/70 px-3 py-6 text-center text-[12px] text-ink-3">Drop work here</div>}
             </div>
+            </>
+            )}
           </section>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

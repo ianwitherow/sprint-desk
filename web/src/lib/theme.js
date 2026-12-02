@@ -25,6 +25,8 @@ export const TEXTURES = [
 const MODES = ['system', 'light', 'dark'];
 
 /** Textures read strongest on light backgrounds; dark mode starts much fainter. Remembered per texture and mode. */
+// Matches the inline script in index.html, which applies the theme before the app loads.
+export const DEFAULT_TEXTURE = 'cream-pixels';
 export const DEFAULT_STRENGTH = { light: 100, dark: 20 };
 function strengthOf(strengths, texture, mode) {
   const v = Number(strengths?.[texture]?.[mode]);
@@ -70,7 +72,7 @@ function initialPrefs() {
   for (const [from, to] of Object.entries(PROMOTED)) if (strengths[from] && !strengths[to]) strengths[to] = strengths[from];
   return {
     textureStrengths: strengths,
-    texture: TEXTURES.some((t) => t.id === texture) || (texture?.startsWith('custom:') && textureUrl) ? texture : 'none',
+    texture: TEXTURES.some((t) => t.id === texture) || (texture?.startsWith('custom:') && textureUrl) ? texture : DEFAULT_TEXTURE,
     textureUrl: textureUrl || '',
     mode: MODES.includes(mode) ? mode : 'system',
     scheme: SCHEMES.some((s) => s.id === scheme) ? scheme : 'ember',

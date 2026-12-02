@@ -190,33 +190,57 @@ async function runSprintCheck(team, force) {
   const inSprint = sprint.items.filter((i) => i.inSprint && i.iterationPath?.toLowerCase() === iteration.path.toLowerCase());
   const known = knownIds(team, iteration.id);
   const fresh = known ? inSprint.filter((i) => !known.has(i.id)) : [];
+  const stillIn = new Set(inSprint.map((i) => i.id));
+  const gone = known ? [...known].filter((id) => !stillIn.has(id)) : [];
   const checkedAt = new Date().toISOString();
+  const sprintPath = iteration.path.toLowerCase();
+  const updatesOf = (id) => a.request(`/${a.proj}/_apis/wit/workItems/${id}/updates?$top=200&api-version=7.1`).catch(() => null);
+  // Anyone's moves count, yours included, so a change made elsewhere (by Claude, say) doesn't go unnoticed.
+  const sprintEvent = (kind, item, path, change, extra) => {
+    const by = change.revisedBy;
+    return {
+      id: `${iteration.id}:${item.id}:${change.rev}${kind === "removed" ? ":out" : ""}`,
+      kind,
+      itemId: item.id,
+      item: { id: item.id, type: item.type, title: item.title, state: item.state, assignedTo: item.assignedTo, path },
+      team,
+      iteration: { id: iteration.id, name: iteration.name, path: iteration.path },
+      by: { id: by.id, displayName: by.displayName, uniqueName: by.uniqueName || "", imageUrl: by.imageUrl || "" },
+      mine: by.id === me.id,
+      at: change.fields?.["System.ChangedDate"]?.newValue || checkedAt,
+      batch: checkedAt,
+      seen: false,
+      dismissed: null,
+      ...extra,
+    };
+  };
   const added = (
     await Promise.all(
       fresh.map(async (item) => {
-        const updates = await a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/updates?$top=200&api-version=7.1`).catch(() => null);
+        const updates = await updatesOf(item.id);
         // The change that brought it in: a move into this sprint, or a move into the team's area.
         const arrival = [...(updates?.value || [])]
           .reverse()
-          .find((u) => u.fields?.["System.IterationPath"]?.newValue?.toLowerCase() === iteration.path.toLowerCase() || u.fields?.["System.AreaPath"]);
-        const by = arrival?.revisedBy;
-        if (!by || by.id === me.id) return null;
+          .find((u) => u.fields?.["System.IterationPath"]?.newValue?.toLowerCase() === sprintPath || u.fields?.["System.AreaPath"]);
+        if (!arrival?.revisedBy) return null;
         const path = [];
         for (let p = byId.get(item.parentId); p && path.length < 8; p = byId.get(p.parentId)) path.unshift({ id: p.id, type: p.type, title: p.title });
-        return {
-          id: `${iteration.id}:${item.id}:${arrival.rev}`,
-          kind: "added",
-          itemId: item.id,
-          item: { id: item.id, type: item.type, title: item.title, state: item.state, assignedTo: item.assignedTo, path },
-          team,
-          iteration: { id: iteration.id, name: iteration.name, path: iteration.path },
-          by: { id: by.id, displayName: by.displayName, uniqueName: by.uniqueName || "", imageUrl: by.imageUrl || "" },
-          how: arrival.rev === 1 ? "created" : "moved",
-          at: arrival.fields?.["System.ChangedDate"]?.newValue || checkedAt,
-          batch: checkedAt,
-          seen: false,
-          dismissed: null,
-        };
+        return sprintEvent("added", item, path, arrival, { how: arrival.rev === 1 ? "created" : "moved" });
+      }),
+    )
+  ).filter(Boolean);
+  const goneItems = gone.length ? await a.summaries(gone).catch(() => []) : [];
+  const removed = (
+    await Promise.all(
+      goneItems.map(async (item) => {
+        const updates = await updatesOf(item.id);
+        // The change that took it out: a move to another iteration, or out of the team's area.
+        const exit = [...(updates?.value || [])]
+          .reverse()
+          .find((u) => u.fields?.["System.IterationPath"]?.oldValue?.toLowerCase() === sprintPath || u.fields?.["System.AreaPath"]);
+        if (!exit?.revisedBy) return null;
+        const to = exit.fields?.["System.IterationPath"]?.newValue;
+        return sprintEvent("removed", item, item.path || [], exit, { to: to ? to.split("\\").pop() : null });
       }),
     )
   ).filter(Boolean);
@@ -234,7 +258,7 @@ async function runSprintCheck(team, force) {
     team,
     iteration,
     inSprint,
-    [...(kinds.added ? added : []), ...(activity || []).map((e) => (prevActivity ? e : quiet(e)))],
+    [...(kinds.added ? [...added, ...removed] : []), ...(activity || []).map((e) => (prevActivity ? e : quiet(e)))],
     // A failed read leaves the old time, so the next check covers the gap.
     { activityAt: activity ? checkedAt : null },
   );

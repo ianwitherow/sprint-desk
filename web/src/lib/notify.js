@@ -110,11 +110,12 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** What one event says, as a notification title and body. */
 function describe(e, me) {
-  const who = displayName(e.by.displayName);
+  const who = e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName);
   const { item } = e;
   if (e.kind === 'mention') return [`${who} mentioned you on #${item.id}`, `${item.title}\n${snippet(e.text)}`];
   if (e.kind === 'comment') return [`${who} commented on #${item.id}`, `${item.title}\n${snippet(e.text)}`];
   if (e.kind === 'attachment') return [`${who} attached ${e.attachment.name}`, `#${item.id} ${item.title}`];
+  if (e.kind === 'removed') return [`${who} took ${article(item.type)} ${item.type} out of ${e.iteration.name}`, `#${item.id} ${item.title}${e.to ? `\nNow in ${e.to}` : ''}`];
   const meta = [featureOf(item)?.title, isMine(me, item.assignedTo) ? 'assigned to you' : item.assignedTo ? `for ${displayName(item.assignedTo.displayName)}` : 'unassigned'];
   return [`${who} added ${article(item.type)} ${item.type} to ${e.iteration.name}`, `#${item.id} ${item.title}\n${meta.filter(Boolean).join(' · ')}`];
 }
@@ -133,9 +134,10 @@ export function notifyEvents(events, me, onClick) {
       [count('comment'), 'comment'],
       [count('attachment'), 'attachment'],
       [count('added'), 'item added'],
+      [count('removed'), 'item taken out'],
     ].filter(([n]) => n);
     title = parts.length === 1 && count('added') ? `${events.length} items added to ${events[0].iteration.name}` : `${events.length} updates: ${parts.map(([n, w]) => plural(n, w)).join(', ')}`;
-    const people = [...new Set(events.map((e) => displayName(e.by.displayName)))];
+    const people = [...new Set(events.map((e) => (e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName))))];
     const titles = [...new Set(events.map((e) => e.item.title))];
     body = `From ${people.slice(0, 3).join(', ')}${people.length > 3 ? ` and ${people.length - 3} more` : ''}\n${titles.slice(0, 2).join(', ')}${titles.length > 2 ? `, +${titles.length - 2} more` : ''}`;
   }

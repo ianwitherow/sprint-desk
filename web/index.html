@@ -12,7 +12,7 @@
       const dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.classList.toggle('dark', dark);
       document.documentElement.dataset.scheme = localStorage.getItem('sd:scheme') || 'ember';
-      let texture = localStorage.getItem('sd:texture') || 'none';
+      let texture = localStorage.getItem('sd:texture') || 'cream-pixels';
       if (texture === 'custom:ag-square') texture = 'ag-square';
       const textureUrl = localStorage.getItem('sd:textureUrl');
       document.documentElement.dataset.texture = texture.startsWith('custom:') ? 'custom' : texture;

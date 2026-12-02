@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQueryClient } from '@tanstack/react-query';
-import { AtSign, Bell, BellOff, CircleCheck, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, X } from 'lucide-react';
+import { AtSign, Bell, BellOff, CircleCheck, ListMinus, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { attachmentUrl, useFeed, useFeedActions, useSaveConfig } from '../lib/api.js';
 import { TAB_ID, announceNew, askOnFirstClick, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
@@ -88,20 +88,24 @@ export function useCheckNow() {
 
 export const KIND = {
   added: { icon: ListPlus, verb: (n) => `added ${n === 1 ? 'an item' : plural(n, 'item')}` },
+  removed: { icon: ListMinus, verb: (n) => `took ${n === 1 ? 'an item' : plural(n, 'item')} out` },
   mention: { icon: AtSign, verb: () => 'mentioned you' },
   comment: { icon: MessageSquare, verb: () => 'commented' },
   attachment: { icon: Paperclip, verb: () => 'attached a file' },
 };
 export const kindOf = (e) => e.kind || 'added';
 const REASON = { assigned: 'on your item', sprint: 'in the sprint' };
+const SPRINT_KINDS = new Set(['added', 'removed']);
+/** "You" for your own changes, otherwise the person's name. */
+export const whoName = (e, me) => (e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName));
 
-/** Sprint additions from one check by one person share a group; each comment or attachment is its own. */
+/** Sprint additions (or removals) from one check by one person share a group; each comment or attachment is its own. */
 function groupEvents(events) {
   const groups = [];
   for (const e of [...events].sort((a, b) => b.at.localeCompare(a.at))) {
     const kind = kindOf(e);
-    const g = kind === 'added' && groups.find((x) => x.kind === 'added' && x.batch === e.batch && x.by.id === e.by.id);
-    g ? g.events.push(e) : groups.push({ key: kind === 'added' ? `${e.batch}|${e.by.id}` : e.id, kind, batch: e.batch, by: e.by, events: [e] });
+    const g = SPRINT_KINDS.has(kind) && groups.find((x) => x.kind === kind && x.batch === e.batch && x.by.id === e.by.id);
+    g ? g.events.push(e) : groups.push({ key: SPRINT_KINDS.has(kind) ? `${kind}|${e.batch}|${e.by.id}` : e.id, kind, batch: e.batch, by: e.by, events: [e] });
   }
   return groups;
 }
@@ -154,11 +158,12 @@ function FeedRow({ event, lookup, onDismiss }) {
             <Truncate className="min-w-0">{event.attachment.name}</Truncate>
           </a>
         )}
-        <ItemLink item={item} lines={kind === 'added' ? 2 : 1} className={cx('leading-snug font-medium text-ink', kind === 'added' ? 'text-[13px]' : 'text-[12.5px]')} />
+        <ItemLink item={item} lines={SPRINT_KINDS.has(kind) ? 2 : 1} className={cx('leading-snug font-medium text-ink', SPRINT_KINDS.has(kind) ? 'text-[13px]' : 'text-[12.5px]')} />
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 pl-[26px] text-[11.5px] text-ink-3">
           <CopyId id={item.id} />
           <StateLabel item={item} className="text-[11.5px] text-ink-3" />
-          {kind === 'added' &&
+          {kind === 'removed' && <span>{event.to ? `to ${event.to}` : 'out of the sprint'}</span>}
+          {SPRINT_KINDS.has(kind) &&
             (isMine(me, item.assignedTo) ? (
               <span className="rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-semibold text-accent-text">You</span>
             ) : (
@@ -183,7 +188,7 @@ function FeedRow({ event, lookup, onDismiss }) {
 }
 
 export function FeedButton({ feed, open, onOpenChange, lookup }) {
-  const { config, team } = useApp();
+  const { config, team, me } = useApp();
   const { seen, dismiss } = useFeedActions();
   const saveConfig = useSaveConfig();
   const checkNow = useCheckNow();
@@ -264,7 +269,7 @@ export function FeedButton({ feed, open, onOpenChange, lookup }) {
                   <div className="group/head flex items-center gap-2">
                     <Avatar person={g.by} size={22} ring={false} />
                     <Truncate className="min-w-0 text-[12.5px] text-ink-2">
-                      <span className="font-medium text-ink">{displayName(g.by.displayName)}</span> {KIND[g.kind].verb(g.events.length)}
+                      <span className="font-medium text-ink">{whoName(g.events[0], me)}</span> {KIND[g.kind].verb(g.events.length)}
                       {REASON[g.events[0].reason] && g.kind !== 'mention' && <span className="text-ink-3"> {REASON[g.events[0].reason]}</span>}
                     </Truncate>
                     <Tip content={`${when(g.events[0].at)}${g.events[0].how === 'created' ? ' (created in the sprint)' : ''}`}>
@@ -321,7 +326,7 @@ const INTERVALS = [
 ];
 
 const KIND_OPTIONS = [
-  ['added', 'Items others add to the sprint'],
+  ['added', 'Items added to or taken out of the sprint (yours too)'],
   ['mention', 'Comments that mention you'],
   ['commentMine', 'Comments on items assigned to you'],
   ['commentSprint', 'Comments on other items in the sprint'],
@@ -404,13 +409,13 @@ export function FeedSettings() {
   );
 }
 
-/** Marks an item someone else added to the sprint, until it's dismissed from the bell. */
+/** Marks an item added to the sprint, until it's dismissed from the bell. */
 export function NewMark({ id }) {
-  const { feedNew } = useApp();
+  const { feedNew, me } = useApp();
   const e = feedNew?.get(id);
   if (!e) return null;
   return (
-    <Tip content={`Added by ${displayName(e.by.displayName)} · ${when(e.at)}`}>
+    <Tip content={`Added by ${whoName(e, me).replace(/^You$/, 'you')} · ${when(e.at)}`}>
       <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10px] leading-tight font-semibold tracking-wide text-accent-text uppercase">New</span>
     </Tip>
   );

@@ -6,12 +6,14 @@ A personal Azure DevOps desk for the `your-org` / `YourProject` project: your sp
 
 | | |
 | --- | --- |
-| ![Work item panel with Google Drive files](docs/screenshots/item.png) | ![Production release note composer](docs/screenshots/release-note.png) |
-| **Work items**: requirements, state, branch names, timer, and Google Drive files you can attach for Claude to read. | **Release notes**: the roadmap blurb with `#` autocomplete for work items and release links, copied as rich text for Google Docs. |
-| ![Dark mode, Tide scheme](docs/screenshots/dark.png) | ![Parchment scheme](docs/screenshots/parchment.png) |
-| **Color schemes**, each with light and dark: Graphite, Chartreuse, Ember, Tide, Orchid, Parchment. | **Parchment** also changes type, corners and adds a paper texture. |
-
-![My week timesheet](docs/screenshots/week.png)
+| ![Focus page](docs/screenshots/focus.png) | ![Choosing which Now item has focus](docs/screenshots/focus-switch.png) |
+| **Focus**: the one thing you're on now with its clock, what's up next, the whole sprint by feature, and what the team is doing. | **Several things in Now**: the others stack behind the main card; click the stack to pick which one has your focus. |
+| ![Work item panel with Google Drive files](docs/screenshots/item.png) | ![Updates panel](docs/screenshots/updates.png) |
+| **Work items**: requirements, state, branch names, timer, and Google Drive files you can attach for Claude to read. | **Updates**: items added to or taken out of your sprint, comments that mention you or are on your items, and new attachments, with a browser notification. |
+| ![My week timesheet](docs/screenshots/week.png) | ![Production release note composer](docs/screenshots/release-note.png) |
+| **My week**: hours per item and day, suggestions from your pins and pushes, and a summary ready to paste. | **Release notes**: the roadmap blurb with `#` autocomplete for work items and release links, copied as rich text for Google Docs. |
+| ![Dark mode, Tide scheme](docs/screenshots/dark.png) | ![Board in the Parchment scheme](docs/screenshots/parchment.png) |
+| **Color schemes**, each with light and dark: Ember, Graphite, Chartreuse, Tide, Orchid, Parchment. | **Textures** for the page and panels: Cream pixels (the default), Fibers, Scratches and more. Here, the Board in Parchment. |
 
 ## What you need
 
@@ -167,12 +169,12 @@ Sessions started before this existed register once their MCP restarts (new sessi
 
 The bell collects what others do that concerns you, and Sprint Desk shows a browser notification for each check that finds something (it stays up until you close it; clicking opens the item, or the list for several):
 
-- **Items added** to your team's current sprint (moved in, created there, or moved into the team's area). They're marked **New** on the Board and Tree.
+- **Items added to or taken out of** your team's current sprint (moved in or out, created there, or moved into or out of the team's area), including your own moves, so a change Claude made from another session doesn't slip by. Added items are marked **New** on the Board and Tree.
 - **Comments that mention you**, on any item (Azure DevOps keeps 30 days of these).
 - **Comments on items assigned to you**, and optionally on every item in the sprint (off by default).
 - **Attachments** added to items assigned to you.
 
-Your own changes are ignored. Updates stay under the bell until you dismiss them (with Undo / Ctrl+Z) and also appear in Focus's "On the team", which has toggles for pushes, additions, comments and files. Choose what to watch in Settings → Notifications.
+Your own comments and attachments are ignored. Updates stay under the bell until you dismiss them (with Undo / Ctrl+Z) and also appear in Focus's "On the team", which has toggles for pushes, sprint changes, comments and files. Choose what to watch in Settings → Notifications.
 
 Checks run every 30 minutes while any Sprint Desk tab is open. Comments and attachments are read back from Azure DevOps since the last check (up to two weeks), so nothing is missed while the app is closed; the very first check quietly fills in the last three days. With several tabs open, only the one you used last shows the notification; **Check now** skips the tab you clicked it in, so you can demo it from Settings in a second tab. The browser asks for permission on your first click in the app.
 

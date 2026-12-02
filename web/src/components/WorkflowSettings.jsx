@@ -107,6 +107,9 @@ export function WorkflowSettings({ config, onDirty }) {
       .map((t) => [t, targetState(c, { type: t }, types)])
       .filter(([, s]) => s);
 
+  const finishCol = cols.find((c) => c.name === config.focusFinishColumn) || cols[cols.length - 1];
+  const finishLands = finishCol ? landing(finishCol) : [];
+
   return (
     <div className="space-y-2">
       <p className="text-[12px] leading-relaxed text-ink-3">
@@ -163,7 +166,7 @@ export function WorkflowSettings({ config, onDirty }) {
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
-        <span>The Now card's main button moves items to</span>
+        <span>Finished work goes to</span>
         <select
           value={cols.some((c) => c.name === config.focusFinishColumn) ? config.focusFinishColumn : cols[cols.length - 1]?.name || ''}
           onChange={(e) => save.mutate({ focusFinishColumn: e.target.value })}
@@ -175,7 +178,8 @@ export function WorkflowSettings({ config, onDirty }) {
             </option>
           ))}
         </select>
-        <span className="text-ink-3">(its menu offers the others)</span>
+        <span className="text-ink-3">{finishLands.length > 0 && `(${finishLands.map(([t, s]) => `${t} → ${s}`).join(' · ')})`}</span>
+        <p className="basis-full text-[12px] text-ink-3">The Now card's main button and Claude both use this when work is finished. The button's menu offers the other columns.</p>
       </div>
     </div>
   );

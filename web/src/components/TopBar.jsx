@@ -98,9 +98,11 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
       </Tip>
       {viewToggle}
       {feedButton}
-      <IconButton label="Production release note" onClick={onReleaseNote}>
-        <Rocket size={17} />
-      </IconButton>
+      {onReleaseNote && (
+        <IconButton label="Production release note" onClick={onReleaseNote}>
+          <Rocket size={17} />
+        </IconButton>
+      )}
       <IconButton label={dark ? 'Light mode' : 'Dark mode'} onClick={onTheme}>
         {dark ? <Sun size={17} /> : <Moon size={17} />}
       </IconButton>

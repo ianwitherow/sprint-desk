@@ -7,13 +7,12 @@ import { Check, Copy, FilePlus2, Link2, Plus, Rocket, Trash2, X } from 'lucide-r
 import { toast } from 'sonner';
 import { api } from '../lib/api.js';
 import { cx, load, save } from '../lib/util.js';
-import { Button, IconButton, SectionLabel, Tip, Truncate, TypeIcon } from './ui.jsx';
+import { Button, IconButton, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 
-const ORG_URL = 'https://dev.azure.com/your-org/YourProject';
-const itemUrl = (id) => `${ORG_URL}/_workitems/edit/${id}`;
-const releaseUrl = (id) => `${ORG_URL}/_releaseProgress?releaseId=${id}&_a=release-pipeline-progress`;
+const projectUrl = (config) => `https://dev.azure.com/${encodeURIComponent(config?.org || '')}/${encodeURIComponent(config?.project || '')}`;
+const itemUrl = (base, id) => `${base}/_workitems/edit/${id}`;
+const releaseUrl = (base, id) => `${base}/_releaseProgress?releaseId=${id}&_a=release-pipeline-progress`;
 const STATUSES = ['Completed Successfully', 'Completed with Issues', 'Rolled Back'];
-const DEFAULT_PROJECT = 'Your Project';
 
 const todayYmd = () => {
   const d = new Date();
@@ -32,7 +31,7 @@ function longDate(ymd) {
 const endWithPeriod = (s) => (s && !/[.!?]$/.test(s) ? `${s}.` : s);
 
 /** The blurb as text and link segments, shared by the preview, the HTML copy and the plain-text copy. */
-function compose(note) {
+function compose(note, base) {
   const seg = [];
   const text = (t) => t && seg.push({ text: t });
   text(`${note.completed ? 'Completed - ' : ''}Published to production on ${longDate(note.date)}: `);
@@ -40,7 +39,7 @@ function compose(note) {
   let last = 0;
   for (const m of body.matchAll(/#(\d{3,7})\b/g)) {
     text(body.slice(last, m.index));
-    seg.push({ text: m[0], href: itemUrl(m[1]), itemId: Number(m[1]) });
+    seg.push({ text: m[0], href: itemUrl(base, m[1]), itemId: Number(m[1]) });
     last = m.index + m[0].length;
   }
   text(body.slice(last));
@@ -49,7 +48,7 @@ function compose(note) {
     text(' Release - ');
     note.releases.forEach((r, i) => {
       if (i) text(', ');
-      seg.push(r.id ? { text: r.number, href: releaseUrl(r.id) } : { text: r.number });
+      seg.push(r.id ? { text: r.number, href: releaseUrl(base, r.id) } : { text: r.number });
     });
     text('.');
   }
@@ -298,12 +297,12 @@ function ReleasePicker({ value, onChange, team }) {
   );
 }
 
-function blankNote(latest) {
+function blankNote(latest, defaultProject = '') {
   return {
     id: null,
     date: todayYmd(),
     completed: true,
-    project: latest?.project || DEFAULT_PROJECT,
+    project: latest?.project || defaultProject,
     summary: '',
     change: '',
     status: latest?.status || STATUSES[0],
@@ -313,9 +312,12 @@ function blankNote(latest) {
 
 export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
   const qc = useQueryClient();
+  const { config } = useApp();
+  const base = projectUrl(config);
+  const defaultProject = config?.releaseNoteProject || '';
   const notesQ = useQuery({ queryKey: ['notes'], queryFn: () => api('/api/notes'), enabled: open });
   const notes = notesQ.data || [];
-  const [note, setNote] = useState(() => blankNote());
+  const [note, setNote] = useState(() => blankNote(null, defaultProject));
   const [copied, setCopied] = useState(false);
   const saveM = useMutation({
     mutationFn: (n) => api('/api/notes', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(n) }),
@@ -331,11 +333,13 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
 
   // A fresh note picks up the project and status used last time.
   useEffect(() => {
-    if (open && !note.id && !note.summary && notes[0]) setNote((n) => ({ ...n, project: notes[0].project || n.project, status: notes[0].status || n.status }));
-  }, [open, notes]);
+    if (!open || note.id || note.summary) return;
+    if (notes[0]) setNote((n) => ({ ...n, project: notes[0].project || n.project, status: notes[0].status || n.status }));
+    else if (defaultProject) setNote((n) => (n.project ? n : { ...n, project: defaultProject }));
+  }, [open, notes, defaultProject]);
 
   const set = (k, v) => setNote((n) => ({ ...n, [k]: v }));
-  const segments = useMemo(() => compose(note), [note]);
+  const segments = useMemo(() => compose(note, base), [note, base]);
   const titleOf = (id) => candidates.find((c) => c.id === id)?.title;
 
   const copy = async () => {
@@ -371,7 +375,7 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
             <div className="flex items-center gap-2 px-4 pt-4 pb-2">
               <SectionLabel>Published</SectionLabel>
               <Tip content="Start a new note">
-                <button type="button" onClick={() => setNote(blankNote(notes[0]))} className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-ink-2 hover:bg-hover hover:text-ink">
+                <button type="button" onClick={() => setNote(blankNote(notes[0], defaultProject))} className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-ink-2 hover:bg-hover hover:text-ink">
                   <FilePlus2 size={13} /> New
                 </button>
               </Tip>
@@ -381,7 +385,7 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
               {notes.map((n) => (
                 <div
                   key={n.id}
-                  onClick={() => setNote({ ...blankNote(), ...n })}
+                  onClick={() => setNote({ ...blankNote(null, defaultProject), ...n })}
                   className={cx('group cursor-pointer rounded-lg px-2.5 py-2 hover:bg-hover', note.id === n.id && 'bg-select')}
                 >
                   <div className="flex items-center gap-2">

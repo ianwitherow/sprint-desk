@@ -328,11 +328,22 @@ kbd {
     linear-gradient(160deg, rgb(255 255 255 / 0.18), rgb(255 255 255 / 0) 60%),
     color-mix(in srgb, var(--hero) 12%, transparent);
   backdrop-filter: blur(14px) saturate(1.8);
-  -webkit-backdrop-filter: blur(14px) saturate(1.8);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), inset 0 -1px 0 rgb(0 0 0 / 0.05), 0 4px 14px -6px rgb(0 0 0 / 0.18);
 }
 .glass:hover {
   background:
     linear-gradient(160deg, rgb(255 255 255 / 0.26), rgb(255 255 255 / 0.04) 60%),
     color-mix(in srgb, var(--hero-ink) 5%, color-mix(in srgb, var(--hero) 22%, transparent));
+}
+
+/* Frosted panels for things that float over the page (context menus, toasts): what's behind shows through, blurred.
+   !important beats the toast library's own background. */
+.glass-panel {
+  background: linear-gradient(160deg, rgb(255 255 255 / 0.35), rgb(255 255 255 / 0.08) 60%), color-mix(in srgb, var(--raised) 62%, transparent) !important;
+  backdrop-filter: blur(22px) saturate(1.8);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 18px 40px -12px rgb(0 0 0 / 0.3) !important;
+}
+.dark .glass-panel {
+  background: linear-gradient(160deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.01) 60%), color-mix(in srgb, var(--raised) 70%, transparent) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 18px 40px -12px rgb(0 0 0 / 0.6) !important;
 }

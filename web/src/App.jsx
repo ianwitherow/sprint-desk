@@ -668,7 +668,7 @@ export function App() {
         icon: <SquareTerminal size={15} className={s.status === 'active' ? 'text-ok' : 'text-warn'} />,
         run: () => openItem(s.items[0].id),
       })),
-    { id: 'release-note', label: 'Write a production release note', icon: <Rocket size={15} className="text-ink-3" />, run: () => setReleaseOpen(true) },
+    ...(config?.releaseNotes ? [{ id: 'release-note', label: 'Write a production release note', icon: <Rocket size={15} className="text-ink-3" />, run: () => setReleaseOpen(true) }] : []),
     { id: 'settings', label: 'Settings', icon: <Settings size={15} className="text-ink-3" />, run: () => setSettingsOpen(true) },
   ];
 
@@ -714,7 +714,7 @@ export function App() {
           viewToggle={viewToggle}
           feedButton={config && <FeedButton feed={feed} open={feedOpen} onOpenChange={setFeedOpen} lookup={lookupWeekItem} />}
           timerPill={<TimerPill titleFor={titleFor} />}
-          onReleaseNote={() => setReleaseOpen(true)}
+          onReleaseNote={config?.releaseNotes ? () => setReleaseOpen(true) : null}
           personPicker={
             config && <PersonPicker me={me} people={people} value={scopeKey} onChange={changeScope} onManage={() => setSettingsOpen(true)} />
           }

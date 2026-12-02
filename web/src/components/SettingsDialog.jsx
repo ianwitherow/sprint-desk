@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Bell, Check, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, X } from 'lucide-react';
+import { Bell, Check, Rocket, Sparkles, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
@@ -11,6 +11,7 @@ import { Picker } from './Picker.jsx';
 import { BranchSettings } from './BranchSettings.jsx';
 import { WorkflowSettings } from './WorkflowSettings.jsx';
 import { FeedSettings } from './Feed.jsx';
+import { ConnectionSettings } from './PatPrompt.jsx';
 
 const TABS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -20,6 +21,7 @@ const TABS = [
   { id: 'time', label: 'Time tracking', icon: Timer },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'connection', label: 'Azure DevOps', icon: KeyRound },
+  { id: 'extras', label: 'Extras', icon: Sparkles },
 ];
 const MODES = [
   { id: 'system', label: 'System', icon: Monitor },
@@ -143,6 +145,61 @@ const CHECK_IN_OPTIONS = [
   [3, '3 hours'],
   [4, '4 hours'],
 ];
+
+/** Optional features, off until turned on. A draft until Save. */
+function ExtrasSettings({ config, onDirty }) {
+  const pick = (c) => ({ releaseNotes: !!c.releaseNotes, releaseNoteProject: c.releaseNoteProject || '' });
+  const [saved, setSaved] = useState(() => pick(config));
+  const [x, setX] = useState(saved);
+  const latest = useRef(x);
+  latest.current = x;
+  const save = useSaveConfig();
+  const dirty = JSON.stringify(x) !== JSON.stringify(saved);
+  useEffect(() => {
+    onDirty?.(
+      dirty
+        ? {
+            save: () => {
+              const next = latest.current;
+              save.mutate(next, { onSuccess: () => toast.success('Extras saved') });
+              setSaved(next);
+            },
+            discard: () => setX(saved),
+          }
+        : null,
+    );
+  }, [dirty, x, saved]);
+  useEffect(() => () => onDirty?.(null), []);
+  return (
+    <div className="space-y-4 text-[13px]">
+      <p className="text-ink-3">Features some teams use and others don't. Each is off until you turn it on.</p>
+      <section className="rounded-xl border border-line px-4 py-3.5">
+        <label className="flex cursor-pointer items-start gap-3">
+          <input type="checkbox" checked={x.releaseNotes} onChange={(e) => setX({ ...x, releaseNotes: e.target.checked })} className="mt-1 accent-[var(--accent)]" />
+          <span>
+            <span className="flex items-center gap-1.5 font-medium text-ink">
+              <Rocket size={14} className="text-ink-3" /> Production release notes
+            </span>
+            <span className="mt-0.5 block text-ink-3">
+              A composer for the one-line note posted when something reaches production: date, project, what shipped with <code>#</code> work item links, change number and
+              release links, copied as rich text. Opens from the rocket in the top bar.
+            </span>
+          </span>
+        </label>
+        <label className={cx('mt-3 block pl-7', !x.releaseNotes && 'opacity-50')}>
+          <span className="text-[12.5px] font-medium text-ink-2">Project name in notes</span>
+          <input
+            value={x.releaseNoteProject}
+            disabled={!x.releaseNotes}
+            onChange={(e) => setX({ ...x, releaseNoteProject: e.target.value })}
+            placeholder="e.g. Customer Portal"
+            className="mt-1.5 h-9 w-full rounded-lg border border-line-strong bg-panel px-3 text-[13px] outline-none focus:border-accent-text"
+          />
+        </label>
+      </section>
+    </div>
+  );
+}
 
 function TimeSettings({ config }) {
   const saveConfig = useSaveConfig();
@@ -560,6 +617,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
               )}
               {tab === 'time' && <TimeSettings config={config} />}
               {tab === 'notifications' && <FeedSettings />}
+              {tab === 'extras' && <ExtrasSettings config={config} onDirty={setDirty} />}
               {tab === 'connection' && (
                 <>
           <div className="flex items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3">
@@ -582,6 +640,8 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
             </Button>
           </div>
           <TokenScopes />
+          <h4 className="mt-6 mb-2 text-[13px] font-semibold text-ink">Organization and project</h4>
+          <ConnectionSettings config={config} onDirty={setDirty} />
                 </>
               )}
             </div>

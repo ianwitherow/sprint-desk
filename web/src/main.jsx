@@ -42,7 +42,7 @@ createRoot(document.getElementById('root')).render(
           position="bottom-center"
           toastOptions={{
             classNames: {
-              toast: '!bg-raised !text-ink !border-line-strong !rounded-xl !font-sans !shadow-2xl',
+              toast: 'glass-panel !text-ink !border-line-strong !rounded-xl !font-sans',
               description: '!text-ink-3 !font-mono !text-[11.5px]',
             },
           }}

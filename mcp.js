@@ -14,16 +14,23 @@ import { currentLinks, linkItems, sessionAvailable, unlinkItems } from './lib/se
 const TEXT_EXT = new Set(['.txt', '.md', '.csv', '.json', '.xml', '.sql', '.yml', '.yaml', '.html', '.log', '.cs', '.js', '.ts']);
 const MAX_INLINE = 200 * 1024;
 
-const INSTRUCTIONS = `Azure DevOps work tracking for org your-org, project YourProject (the user's team is YourTeam).
+const CFG = loadConfig();
+// Links in tool output point at the dashboard; setup records where it runs.
+const DASH_BASE = (CFG.dashboardUrl || `http://sprint.localhost:${CFG.port || 5179}`).replace(/\/+$/, '');
+const DASH = `${DASH_BASE}/#item=`;
+// Some processes require a category field on new tasks; config names the field and its values.
+const CATEGORY = CFG.taskCategoryField && CFG.taskCategories?.length ? { field: CFG.taskCategoryField, values: CFG.taskCategories } : null;
+
+const INSTRUCTIONS = `Azure DevOps work tracking for org ${CFG.org || '(not set up yet)'}, project ${CFG.project || '(not set up yet)'}${CFG.team ? ` (the user's team is ${CFG.team})` : ''}.
 - When the user names a feature or topic ("checkout page", "billing export", "login page"), call work_status with that text as the query. It finds the topmost matching Feature/Epic and returns the whole hierarchy across all sprints: progress, outstanding work by person, recently finished items, pull requests, branches, Drive files still missing, and recent discussion. Use it before answering "where are we" or "what's left".
 - If work_status reports several candidate roots, or the name is ambiguous, call find_work to see all matches and their parent paths, then call work_status with the right id.
 - Before creating, naming or suggesting a git branch for a work item, call branch_name and follow what it returns. Reuse an existing branch for the item when there is one. Say which name you chose and why in one line.
-- For full requirements of a specific item (description, acceptance criteria, comments), call work_item. Requirements often live in Google Drive links, which cannot be fetched directly. If a link shows ATTACHED, read it with get_attachment. If it shows NOT ATTACHED and the file matters for what you are doing (requirements, a template or spec you need), ask the user to attach it, naming the file and giving the dashboard link http://sprint.localhost/#item=<id>; don't ask about files that aren't relevant to the task.
+- For full requirements of a specific item (description, acceptance criteria, comments), call work_item. Requirements may live in Google Drive links, which cannot be fetched directly. If a link shows ATTACHED, read it with get_attachment. If it shows NOT ATTACHED and the file matters for what you are doing (requirements, a template or spec you need), ask the user to attach it, naming the file and giving the dashboard link ${DASH}<id>; don't ask about files that aren't relevant to the task.
 - The user pins what they are actively working on in the dashboard (a "Now" lane, plus "Next" for what is queued). When they say "let's continue", "what was I doing", "what am I working on", or ask for a standup or status update, call my_focus first and start from those items.
 - The user logs hours per work item in the dashboard's "My week" timesheet. For the weekly hours report ("write my weekly summary", "how many hours on X"), call timesheet; it returns the ready-to-paste summary.
 - When this session starts working on specific work items, including planning, reviewing requirements or investigating as well as implementing, fixing or reviewing code ("start planning #1234"), call link_session once with those ids and a short note of what the session is doing. The dashboard then shows this session on those items so the user can find and resume it. Looking items up records a weaker link on its own; only call link_session for actual work, and again if the focus moves to different items.
 - The user's Desk is their Now/Next lanes in the dashboard. pin_item adds an item (it may be outside the sprint). For requests like "add the most recent relevant checkout item to my Desk", use find_work, pick the best open item (prefer the most recently changed), pin it, and say which one you picked and why so the user can correct you.
-- Never create work items unless the user explicitly asked you to create them. If they describe work that might already exist, search with find_work first and ask whether to use an existing item. create_work_items always returns a preview first: show that preview to the user exactly as returned, and only call it again with the confirmToken after the user confirms. Pick taskCategory deliberately (support/incident work vs enhancements). New items default to the team backlog; after creating, offer to move them into the current sprint with move_to_sprint.
+- Never create work items unless the user explicitly asked you to create them. If they describe work that might already exist, search with find_work first and ask whether to use an existing item. create_work_items always returns a preview first: show that preview to the user exactly as returned, and only call it again with the confirmToken after the user confirms. ${CATEGORY ? `Pick taskCategory deliberately (${CATEGORY.values.slice(0, 3).join('; ')}...). ` : ''}New items default to the team backlog; after creating, offer to move them into the current sprint with move_to_sprint.
 - sprint_items shows the current sprint; recent_pushes shows who pushed what recently.`;
 
 const server = new McpServer({ name: 'sprint-desk', version: '1.1.0' }, { instructions: INSTRUCTIONS });
@@ -326,7 +333,6 @@ server.registerTool(
     }),
 );
 
-const DASH = 'http://sprint.localhost/#item=';
 const day = (iso) => (iso ? iso.slice(0, 10) : '');
 const who = (i) => i.assignedTo?.displayName || 'Unassigned';
 const iterName = (p) => (p || '').split('\\').pop();
@@ -507,7 +513,7 @@ server.registerTool(
       const cutoff = Date.now() - (days || 7) * 86400000;
       const log = focus.log.filter((e) => new Date(e.end).getTime() >= cutoff);
       const ids = [...new Set([...focus.now, ...focus.next, ...log].map((e) => e.id))];
-      if (!ids.length) return `Nothing is pinned. The user can pin items in the Now lane of the dashboard (${DASH.replace('#item=', '')}).`;
+      if (!ids.length) return `Nothing is pinned. The user can pin items in the Now lane of the dashboard (${DASH_BASE}).`;
       const ado = new Ado();
       const items = new Map((await ado.summaries(ids)).map((i) => [i.id, i]));
       const label = (id) => {
@@ -688,16 +694,6 @@ server.registerTool(
 
 
 const TYPE_ICON = { Epic: '👑', Feature: '🏆', 'User Story': '📘', Task: '📋', Bug: '🐞' };
-const TASK_CATEGORIES = [
-  'Innovation / Enhancement',
-  'O&M - Compliance, Security & Audit',
-  'O&M - Continuous Improvement & Optimization',
-  'O&M - Documentation, Meetings, Training & Knowledge Management',
-  'O&M - Management',
-  'O&M - Monitoring & Alerting',
-  'O&M - Routine Operations & Maintenance: Vulnerabilities/Tech Debt',
-  'O&M - Support & Incident Management',
-];
 const PARENT_OK = { Epic: [], Feature: ['Epic'], 'User Story': ['Feature', 'Epic'], Bug: ['Feature', 'User Story', 'Epic'], Task: ['User Story', 'Bug'] };
 const pending = new Map();
 const PENDING_TTL_MS = 30 * 60 * 1000;
@@ -810,7 +806,7 @@ function renderPlan(plan) {
     out.push('| | New item | Details |', '|---|---|---|');
     for (const n of plan.nodes) {
       const bits = [];
-      if (n.type === 'Task') bits.push(`Estimate ${n.estimate}h`, `Category: ${n.category}`);
+      if (n.type === 'Task') bits.push(`Estimate ${n.estimate}h`, ...(n.category ? [`Category: ${n.category}`] : []));
       if (n.description) bits.push(`"${n.description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)}"`);
       out.push(`| ${TYPE_ICON[n.type] || '•'} | ${n.title.replace(/\|/g, '/')} | ${bits.join(' · ').replace(/\|/g, '/') || 'n/a'} |`);
     }
@@ -839,7 +835,7 @@ server.registerTool(
             title: z.string(),
             description: z.string().optional().describe('What the item is about, plain text or simple HTML'),
             parent: z.union([z.number().int(), z.string()]).optional().describe('Existing work item id, or the key of another new item in this request'),
-            taskCategory: z.enum(TASK_CATEGORIES).optional().describe('Tasks only. Required by the process; support/incident work vs enhancements'),
+            ...(CATEGORY ? { taskCategory: z.enum(CATEGORY.values).optional().describe(`Tasks only. Required by the process (${CATEGORY.field})`) } : {}),
             estimateHours: z.number().optional().describe('Tasks only, Original Estimate. Default 0'),
           }),
         )
@@ -914,9 +910,12 @@ server.registerTool(
         const node = { key: it.key, type: it.type, title: it.title.trim(), description: it.description, parent: it.parent ?? null, fields: {} };
         if (it.type === 'Task') {
           node.estimate = it.estimateHours ?? 0;
-          node.category = it.taskCategory || 'Innovation / Enhancement';
-          if (!it.taskCategory) warnings.push(`Task "${it.title}" uses the default category "Innovation / Enhancement".`);
-          node.fields = { 'Microsoft.VSTS.Scheduling.OriginalEstimate': node.estimate, 'Custom.task_category': node.category };
+          node.fields = { 'Microsoft.VSTS.Scheduling.OriginalEstimate': node.estimate };
+          if (CATEGORY) {
+            node.category = it.taskCategory || CATEGORY.values[0];
+            if (!it.taskCategory) warnings.push(`Task "${it.title}" uses the default category "${node.category}".`);
+            node.fields[CATEGORY.field] = node.category;
+          }
         }
         return node;
       });

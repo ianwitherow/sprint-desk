@@ -9,7 +9,7 @@ import { quickStates, workflowColumns } from '../lib/workflow.js';
 import { useTimerControl } from './Time.jsx';
 import { useApp } from './ui.jsx';
 
-const PANEL = 'z-[95] min-w-[220px] rounded-xl border border-line-strong bg-raised p-1.5 text-[13px] text-ink shadow-2xl shadow-black/25 data-[state=open]:animate-rise';
+const PANEL = 'glass-panel z-[95] min-w-[220px] rounded-xl border border-line-strong p-1.5 text-[13px] text-ink data-[state=open]:animate-rise';
 const ROW =
   'flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[highlighted]:bg-hover';
 

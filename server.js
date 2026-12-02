@@ -352,6 +352,7 @@ const routes = [
     /^\/api\/config$/,
     async () => {
       const c = loadConfig();
+      if (!c.org || !c.project) throw Object.assign(new AdoError(401, "Choose your Azure DevOps organization and project."), { code: "setup_needed" });
       mePromise ??= ado()
         .me()
         .catch((e) => {
@@ -367,6 +368,8 @@ const routes = [
         ...branchSettings(c),
         favoriteRepos: c.favoriteRepos,
         people: c.people,
+        releaseNotes: c.releaseNotes,
+        releaseNoteProject: c.releaseNoteProject,
         me,
       };
     },
@@ -378,13 +381,17 @@ const routes = [
       const body = JSON.parse(
         (await readBody(req, 64 * 1024)).toString() || "{}",
       );
-      const c = saveConfig(body);
+      // The organization and project change only through /api/pat, which checks them first.
+      const { org, project, ...patch } = body;
+      const c = saveConfig(patch);
       return {
         team: c.team,
         defaultRepo: c.defaultRepo,
         ...branchSettings(c),
         favoriteRepos: c.favoriteRepos,
         people: c.people,
+        releaseNotes: c.releaseNotes,
+        releaseNoteProject: c.releaseNoteProject,
       };
     },
   ],
@@ -392,22 +399,42 @@ const routes = [
     "POST",
     /^\/api\/pat$/,
     async (req) => {
-      const { pat } = JSON.parse(
+      const { pat, org, project } = JSON.parse(
         (await readBody(req, 16 * 1024)).toString() || "{}",
       );
       const token = typeof pat === "string" ? pat.trim() : "";
-      if (!token || /\s/.test(token))
+      const current = loadConfig();
+      const place = {
+        org: typeof org === "string" && org.trim() ? org.trim() : current.org,
+        project: typeof project === "string" && project.trim() ? project.trim() : current.project,
+      };
+      if (!place.org || !place.project) throw new AdoError(400, "Enter your organization and project.");
+      // A new token is required unless only the organization or project is changing.
+      const moving = place.org !== current.org || place.project !== current.project;
+      if ((!token && !moving) || /\s/.test(token))
         throw new AdoError(
           400,
           "Paste the token exactly as Azure DevOps showed it.",
         );
-      // Validate before saving so a typo never replaces a working token.
-      const me = await new Ado(loadConfig(), token).me();
-      savePat(token);
+      // Validate before saving so a typo never replaces a working token or setup.
+      const probe = new Ado({ ...current, ...place }, token || null);
+      const me = await probe.me().catch((e) => {
+        if (e.code === "pat_rejected") throw Object.assign(new AdoError(400, `That token doesn't work for the "${place.org}" organization.`), { code: "pat_invalid" });
+        if (e.status === 404) throw new AdoError(400, `No Azure DevOps organization named "${place.org}".`);
+        throw e;
+      });
+      await probe.request(`/_apis/projects/${encodeURIComponent(place.project)}?api-version=7.1`).catch((e) => {
+        throw new AdoError(400, e.status === 404 ? `No project named "${place.project}" in ${place.org}.` : e.message);
+      });
+      if (token) savePat(token);
+      // Teams belong to a project, so a different project starts without one.
+      if (moving) saveConfig({ ...place, team: current.project === place.project && current.org === place.org ? current.team : "" });
       mePromise = Promise.resolve(me);
-      return { ok: true, me };
+      return { ok: true, me, ...place };
     },
   ],
+  // Readable before setup is finished, so the connect form can show what's configured.
+  ["GET", /^\/api\/connection$/, () => ({ org: loadConfig().org, project: loadConfig().project })],
   ["GET", /^\/api\/focus$/, () => loadFocus()],
   [
     "PUT",

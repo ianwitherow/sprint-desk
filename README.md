@@ -1,6 +1,6 @@
 # Sprint Desk
 
-A personal Azure DevOps desk for the `your-org` / `YourProject` project: your sprint as a tree with parent context, a live feed of what teammates are pushing, a Now/Next tray with time tracking, release note composer, and an MCP server so Claude Code can read requirements, attachments and status.
+A personal desk for any Azure DevOps project: your sprint as a tree, board and focus page, a live feed of what teammates push, a Now/Next tray with time tracking, notifications for sprint changes and comments, and an MCP server so Claude Code can read requirements, attachments and status. Point it at your own organization and project; nothing is tied to one team.
 
 ![Sprint Desk](docs/screenshots/overview.png)
 
@@ -18,7 +18,7 @@ A personal Azure DevOps desk for the `your-org` / `YourProject` project: your sp
 ## What you need
 
 - [Node.js](https://nodejs.org) 20 or newer
-- An Azure DevOps **personal access token** ([create one](https://dev.azure.com/your-org/_usersSettings/tokens)) with these scopes:
+- An Azure DevOps **personal access token** (create one at `https://dev.azure.com/<your-org>/_usersSettings/tokens`) with these scopes:
 
 | Scope | Access | Used for |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ Setup installs packages, builds the UI, registers the `ado` MCP with Claude Code
 2. **IIS** (Windows). Runs at **http://sprint.localhost** with no port and starts with Windows, before you log in. Needs IIS plus [HttpPlatformHandler](https://www.iis.net/downloads/microsoft/httpplatformhandler) or the .NET Hosting Bundle, and approves one admin prompt.
 3. **Console**. Run `npm start` yourself when you want it.
 
-Open the page and paste your token when it asks; it is saved to `.env` in this folder (gitignored). The page asks again if the token expires or is revoked.
+Open the page and it asks for your **organization** and **project** (or paste any link from your Azure DevOps project to fill both) and your token. Both are checked against Azure DevOps before anything is saved; the token goes to `.env` in this folder (gitignored). The page asks again if the token expires or is revoked. To switch organization or project later, use Settings → Azure DevOps.
 
 Run setup again any time to change how it runs. `npm run setup -- --remove-startup` removes the login entry; `scripts/remove-iis.ps1` (elevated) removes the IIS site. Non-interactive: `npm run setup -- --yes --mode=login|iis|console`.
 
@@ -151,9 +151,13 @@ The top bar's timer lists items you've timed recently: start any of them (which 
 
 Hours live in `timesheet.json` (gitignored). Set `SPRINT_DESK_DATA=<dir>` to keep focus/timesheet data elsewhere (handy for a test instance).
 
-## Production release notes
+## Extras
 
-The rocket button in the top bar (or Ctrl+K, or `?release-note`) opens a composer for the roadmap blurb: date, "Completed -" prefix, project line, what shipped, optional CHG #, releases and status. Type `#` in "What shipped" for work item suggestions (Now/Next pins first, then items with hours this week, your sprint items, the rest of the sprint). Releases come from the chosen release pipeline (defaults to your team's Production pipeline; needs the PAT's **Release (Read)** scope) or can be typed by hand. "Copy for Google Docs" copies rich text with working links for work items and releases, and saves the note to the list on the left so a later publish can be added to it. Notes live in `notes.json` (gitignored).
+Settings → Extras holds features some teams use and others don't. Each is off until you turn it on.
+
+### Production release notes
+
+Once turned on (with the project name your notes start with), the rocket button in the top bar (or Ctrl+K, or `?release-note`) opens a composer for the roadmap blurb: date, "Completed -" prefix, project line, what shipped, optional CHG #, releases and status. Type `#` in "What shipped" for work item suggestions (Now/Next pins first, then items with hours this week, your sprint items, the rest of the sprint). Releases come from the chosen release pipeline (defaults to your team's Production pipeline; needs the PAT's **Release (Read)** scope) or can be typed by hand. "Copy for Google Docs" copies rich text with working links for work items and releases, and saves the note to the list on the left so a later publish can be added to it. Notes live in `notes.json` (gitignored).
 
 ## Claude sessions on work items
 
@@ -222,4 +226,13 @@ Tools:
 | `move_to_sprint` | Move items to current/next sprint or back to the backlog |
 | `work_status` | "Where are we with X": full hierarchy, progress, outstanding work by person/sprint, PRs, Drive files, recent discussion |
 
-The MCP reads `.env` and `config.json` from this folder, so it works from any project directory.
+The MCP reads `.env` and `config.json` from this folder, so it works from any project directory. Its instructions to Claude name your organization, project and team, and its links point at `dashboardUrl` in `config.json` (setup fills it in).
+
+If your process requires a field on new tasks (a category, say), add it to `config.json` and `create_work_items` will ask Claude for it:
+
+```json
+"taskCategoryField": "Custom.task_category",
+"taskCategories": ["Innovation / Enhancement", "O&M - Support & Incident Management"]
+```
+
+The first value is the default when Claude doesn't pick one.

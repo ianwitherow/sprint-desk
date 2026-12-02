@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { LayoutGroup, motion } from 'motion/react';
+import { LayoutGroup, MotionConfig, motion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
 import { toast } from 'sonner';
 import { ArrowLeftRight, ArrowRight, Check, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, GitCommitHorizontal, Hourglass, MessageSquare, Paperclip, Pin, Play, Square, X } from 'lucide-react';
@@ -222,11 +222,11 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal }) {
   const st = stateInfo(types, item);
 
   return (
-    <motion.div layoutId={`now-${item.id}`} transition={MORPH} style={{ borderRadius: 24 }} className="relative z-10 overflow-hidden shadow-card">
+    <motion.div layoutId={`now-${item.id}`} style={{ borderRadius: 24 }} className="relative z-10 overflow-hidden shadow-card">
     <ItemContextMenu item={item}>
     <section {...dragProps(item.id, 'now')} className="relative overflow-hidden rounded-3xl border border-accent-text/25 bg-hero p-7 text-hero-ink">
       <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-[44px] border-spot/20" />
-      <motion.div layout="position" transition={MORPH} initial={reveal ? { opacity: 0.4 } : false} animate={{ opacity: 1 }}>
+      <motion.div layout="position" initial={reveal ? { opacity: 0.4 } : false} animate={{ opacity: 1 }}>
       <div className="relative flex min-w-0 items-center gap-3 text-[12.5px]">
         <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-spot px-2.5 py-0.5 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot-ink uppercase">
           <span className="size-1.5 rounded-full bg-current" /> Now
@@ -294,6 +294,8 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal }) {
 }
 
 const MORPH = { type: 'spring', stiffness: 380, damping: 34 };
+// Swapping two cards is the whole show, so it runs slower with a slight settle.
+const SWAP = { type: 'spring', stiffness: 170, damping: 22, mass: 1.1 };
 const PEEK = 12;
 
 /**
@@ -304,6 +306,7 @@ const PEEK = 12;
 function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext }) {
   const [choosing, setChoosing] = useState(false);
   const [peek, setPeek] = useState(false);
+  const [swapping, setSwapping] = useState(false);
   // A card that becomes the main one after the first render morphs in from elsewhere, so its content brightens in.
   const mounted = useRef(false);
   useEffect(() => {
@@ -329,8 +332,14 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext 
     setPeek(false);
     if (id !== primary.id) onChoose(id);
   };
+  const swap = () => {
+    setSwapping(true);
+    pick(rest[0].id);
+    setTimeout(() => setSwapping(false), 900);
+  };
 
   return (
+    <MotionConfig transition={swapping ? SWAP : MORPH}>
     <LayoutGroup id="now-stack">
       {open ? (
         <section aria-label="Choose what to focus on" className="rounded-3xl border border-dashed border-accent-text/30 p-4">
@@ -356,7 +365,7 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext 
             <Tip content={rest.length === 1 ? `Switch to ${rest[0].title}` : `${rest.length} more in Now. Click to switch focus.`}>
               <button
                 type="button"
-                onClick={() => (rest.length === 1 ? pick(rest[0].id) : setChoosing(true))}
+                onClick={() => (rest.length === 1 ? swap() : setChoosing(true))}
                 onMouseEnter={() => setPeek(true)}
                 onMouseLeave={() => setPeek(false)}
                 aria-label={rest.length === 1 ? `Switch focus to #${rest[0].id}` : `${rest.length} more in Now. Switch focus`}
@@ -369,7 +378,7 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext 
             <motion.div
               key={item.id}
               layoutId={`now-${item.id}`}
-              transition={MORPH}
+             
               aria-hidden
               className={cx('pointer-events-none absolute border border-accent-text/25 bg-hero shadow-card transition-[translate] duration-200', peek && 'translate-y-1.5')}
               style={{
@@ -386,6 +395,7 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext 
         </div>
       )}
     </LayoutGroup>
+    </MotionConfig>
   );
 }
 
@@ -400,7 +410,7 @@ function ChoiceCard({ item, group, index, focused, weekHours, onPick, onToNext }
   return (
     <motion.div
       layoutId={`now-${item.id}`}
-      transition={MORPH}
+     
       style={{ borderRadius: 16 }}
       role="button"
       tabIndex={0}
@@ -412,7 +422,7 @@ function ChoiceCard({ item, group, index, focused, weekHours, onPick, onToNext }
       )}
     >
       <div {...dragProps(item.id, 'now')} className="flex flex-1 flex-col p-5">
-      <motion.div layout="position" transition={MORPH} initial={{ opacity: 0.4 }} animate={{ opacity: 1 }} className="flex flex-1 flex-col">
+      <motion.div layout="position" initial={{ opacity: 0.4 }} animate={{ opacity: 1 }} className="flex flex-1 flex-col">
         <div className="flex h-7 items-center gap-2 text-[11.5px]">
           <kbd className="opacity-70">{index + 1}</kbd>
           <span className="inline-flex min-w-0 items-center gap-1.5 opacity-80">

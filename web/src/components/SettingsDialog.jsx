@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, ChevronRight, Columns3, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, X } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { api, useSaveConfig } from '../lib/api.js';
+import { toast } from 'sonner';
+import { api, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
 import { SCHEMES, TEXTURES } from '../lib/theme.js';
 import { cx, displayName, load, save } from '../lib/util.js';
 import { Avatar, Button, IconButton, Truncate } from './ui.jsx';
@@ -161,6 +162,21 @@ function TimeSettings({ config }) {
         Esc keeps it running and asks again after the same interval.
       </p>
       <div className="flex flex-wrap items-center gap-3">
+        <span className="w-[160px] text-ink-2">Hours per week</span>
+        <input
+          type="number"
+          min={1}
+          max={80}
+          defaultValue={config.weekTargetHours ?? 40}
+          onBlur={(e) => {
+            const v = Number(e.target.value);
+            if (v > 0 && v <= 80 && v !== config.weekTargetHours) saveConfig.mutate({ weekTargetHours: v });
+          }}
+          className="h-8 w-20 rounded-lg border border-line-strong bg-panel px-2 font-mono outline-none focus:border-accent-text"
+        />
+        <span className="text-[12px] text-ink-3">for the Week page's totals and day bars</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
         <span className="w-[160px] text-ink-2">Check in after</span>
         <select
           value={hours}
@@ -198,9 +214,148 @@ function TimeSettings({ config }) {
   );
 }
 
+/** Paste CSS from transparenttextures.com (or an image link) to add it as a texture; the name fills in from the file. */
+function TextureAdder({ onAdded }) {
+  const [input, setInput] = useState('');
+  const [name, setName] = useState('');
+  const [nameEdited, setNameEdited] = useState(false);
+  const [open, setOpen] = useState(false);
+  const { add } = useTextureActions();
+  useEffect(() => {
+    if (nameEdited || !input.trim()) return;
+    const t = setTimeout(() => {
+      api(`/api/textures/name?input=${encodeURIComponent(input)}`)
+        .then((r) => setName(r.name))
+        .catch(() => setName(''));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [input, nameEdited]);
+  const submit = (e) => {
+    e.preventDefault();
+    add.mutate(
+      { input, name },
+      {
+        onSuccess: (t) => {
+          toast.success(`Added ${t.name}`);
+          setInput('');
+          setName('');
+          setNameEdited(false);
+          setOpen(false);
+          onAdded(t);
+        },
+        onError: (err) => toast.error("Couldn't add that texture", { description: err.message }),
+      },
+    );
+  };
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-3 inline-flex items-center gap-1 text-[12.5px] font-medium text-ink-2 hover:text-ink">
+        <ChevronRight size={14} className="text-ink-3" /> Add your own
+      </button>
+    );
+  }
+  return (
+    <form onSubmit={submit} className="mt-3 space-y-2 rounded-lg bg-sunken p-2.5">
+      <button type="button" onClick={() => setOpen(false)} aria-expanded="true" className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-2 hover:text-ink">
+        <ChevronRight size={14} className="rotate-90 text-ink-3" /> Add your own
+      </button>
+      <p className="text-[12px] text-ink-3">
+        Find one on{' '}
+        <a href="https://www.transparenttextures.com/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-accent-text underline-offset-2 hover:underline">
+          transparenttextures.com <ExternalLink size={11} />
+        </a>
+        , then copy the CSS from "Grab the CSS" on the left and paste it here.
+      </p>
+      <textarea
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        rows={2}
+        spellCheck={false}
+        placeholder={'Paste the CSS from transparenttextures.com, e.g. background-image: url("https://www.transparenttextures.com/patterns/ag-square.png");'}
+        className="w-full resize-none rounded-md border border-line-strong bg-panel px-2.5 py-1.5 font-mono text-[11.5px] text-ink outline-none placeholder:font-sans placeholder:text-ink-3 focus:border-accent-text"
+      />
+      <div className="flex items-center gap-2">
+        <input
+          value={name}
+          onChange={(e) => (setName(e.target.value), setNameEdited(true))}
+          placeholder="Name"
+          aria-label="Texture name"
+          className="h-8 min-w-0 flex-1 rounded-md border border-line-strong bg-panel px-2.5 text-[12.5px] outline-none focus:border-accent-text"
+        />
+        <Button size="sm" type="submit" disabled={!input.trim() || add.isPending}>
+          {add.isPending ? 'Adding...' : 'Add texture'}
+        </Button>
+      </div>
+      <p className="text-[11px] text-ink-3">The image is downloaded and kept with your data, so it doesn't load from their site.</p>
+    </form>
+  );
+}
+
+/** What the app needs from the token vs what it can actually do, checked live. */
+function TokenScopes() {
+  const q = useQuery({ queryKey: ['token-scopes'], queryFn: () => api('/api/token/scopes'), staleTime: 60 * 1000 });
+  const scopes = q.data?.scopes || [];
+  const missing = scopes.filter((x) => !x.ok);
+  return (
+    <div className="mt-6">
+      <div className="mb-2 flex items-center gap-2">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="text-[12.5px] font-medium text-ink">Token scopes</span>
+          <span className="text-[12px] text-ink-3">what Sprint Desk uses, and whether your token allows it</span>
+        </div>
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => q.refetch()} disabled={q.isFetching}>
+          <RefreshCw size={13} className={q.isFetching ? 'animate-spin' : ''} /> Check again
+        </Button>
+      </div>
+      {missing.length > 0 && (
+        <div className="mb-2 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px] text-ink">
+          Your token is missing {missing.length === 1 ? 'a scope' : `${missing.length} scopes`}. In Azure DevOps, edit the token, choose <strong>Custom defined</strong> and{' '}
+          <strong>Show all scopes</strong>, add {missing.map((m) => `${m.name} (${m.access})`).join(', ')}, then check again.{' '}
+          <a href={q.data.tokensUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-accent-text hover:underline">
+            Open your tokens <ExternalLink size={11} />
+          </a>
+        </div>
+      )}
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-raised">
+        {q.isLoading &&
+          [0, 1, 2].map((i) => (
+            <li key={i} className="px-3 py-2.5">
+              <div className="h-4 w-1/2 animate-pulse rounded bg-sunken" />
+            </li>
+          ))}
+        {scopes.map((x) => (
+          <li key={x.id} className="flex items-center gap-3 px-3 py-2">
+            {x.ok ? <CircleCheck size={16} className="shrink-0 text-ok" /> : <CircleAlert size={16} className="shrink-0 text-warn" />}
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] text-ink">
+                {x.name} <span className="text-ink-3">({x.access})</span>
+              </div>
+              <Truncate as="div" className="text-[12px] text-ink-3">
+                {x.usedFor}
+              </Truncate>
+            </div>
+            <span className={cx('shrink-0 text-[12px]', x.ok ? 'text-ok' : 'text-warn')}>{x.ok ? 'Allowed' : x.error}</span>
+          </li>
+        ))}
+        {q.isError && <li className="px-3 py-2.5 text-[12.5px] text-danger">Couldn't check: {q.error.message}</li>}
+      </ul>
+    </div>
+  );
+}
+
 export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat, team, sprintPeople = [], sampleItems = [] }) {
   const [tab, setTab] = useState(() => load('settingsTab', 'appearance'));
   const [texturesOpen, setTexturesOpen] = useState(false);
+  const customTextures = useTextures().data || [];
+  const { remove: removeTexture } = useTextureActions();
+  const textureOptions = [
+    ...TEXTURES.map((t) => ({
+      id: t.id,
+      name: t.name,
+      image: t.id === 'fibers' ? 'var(--paper-tex-fibers)' : t.id === 'none' ? 'none' : `url(/textures/${t.id}.png)`,
+    })),
+    ...customTextures.map((c) => ({ id: `custom:${c.id}`, name: c.name, url: c.url, image: `url("${c.url}")`, custom: c })),
+  ];
   const chooseTab = (t) => (setTab(t), save('settingsTab', t));
   return (
     <Dialog.Root
@@ -215,7 +370,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
             e.preventDefault();
             e.currentTarget.focus();
           }}
-          className="fixed top-1/2 left-1/2 z-[71] max-h-[calc(100vh-32px)] outline-none h-[min(720px,calc(100vh-32px))] w-[min(880px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl data-[state=open]:animate-rise"
+          className="fixed top-1/2 left-1/2 z-[71] max-h-[calc(100vh-32px)] outline-none h-[min(860px,calc(100vh-32px))] w-[min(880px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl data-[state=open]:animate-rise"
         >
           <div className="flex shrink-0 items-center px-6 pt-6 pb-2">
             <Dialog.Title className="font-display text-[24px] font-medium">Settings</Dialog.Title>
@@ -278,39 +433,74 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
             >
               <ChevronRight size={15} className={cx('shrink-0 text-ink-3 transition-transform', texturesOpen && 'rotate-90')} />
               Background texture
-              <span className="ml-auto text-[12.5px] font-normal text-ink-3">{TEXTURES.find((t) => t.id === theme.texture)?.name}</span>
+              <span className="ml-auto text-[12.5px] font-normal text-ink-3">{textureOptions.find((t) => t.id === theme.texture)?.name || 'None'}</span>
             </button>
             {texturesOpen && (
               <div className="border-t border-line p-3">
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {TEXTURES.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      aria-pressed={theme.texture === t.id}
-                      onClick={() => theme.setTexture(t.id)}
-                      className={cx(
-                        'overflow-hidden rounded-lg border-2 text-left transition-colors',
-                        theme.texture === t.id ? 'border-accent-text' : 'border-line hover:border-line-strong',
+                  {textureOptions.map((t) => (
+                    <div key={t.id} className="group relative">
+                      <button
+                        type="button"
+                        aria-pressed={theme.texture === t.id}
+                        onClick={() => theme.setTexture(t.id, t.url || '')}
+                        className={cx(
+                          'block w-full overflow-hidden rounded-lg border-2 text-left transition-colors',
+                          theme.texture === t.id ? 'border-accent-text' : 'border-line hover:border-line-strong',
+                        )}
+                      >
+                        <span className="block h-14" style={{ backgroundColor: 'var(--bg)', backgroundImage: t.image }} />
+                        <Truncate className="block border-t border-line bg-raised px-2 py-1 text-[11.5px] text-ink-2">{t.name}</Truncate>
+                      </button>
+                      {t.custom && (
+                        <IconButton
+                          label={`Remove ${t.name}`}
+                          className="absolute top-1 right-1 size-6 bg-raised/90 opacity-0 shadow-sm group-hover:opacity-100"
+                          onClick={() =>
+                            removeTexture.mutate(t.custom.id, {
+                              onSuccess: () => theme.texture === t.id && theme.setTexture('none'),
+                            })
+                          }
+                        >
+                          <X size={13} />
+                        </IconButton>
                       )}
-                    >
-                      <span
-                        className="block h-14"
-                        style={{
-                          backgroundColor: 'var(--bg)',
-                          backgroundImage: t.id === 'fibers' ? 'var(--paper-tex-fibers)' : t.id === 'none' ? 'none' : `url(/textures/${t.id}.png)`,
-                        }}
-                      />
-                      <Truncate className="block border-t border-line bg-raised px-2 py-1 text-[11.5px] text-ink-2">{t.name}</Truncate>
-                    </button>
+                    </div>
                   ))}
                 </div>
+                <TextureAdder onAdded={(t) => theme.setTexture(`custom:${t.id}`, t.url)} />
+                {theme.texture !== 'none' && (
+                  <div className="mt-3 space-y-1.5">
+                    <div className="text-[12px] font-medium text-ink-2">Strength for this texture</div>
+                    {[
+                      ['light', 'Light mode', Sun],
+                      ['dark', 'Dark mode', Moon],
+                    ].map(([mode, label, Icon]) => (
+                      <label key={mode} className="flex items-center gap-3 text-[12.5px] text-ink-2">
+                        <span className={cx('flex w-[104px] shrink-0 items-center gap-1.5', (mode === 'dark') === theme.dark && 'text-ink')}>
+                          <Icon size={13} className="text-ink-3" /> {label}
+                        </span>
+                        <input
+                          type="range"
+                          min={10}
+                          max={100}
+                          step={5}
+                          value={theme.strengthFor(mode)}
+                          onChange={(e) => theme.setTextureStrength(mode, Number(e.target.value))}
+                          className="flex-1 accent-[var(--accent)]"
+                          aria-label={`Texture strength in ${label.toLowerCase()}`}
+                        />
+                        <span className="w-10 text-right font-mono text-[12px] text-ink-3">{theme.strengthFor(mode)}%</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
                 <p className="mt-2 text-[11.5px] text-ink-3">
                   Image textures from{' '}
                   <a href="https://www.transparenttextures.com/" target="_blank" rel="noreferrer" className="underline hover:text-ink">
                     Transparent Textures
                   </a>
-                  . They're dark marks made for light backgrounds, so they're faint in dark mode.
+                  . Each texture remembers its own strength for light and dark mode.
                 </p>
               </div>
             )}
@@ -335,13 +525,26 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
               {tab === 'time' && <TimeSettings config={config} />}
               {tab === 'connection' && (
                 <>
-          <div className="flex items-center gap-3 rounded-xl border border-line bg-panel px-4 py-3">
+          <div className="flex items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ok-soft text-ok">
+              <CircleCheck size={17} />
+            </span>
             <div className="min-w-0 flex-1 text-[13px]">
-              <div className="text-ink">Connected as {config.me?.displayName || 'unknown'}</div>
-              <div className="text-[12px] text-ink-3">{config.org} / {config.project} · token stored in .env</div>
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-ok">Connected</span>
+                <span className="text-ink-3">as</span>
+                {config.me && <Avatar person={config.me} size={20} ring={false} />}
+                <Truncate className="text-ink">{config.me?.displayName ? displayName(config.me.displayName) : 'unknown'}</Truncate>
+              </div>
+              <div className="mt-0.5 text-[12px] text-ink-3">
+                {config.org} / {config.project} · token stored in .env
+              </div>
             </div>
-            <Button size="sm" onClick={onChangePat}>Change token</Button>
+            <Button size="sm" onClick={onChangePat}>
+              Change token
+            </Button>
           </div>
+          <TokenScopes />
                 </>
               )}
             </div>

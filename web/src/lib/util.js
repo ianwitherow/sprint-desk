@@ -106,6 +106,13 @@ export function splitRefs(msg) {
   return parts;
 }
 
+/** A sprint's taskboard in Azure DevOps, e.g. .../YourProject/_sprints/taskboard/YourTeam/YourProject/YourTeam/Sprints/2026/Sprint 2026-24 */
+export function sprintUrl(config, team, iterationPath) {
+  if (!config?.org || !config?.project || !team || !iterationPath) return null;
+  const path = iterationPath.split('\\').map(encodeURIComponent).join('/');
+  return `https://dev.azure.com/${encodeURIComponent(config.org)}/${encodeURIComponent(config.project)}/_sprints/taskboard/${encodeURIComponent(team)}/${path}`;
+}
+
 export function cx(...args) {
   return args.filter(Boolean).join(' ');
 }

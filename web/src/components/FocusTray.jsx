@@ -251,7 +251,8 @@ function OffSprint({ item }) {
   );
 }
 
-function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine }) {
+/** A pinned item as a chip: always for Next, and for Now when the tray is compact (lane="now"). */
+function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine, lane = 'next' }) {
   const { sprintIds } = useApp();
   return (
     <ItemContextMenu item={item}>
@@ -259,18 +260,24 @@ function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine }) {
       {dropLine && <span className="absolute inset-y-1 -left-1 w-0.5 rounded-full bg-accent" />}
       <div
         draggable
-        onDragStart={(e) => dragItem(e, entry.id, 'next')}
+        onDragStart={(e) => dragItem(e, entry.id, lane)}
         onClick={(e) => !e.target.closest('button') && onOpen(entry.id)}
-        className="group flex h-7 max-w-[260px] cursor-pointer items-center gap-1.5 rounded-full border border-line bg-raised pr-1 pl-1.5 text-[12px] hover:border-line-strong"
+        className={cx(
+          'group flex h-7 max-w-[260px] cursor-pointer items-center gap-1.5 rounded-full border bg-raised pr-1 pl-1.5 text-[12px]',
+          lane === 'now' ? 'border-accent-text/50 hover:border-accent-text' : 'border-line hover:border-line-strong',
+        )}
       >
         {item ? <TypeIcon type={item.type} size={9} /> : null}
         <span className="font-mono text-[10.5px] text-ink-2">{entry.id}</span>
         <Truncate className="min-w-0 text-ink">{item?.title || '...'}</Truncate>
         {item && !sprintIds?.has(item.id) && <OffSprint item={item} />}
         <span className="flex items-center">
-          <IconButton label="Move to Now" className="size-5 opacity-0 group-hover:opacity-100" onClick={() => onPin(entry.id, 'now')}>
-            <ArrowUpToLine size={11} />
-          </IconButton>
+          {lane === 'now' && item && <TimerButton rowKey={itemKey(item.id)} meta={{ kind: 'item', id: item.id, title: item.title, type: item.type }} compact />}
+          {lane === 'next' && (
+            <IconButton label="Move to Now" className="size-5 opacity-0 group-hover:opacity-100" onClick={() => onPin(entry.id, 'now')}>
+              <ArrowUpToLine size={11} />
+            </IconButton>
+          )}
           <IconButton label="Unpin" className="size-5 opacity-0 group-hover:opacity-100" onClick={() => onUnpin(entry.id)}>
             <X size={12} />
           </IconButton>
@@ -281,7 +288,7 @@ function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine }) {
   );
 }
 
-export function FocusTray({ focus, lookupItem, selectedId, weekTotals, weekTotal, onOpen, onPin, onUnpin, onCopyBranch, sprintItems }) {
+export function FocusTray({ focus, lookupItem, selectedId, weekTotals, weekTotal, onOpen, onPin, onUnpin, onCopyBranch, sprintItems, compact = false }) {
   const [collapsed, setCollapsed] = useState(() => load('trayCollapsed', false));
   const [expandedId, setExpandedId] = useState(null);
   const now = useDropZone('now', onPin);
@@ -290,6 +297,42 @@ export function FocusTray({ focus, lookupItem, selectedId, weekTotals, weekTotal
     setCollapsed(!collapsed);
     save('trayCollapsed', !collapsed);
   };
+
+  const chips = (lane, zone) =>
+    focus[lane].map((entry) => (
+      <NextChip
+        key={entry.id}
+        lane={lane}
+        entry={entry}
+        item={lookupItem(entry.id).item}
+        dropLine={zone.over && zone.before === entry.id}
+        onOpen={onOpen}
+        onPin={onPin}
+        onUnpin={onUnpin}
+      />
+    ));
+
+  // Compact: Now and Next as chips on the same line as the label.
+  if (compact) {
+    return (
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+        <span className="flex items-center gap-2 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">
+          <Crosshair size={12} /> Now
+        </span>
+        <div {...now.handlers} className={cx('flex min-h-8 flex-wrap items-center gap-1.5 rounded-full border border-dashed px-1 transition-colors', now.over ? 'border-accent-text bg-accent-soft/40' : 'border-transparent')}>
+          {focus.now.length ? chips('now', now) : <span className="px-1 text-[12px] text-ink-3">Drop here</span>}
+        </div>
+        <span className="ml-1 flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">
+          <Hourglass size={11} /> Next
+        </span>
+        <div {...next.handlers} className={cx('flex min-h-8 flex-wrap items-center gap-1.5 rounded-full border border-dashed px-1 transition-colors', next.over ? 'border-accent-text bg-accent-soft/40' : 'border-transparent')}>
+          {focus.next.length ? chips('next', next) : <span className="px-1 text-[12px] text-ink-3">Drop here</span>}
+        </div>
+        <span className="ml-auto text-[12px] text-ink-3">{weekTotal ? `${fmtHours(weekTotal)}h this week` : ''}</span>
+        <AddToDesk sprintItems={sprintItems} pinnedIds={[...focus.now, ...focus.next].map((e) => e.id)} onPin={onPin} />
+      </div>
+    );
+  }
 
   return (
     <div>

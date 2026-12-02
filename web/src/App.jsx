@@ -10,9 +10,9 @@ import { childrenMap, isFiltering, isMine, sprintStats, visibleRows } from './li
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
 import { AppContext, Button, Empty } from './components/ui.jsx';
 import { TopBar } from './components/TopBar.jsx';
-import { SprintHeader } from './components/SprintHeader.jsx';
+import { SprintHeader, SprintHeaderSkeleton } from './components/SprintHeader.jsx';
 import { SprintToolbar, SprintTree } from './components/SprintTree.jsx';
-import { PushFeed } from './components/PushFeed.jsx';
+import { PushFeed, PushRail } from './components/PushFeed.jsx';
 import { DetailSheet } from './components/DetailSheet.jsx';
 import { CommandPalette } from './components/CommandPalette.jsx';
 import { SettingsDialog } from './components/SettingsDialog.jsx';
@@ -20,6 +20,7 @@ import { PatDialog, PatSetup } from './components/PatPrompt.jsx';
 import { FocusTray, isDragFrom, isItemDrag, readDrag } from './components/FocusTray.jsx';
 import { TimerPill, TimerProvider, useTimerControl } from './components/Time.jsx';
 import { WeekView } from './components/WeekView.jsx';
+import { WeekPage } from './components/WeekPage.jsx';
 import { GroupChips, SprintBoard, buildCards } from './components/SprintBoard.jsx';
 import { FocusView } from './components/FocusView.jsx';
 import { PersonPicker } from './components/PersonPicker.jsx';
@@ -148,7 +149,7 @@ export function App() {
     save('scope', k);
   }, []);
   const rows = useMemo(() => visibleRows(items, { types, scope, filters, collapsed }), [items, types, scope, filters, collapsed]);
-  const stats = useMemo(() => sprintStats(items, types, scope), [items, types, scope]);
+  const stats = useMemo(() => sprintStats(items, types, scope, workflowColumns(config, types)), [items, types, scope, config]);
   // Everyone assigned to something in the loaded sprint, offered as teammates in Settings.
   const sprintPeople = useMemo(() => {
     const m = new Map();
@@ -364,6 +365,7 @@ export function App() {
     },
     [byId, extraItems],
   );
+  const lookupWeekItem = useCallback((id) => lookupItem(id).item, [lookupItem]);
   // Now and Next items, offered as "Switch to" when the timer checks in.
   const timerTargets = useMemo(
     () =>
@@ -418,6 +420,12 @@ export function App() {
   const sessionsIdx = useMemo(() => sessionsByItem(sessions), [sessions]);
   const [releaseOpen, setReleaseOpen] = useState(() => new URLSearchParams(location.search).has('release-note'));
   const [view, setView] = useState(() => (urlView?.startsWith('week') ? 'week' : ['board', 'focus'].includes(urlView) ? urlView : load('view', 'sprint')));
+  const [headerCompact, setHeaderCompact] = useState(() => load('headerCompact', false));
+  const [pushesCollapsed, setPushesCollapsed] = useState(() => load('pushesCollapsed', false));
+  const togglePushes = () => {
+    save('pushesSeen', new Date().toISOString());
+    setPushesCollapsed((c) => (save('pushesCollapsed', !c), !c));
+  };
   const [weekFull, setWeekFull] = useState(() => (urlView ? urlView === 'week-full' : load('weekFull', false)));
   const switchView = useCallback((v) => {
     setView(v);
@@ -640,17 +648,32 @@ export function App() {
               onOpen={openItem}
               onFocus={focusOn}
               onDone={markDone}
+              onShowLog={() => {
+                save('weekMode', 'log');
+                switchView('week');
+              }}
+            />
+          </main>
+        ) : view === 'week' ? (
+          <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">
+            <WeekPage
+              items={items}
+              focus={focus}
+              lookupItem={lookupWeekItem}
+              sprintItems={items.filter((i) => i.inSprint)}
+              iterations={iterations}
+              repo={repo}
             />
           </main>
         ) : (
-        <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_440px]">
-          <section className="relative flex min-h-0 flex-col rounded-2xl border border-line bg-panel">
+        <main className={cx('grid min-h-0 flex-1 grid-cols-1 gap-4 p-4', pushesCollapsed ? 'xl:grid-cols-[minmax(0,1fr)_48px]' : 'xl:grid-cols-[minmax(0,1fr)_440px]')}>
+          <section className="paper shadow-card relative flex min-h-0 flex-col rounded-2xl border border-line bg-panel">
             {view === 'week' ? (
               <div className="paper-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-6">{weekFull ? null : weekView('panel')}</div>
             ) : (
             <>
-            <div className="space-y-5 border-b border-line px-6 pt-5 pb-4">
-              {iteration ? <SprintHeader team={team} iteration={iteration} stats={stats} scopeLabel={scope.label} /> : <div className="h-[150px]" />}
+            <div className={cx('border-b border-line px-6', headerCompact ? 'space-y-3 pt-4 pb-3' : 'space-y-5 pt-5 pb-4')}>
+              {iteration && sprintQ.data ? <SprintHeader team={team} iteration={iteration} stats={stats} scopeLabel={scope.label} compact={headerCompact} onToggleCompact={() => (setHeaderCompact((c) => !c), save('headerCompact', !headerCompact))} /> : <SprintHeaderSkeleton />}
               {config && (
                 <FocusTray
                   focus={focus}
@@ -663,6 +686,7 @@ export function App() {
                   onPin={pin}
                   onUnpin={unpin}
                   onCopyBranch={copyBranch}
+                  compact={headerCompact}
                 />
               )}
               <SprintToolbar
@@ -687,7 +711,7 @@ export function App() {
               </div>
             ) : (
             <div
-              className={cx('paper-scroll min-h-0 flex-1 overflow-y-auto px-4 transition-colors', unpinOver && 'bg-danger/5')}
+              className={cx('paper-soft min-h-0 flex-1 overflow-y-auto rounded-b-2xl bg-panel px-4 transition-colors', unpinOver && 'bg-danger/5')}
               onDragOver={(e) => {
                 // A card dragged out of the tray and dropped on the tree is unpinned.
                 if (!isItemDrag(e) || isDragFrom(e, 'tree')) return;
@@ -724,13 +748,13 @@ export function App() {
             </>
             )}
           </section>
-          {config && <PushFeed repos={reposQ.data} repo={repo} onRepo={changeRepo} config={config} onOpen={openItem} />}
+          {config && (pushesCollapsed ? <PushRail repo={repo} config={config} onExpand={togglePushes} /> : <PushFeed repos={reposQ.data} repo={repo} onRepo={changeRepo} config={config} onOpen={openItem} onCollapse={togglePushes} />)}
         </main>
         )}
       </div>
 
       {weekFull && view === 'week' && (
-        <div className="fixed inset-0 z-30 bg-panel p-6 pt-5">{weekView('full')}</div>
+        <div className="paper fixed inset-0 z-30 bg-panel p-6 pt-5">{weekView('full')}</div>
       )}
       <DetailSheet id={drawerId} onClose={closeItem} onOpen={openItem} onStep={step} full={full} onToggleFull={() => setFull((f) => !f)} />
       <ReleaseNoteDialog open={releaseOpen} onOpenChange={setReleaseOpen} candidates={noteCandidates} team={team} />

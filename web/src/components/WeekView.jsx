@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Command } from 'cmdk';
+import { Command, defaultFilter } from 'cmdk';
 import { Check, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Pin, Plus, Tag, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -8,14 +8,17 @@ import {
   useWeek, useWeeks, weekLabel, weekOf,
 } from '../lib/time.js';
 import { cx, load, save } from '../lib/util.js';
-import { IconButton, SectionLabel, Tip, Truncate, TypeIcon } from './ui.jsx';
+import { useDebounced, useFind } from '../lib/api.js';
+import { isMine, stateInfo } from '../lib/workitems.js';
+import { IconButton, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerButton } from './Time.jsx';
+import { EntryLog } from './EntryLog.jsx';
 
 const WEEKDAYS = DAYS.slice(0, 5);
 
 /** The sprint covering most of the week's workdays, for the summary heading. */
-function sprintForWeek(iterations, week) {
+export function sprintForWeek(iterations, week) {
   let best = null;
   let bestDays = 0;
   for (const it of iterations || []) {
@@ -34,7 +37,7 @@ function sprintForWeek(iterations, week) {
   return best;
 }
 
-function relativeWeeks(week) {
+export function relativeWeeks(week) {
   const n = Math.round((new Date(`${weekOf()}T00:00:00`) - new Date(`${week}T00:00:00`)) / 604800000);
   if (n === 1) return 'Last week';
   if (n === -1) return 'Next week';
@@ -70,7 +73,7 @@ export function buildSummary(rows, { groupBy, sprintName }) {
   return [sprintName, ...lines].filter(Boolean).join('\n');
 }
 
-function Cell({ value, onCommit, row, col, today, ghost }) {
+export function Cell({ value, onCommit, row, col, today, ghost, boxed = false }) {
   const [draft, setDraft] = useState(null);
   const shown = draft ?? (value ? fmtHours(value) : '');
   const commit = () => {
@@ -86,7 +89,7 @@ function Cell({ value, onCommit, row, col, today, ghost }) {
     next?.focus();
   };
   return (
-    <td className={cx('border-t border-line p-0.5', today && 'bg-accent-soft/40')}>
+    <td className={cx(boxed ? 'px-1 py-1.5' : 'border-t border-line p-0.5', !boxed && today && 'bg-accent-soft/40')}>
       <input
         data-cell={`${row}:${col}`}
         inputMode="decimal"
@@ -104,10 +107,13 @@ function Cell({ value, onCommit, row, col, today, ghost }) {
             e.target.blur();
           }
         }}
-        placeholder={ghost ? '' : '·'}
+        placeholder={boxed ? (ghost ? '+' : '') : ghost ? '' : '·'}
         aria-label="Hours"
         className={cx(
-          'h-8 w-full rounded-md border border-transparent bg-transparent text-center font-mono text-[13px] tabular-nums text-ink outline-none transition-colors placeholder:text-line-strong hover:border-line focus:border-accent-text focus:bg-raised',
+          boxed
+            ? 'h-10 w-full rounded-lg border text-center font-mono text-[13px] tabular-nums text-ink outline-none transition-colors placeholder:text-ink-3/60 focus:border-accent-text focus:bg-raised'
+            : 'h-8 w-full rounded-md border border-transparent bg-transparent text-center font-mono text-[13px] tabular-nums text-ink outline-none transition-colors placeholder:text-line-strong hover:border-line focus:border-accent-text focus:bg-raised',
+          boxed && (today ? (value > 0 ? 'border-accent-text bg-accent-soft' : 'border-accent-text/40 bg-raised') : value > 0 ? 'border-line-strong bg-sunken/60' : 'border-line bg-raised hover:border-line-strong'),
           value > 0 && 'font-semibold',
         )}
       />
@@ -115,36 +121,78 @@ function Cell({ value, onCommit, row, col, today, ghost }) {
   );
 }
 
-function AddRow({ candidates, onAdd }) {
+const RANK = { doing: 0, todo: 1, done: 2, removed: 3 };
+
+/**
+ * Picker for adding a row to the week: your sprint items first (pinned, then in progress, then to do), labels
+ * you've used, the rest of the sprint, and project-wide matches once you type. Rows already on the week are left out.
+ */
+export function AddRow({ candidates, onAdd, trigger, existingKeys = [] }) {
+  const { me, team, types, focusLane } = useApp();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [showRest, setShowRest] = useState(false);
+  const weeks = useWeeks().data || [];
+  const q = useDebounced(search.trim(), 250);
+  const remote = useFind(open && q.length >= 3 && !/^#?\d+$/.test(q) ? q : '', team);
   const label = search.trim();
   const idMatch = label.match(/^#?(\d{3,7})$/);
+  const taken = new Set(existingKeys);
   const pick = (row) => {
     onAdd(row);
     setOpen(false);
     setSearch('');
   };
+  const fresh = candidates.filter((i) => !taken.has(itemKey(i.id)));
+  const lanePos = (id) => (focusLane?.get(id) === 'now' ? 0 : focusLane?.get(id) === 'next' ? 1 : 2);
+  const mine = fresh
+    .filter((i) => isMine(me, i.assignedTo))
+    .sort((a, b) => lanePos(a.id) - lanePos(b.id) || RANK[stateInfo(types, a).category] - RANK[stateInfo(types, b).category] || a.id - b.id);
+  const rest = fresh.filter((i) => !isMine(me, i.assignedTo));
+  const sprintIds = new Set(candidates.map((i) => i.id));
+  const outside = (remote.data?.matches || []).filter((m) => !sprintIds.has(m.id) && !taken.has(itemKey(m.id))).slice(0, 10);
+  const labels = [...new Map(weeks.flatMap((w) => w.items).filter((i) => i.key.startsWith('label:') && !taken.has(i.key)).map((i) => [i.key, i.title])).entries()];
+  const searching = label.length > 0;
+
+  const itemRow = (i, prefix) => (
+    <Command.Item
+      key={i.id}
+      value={`${prefix}-${i.id}`}
+      keywords={[String(i.id), i.title]}
+      onSelect={() => pick({ key: itemKey(i.id), meta: { kind: 'item', id: i.id, title: i.title, type: i.type } })}
+      className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px]"
+    >
+      <TypeIcon type={i.type} size={10} />
+      <span className="w-14 shrink-0 font-mono text-[11.5px] text-ink-2">{i.id}</span>
+      <Truncate className="min-w-0 flex-1">{i.title}</Truncate>
+      {focusLane?.get(i.id) && <Pin size={11} className="shrink-0 -rotate-45 text-accent-text" />}
+      {i.state && <span className="shrink-0 text-[11.5px] text-ink-3">{i.state}</span>}
+    </Command.Item>
+  );
+
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={open} onOpenChange={(o) => (setOpen(o), o || (setSearch(''), setShowRest(false)))}>
       <Popover.Trigger asChild>
-        <button type="button" className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-ink-3 hover:bg-hover hover:text-ink">
-          <Plus size={14} /> Add item or label
-        </button>
+        {trigger || (
+          <button type="button" className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-ink-3 hover:bg-hover hover:text-ink">
+            <Plus size={14} /> Add item or label
+          </button>
+        )}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="start" sideOffset={4} className="z-[80] w-[380px] overflow-hidden rounded-xl border border-line-strong bg-raised shadow-2xl shadow-black/25 data-[state=open]:animate-rise">
-          <Command loop>
+        <Popover.Content align="start" sideOffset={4} className="z-[80] w-[460px] overflow-hidden rounded-xl border border-line-strong bg-raised shadow-2xl shadow-black/25 data-[state=open]:animate-rise">
+          <Command loop filter={(value, s, keywords) => (value.startsWith('other-') ? 1 : defaultFilter(value, s, keywords))}>
             <Command.Input
               autoFocus
               value={search}
               onValueChange={setSearch}
-              placeholder="Search sprint items, type #id, or a label like Meetings"
+              placeholder="Search your work, type #id, or a label like Meetings"
               className="h-11 w-full border-b border-line bg-transparent px-3 text-[13px] text-ink outline-none placeholder:text-ink-3"
             />
-            <Command.List className="max-h-[300px] overflow-y-auto p-1.5">
+            <Command.List className="max-h-[360px] overflow-y-auto p-1.5">
+              <Command.Empty className="px-3 py-4 text-center text-[12.5px] text-ink-3">{remote.isFetching ? 'Searching...' : 'Nothing found.'}</Command.Empty>
               {label && !idMatch && (
-                <Command.Item value={`label-${label}`} keywords={[label]} onSelect={() => pick({ key: labelKey(label), meta: { kind: 'label', label } })} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px]">
+                <Command.Item value={`label-new-${label}`} keywords={[label]} onSelect={() => pick({ key: labelKey(label), meta: { kind: 'label', label } })} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px]">
                   <Tag size={14} className="text-ink-3" /> Add label <span className="font-medium">"{label}"</span>
                 </Command.Item>
               )}
@@ -153,21 +201,25 @@ function AddRow({ candidates, onAdd }) {
                   <Plus size={14} className="text-ink-3" /> Add work item <span className="font-mono">#{idMatch[1]}</span>
                 </Command.Item>
               )}
-              <Command.Group heading="Sprint items">
-                {candidates.map((i) => (
-                  <Command.Item
-                    key={i.id}
-                    value={`item-${i.id}`}
-                    keywords={[String(i.id), i.title]}
-                    onSelect={() => pick({ key: itemKey(i.id), meta: { kind: 'item', id: i.id, title: i.title, type: i.type } })}
-                    className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px]"
-                  >
-                    <TypeIcon type={i.type} size={10} />
-                    <span className="w-14 shrink-0 font-mono text-[11.5px] text-ink-2">{i.id}</span>
-                    <Truncate className="">{i.title}</Truncate>
+              {mine.length > 0 && <Command.Group heading="Yours in this sprint">{mine.map((i) => itemRow(i, 'mine'))}</Command.Group>}
+              {labels.length > 0 && (
+                <Command.Group heading="Labels you've used">
+                  {labels.map(([key, title]) => (
+                    <Command.Item key={key} value={`label-${key}`} keywords={[title]} onSelect={() => pick({ key, meta: { kind: 'label', label: title } })} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px]">
+                      <Tag size={13} className="text-ink-3" /> {title}
+                    </Command.Item>
+                  ))}
+                </Command.Group>
+              )}
+              {rest.length > 0 &&
+                (showRest || searching ? (
+                  <Command.Group heading="Rest of the sprint">{rest.map((i) => itemRow(i, 'rest'))}</Command.Group>
+                ) : (
+                  <Command.Item value="show-rest" onSelect={() => setShowRest(true)} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[12.5px] text-ink-3">
+                    <ChevronRight size={13} /> Show {rest.length} more from the rest of the sprint
                   </Command.Item>
                 ))}
-              </Command.Group>
+              {outside.length > 0 && <Command.Group heading="Outside this sprint">{outside.map((i) => itemRow(i, 'other'))}</Command.Group>}
             </Command.List>
           </Command>
         </Popover.Content>
@@ -232,7 +284,7 @@ function Summary({ rows, iterations, week }) {
   );
 }
 
-function PastWeeks({ current, onPick, vertical, limit }) {
+export function PastWeeks({ current, onPick, vertical, limit }) {
   const all = useWeeks().data || [];
   const [more, setMore] = useState(false);
   const weeks = limit && !more ? all.slice(0, limit) : all;
@@ -293,6 +345,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   const addRow = useAddRow();
   const removeRow = useRemoveRow();
   const [weekend, setWeekend] = useState(() => load('showWeekend', false));
+  const [mode, setMode] = useState(() => load('weekMode', 'grid'));
   const rows = q.data?.rows || [];
   const isThisWeek = week === weekOf();
   const todaySlot = isThisWeek ? slotOf() : null;
@@ -323,7 +376,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
       <table className="w-full min-w-[640px] border-separate border-spacing-0">
         <thead>
           <tr className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3">
-            <th className="sticky left-0 bg-panel py-2 pr-2 text-left font-semibold">Item</th>
+            <th className="paper sticky left-0 bg-panel py-2 pr-2 text-left font-semibold">Item</th>
             {slots.map((s) => (
               <th key={s} className={cx('w-[58px] py-2 text-center font-semibold', s === todaySlot && 'text-accent-text')}>
                 {s === 'any' ? (
@@ -352,7 +405,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
             return (
               <ItemContextMenu key={r.key} item={id ? live || { id, title, type } : null}>
               <tr className={cx('group', r.ghost && 'opacity-60 focus-within:opacity-100 hover:opacity-100')}>
-                <td className="sticky left-0 max-w-[340px] border-t border-line bg-panel py-1 pr-2">
+                <td className="paper sticky left-0 max-w-[340px] border-t border-line bg-panel py-1 pr-2">
                   <div className="flex min-w-0 items-center gap-2">
                     {isLabel ? <Tag size={13} className="ml-1 shrink-0 text-ink-3" /> : <TypeIcon type={type} size={10} />}
                     {id && <span className="shrink-0 font-mono text-[11px] text-ink-2">{id}</span>}
@@ -403,7 +456,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
         </tbody>
         <tfoot>
           <tr>
-            <td className="sticky left-0 border-t border-line-strong bg-panel py-2 pr-2 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Total</td>
+            <td className="paper sticky left-0 border-t border-line-strong bg-panel py-2 pr-2 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Total</td>
             {slots.map((s) => (
               <td key={s} className={cx('border-t border-line-strong py-2 text-center font-mono text-[12px] tabular-nums text-ink-3', s === todaySlot && 'text-accent-text')}>
                 {dayTotal(s) ? fmtHours(dayTotal(s)) : ''}
@@ -443,7 +496,24 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
         </button>
       )}
       <div className="ml-auto flex items-center gap-3">
-        <label className="flex cursor-pointer items-center gap-1.5 text-[12px] text-ink-3 hover:text-ink">
+        <div role="radiogroup" aria-label="Show" className="inline-flex rounded-lg border border-line bg-sunken p-0.5">
+          {[
+            ['grid', 'Grid'],
+            ['log', 'Log'],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={mode === id}
+              onClick={() => (setMode(id), save('weekMode', id))}
+              className={cx('h-7 rounded-md px-3 text-[12.5px] font-medium transition-colors', mode === id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className={cx('flex cursor-pointer items-center gap-1.5 text-[12px] text-ink-3 hover:text-ink', mode === 'log' && 'hidden')}>
           <input
             type="checkbox"
             checked={weekend}
@@ -471,7 +541,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
       <div className="flex h-full min-h-0 flex-col gap-4">
         {header}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="min-h-0 overflow-y-auto">{grid}</div>
+          <div className="min-h-0 overflow-y-auto">{mode === 'log' ? <EntryLog week={week} lookupItem={lookupItem} /> : grid}</div>
           <div className="min-h-0 space-y-5 overflow-y-auto">
             <Summary rows={rows} iterations={iterations} week={week} />
             <PastWeeks current={week} onPick={setWeek} vertical />
@@ -483,7 +553,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   return (
     <div className="space-y-6 pt-4 pb-6">
       {header}
-      {grid}
+      {mode === 'log' ? <EntryLog week={week} lookupItem={lookupItem} /> : grid}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
         <Summary rows={rows} iterations={iterations} week={week} />
         <PastWeeks current={week} onPick={setWeek} vertical limit={4} />

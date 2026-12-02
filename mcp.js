@@ -635,6 +635,16 @@ server.registerTool(
           out.push(`- ${name}: ${r.total}h (${days})${r.meta?.group ? ` [feature: ${r.meta.group.title}]` : ''}`);
         }
         out.push('', '## Weekly report (by item)', weekSummary(rows, 'item', sprintName), '', '## Weekly report (by feature)', weekSummary(rows, 'feature', sprintName));
+        // The user's own notes on individual entries say what the time went to.
+        const noted = timesheet.listEntries(monday).entries.filter((e) => e.note?.trim());
+        if (noted.length) {
+          out.push('', "## The user's notes on logged time");
+          for (const e of noted) {
+            const name = e.meta?.label || `#${e.meta?.id || e.key.slice(3)} ${e.meta?.title || ''}`.trim();
+            const day = e.changes.find((c) => c.week === monday)?.slot || '';
+            out.push(`- ${day} ${name} (${e.hours}h): ${e.note.trim()}`);
+          }
+        }
       }
       if (timer) out.push('', `Timer running on ${timer.key} since ${timer.start} (not included above until stopped).`);
       return out.join('\n');

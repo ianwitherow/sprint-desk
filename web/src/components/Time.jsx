@@ -24,7 +24,7 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
   const adjust = useAdjust();
   const [confirm, setConfirm] = useState(null);
 
-  const undo = (stopped) => adjust.mutate({ key: stopped.key, changes: stopped.changes.map((c) => ({ ...c, delta: -c.delta })) });
+  const undo = (stopped) => adjust.mutate({ key: stopped.key, changes: stopped.changes.map((c) => ({ ...c, delta: -c.delta })), undoOf: stopped.entryId });
   const reportStopped = (stopped) => {
     if (!stopped) return;
     if (!stopped.hours) {
@@ -46,8 +46,8 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
         onError: (e) => toast.error("Couldn't start the timer", { description: e.message }),
       },
     );
-  const doStop = (hours) =>
-    stop.mutate(hours == null ? {} : { hours }, {
+  const doStop = (hours, source) =>
+    stop.mutate({ ...(hours == null ? {} : { hours }), ...(source ? { source } : {}) }, {
       onSuccess: (r) => reportStopped(r.stopped),
       onError: (e) => toast.error("Couldn't stop the timer", { description: e.message }),
     });
@@ -128,11 +128,11 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
         onStillWorking={keepGoing}
         onStopAt={(end) => {
           answer();
-          stop.mutate({ end }, { onSuccess: (r) => reportStopped(r.stopped), onError: (e) => toast.error("Couldn't stop the timer", { description: e.message }) });
+          stop.mutate({ end, source: 'checkin' }, { onSuccess: (r) => reportStopped(r.stopped), onError: (e) => toast.error("Couldn't stop the timer", { description: e.message }) });
         }}
         onLogHours={(hours) => {
           answer();
-          doStop(hours);
+          doStop(hours, 'checkin');
         }}
         onSwitch={(t) => {
           answer();
@@ -275,7 +275,7 @@ export function LogHours({ targets, weekHours, children }) {
   const [open, setOpen] = useState(false);
   const [targetKey, setTargetKey] = useState(targets[0]?.key);
   const today = slotOf();
-  const [slot, setSlot] = useState(DAYS.indexOf(today) < 5 ? today : 'any');
+  const [slot, setSlot] = useState(DAYS.indexOf(today) < 5 ? today : 'fri');
   const [custom, setCustom] = useState('');
   const adjust = useAdjust();
   const target = targets.find((t) => t.key === targetKey) || targets[0];
@@ -286,10 +286,10 @@ export function LogHours({ targets, weekHours, children }) {
     adjust.mutate(
       { key: target.key, meta: target.meta, changes: [change] },
       {
-        onSuccess: () =>
+        onSuccess: (r) =>
           toast.success(`Logged ${fmtHours(hours)}h ${slot === 'any' ? 'this week' : `on ${DAY_LABELS[slot]}`}`, {
             description: target.title,
-            action: { label: 'Undo', onClick: () => adjust.mutate({ key: target.key, changes: [{ ...change, delta: -hours }] }) },
+            action: { label: 'Undo', onClick: () => adjust.mutate({ key: target.key, changes: [{ ...change, delta: -hours }], undoOf: r?.entryId }) },
           }),
         onError: (e) => toast.error("Couldn't log time", { description: e.message }),
       },
@@ -333,7 +333,7 @@ export function LogHours({ targets, weekHours, children }) {
             </select>
           )}
           <div className="mt-2.5 flex flex-wrap gap-1" role="radiogroup" aria-label="Day">
-            {['any', 'mon', 'tue', 'wed', 'thu', 'fri'].map((s) => (
+            {['mon', 'tue', 'wed', 'thu', 'fri'].map((s) => (
               <button
                 key={s}
                 type="button"

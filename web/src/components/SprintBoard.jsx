@@ -76,7 +76,7 @@ function Card({ card, columns, col, onOpen, onMove, showOwner }) {
       onDragStart={(e) => dragItem(e, item.id, 'board')}
       onClick={() => onOpen(item.id)}
       className={cx(
-        'group/card cursor-pointer rounded-xl border bg-raised p-3 shadow-sm transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-md',
+        'group/card shadow-card cursor-pointer rounded-xl border bg-raised p-3 transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-lg',
         inNow ? 'border-accent-text/70 ring-1 ring-accent-text/40' : 'border-line',
       )}
     >
@@ -172,7 +172,7 @@ export function GroupChips({ cards, value, onChange, className }) {
       aria-pressed={active === key}
       onClick={() => onChange(key)}
       className={cx(
-        'inline-flex h-7 max-w-[220px] items-center gap-1.5 rounded-full border px-3 text-[12.5px] transition-colors',
+        'inline-flex h-7 max-w-[220px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[12.5px] transition-colors',
         active === key ? 'border-ink bg-ink text-bg' : 'border-line bg-raised text-ink-2 hover:border-line-strong hover:text-ink',
       )}
     >
@@ -182,11 +182,24 @@ export function GroupChips({ cards, value, onChange, className }) {
     </button>
   );
   return (
-    <div className={cx('flex min-w-0 flex-wrap gap-1.5', className)}>
+    <div
+      className={cx('flex min-w-0 flex-nowrap gap-1.5 overflow-x-auto pb-1 [scrollbar-width:thin]', className)}
+      onWheel={(e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY;
+      }}
+    >
       {chip(null, 'All work', cards.length)}
       {groups.map((g) => chip(g.key, g.title, g.count, hashColor(g.title)))}
     </div>
   );
+}
+
+/** A column's real Azure DevOps states: what its cards are in, then the states it holds. */
+function columnTip(column, cards) {
+  const counts = {};
+  for (const c of cards) counts[c.item.state] = (counts[c.item.state] || 0) + 1;
+  const now = Object.entries(counts).map(([st, n]) => `${st}: ${n}`);
+  return [...now, `${now.length ? '\n' : ''}Holds: ${column.states.join(', ')}`].join('\n');
 }
 
 export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
@@ -277,11 +290,13 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
               over === i ? 'border-accent-text/60 bg-accent-soft/40' : 'border-transparent',
             )}
           >
-            <header className="flex items-center gap-2 px-3 pt-3 pb-2">
-              <span className="size-2 rounded-full" style={{ background: columnColor(c, types) }} />
-              <span className="text-[13px] font-semibold text-ink">{c.name}</span>
-              <span className="rounded-full bg-raised px-1.5 font-mono text-[11px] text-ink-3">{byColumn[i].length}</span>
-            </header>
+            <Tip content={columnTip(c, byColumn[i])}>
+              <header className="flex w-fit items-center gap-2 px-3 pt-3 pb-2">
+                <span className="size-2 rounded-full" style={{ background: columnColor(c, types) }} />
+                <span className="text-[13px] font-semibold text-ink">{c.name}</span>
+                <span className="rounded-full bg-raised px-1.5 font-mono text-[11px] text-ink-3">{byColumn[i].length}</span>
+              </header>
+            </Tip>
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
               {byColumn[i].map((card) => (
                 <Card key={card.item.id} card={card} columns={columns} col={i} onOpen={onOpen} onMove={move} showOwner={scope.kind !== 'person'} />

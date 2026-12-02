@@ -3,7 +3,8 @@ import { BookOpen, ExternalLink, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
 import { api, useSaveConfig } from '../lib/api.js';
-import { branchName, cx } from '../lib/util.js';
+import { branchName, cx, load, save } from '../lib/util.js';
+import { resolveFolder } from '../../../lib/branch.js';
 import { Button, IconButton, Tip, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 
@@ -17,6 +18,67 @@ const pick = (c) => ({
   branchGuidelines: c.branchGuidelines || '',
   branchWiki: c.branchWiki || null,
 });
+/** Tries the folder rules on a typed title: which rule matched, what it matched, and the branch it gives. */
+function RuleTester({ settings }) {
+  const [title, setTitle] = useState(() => load('ruleTest', ''));
+  const remember = (v) => {
+    setTitle(v);
+    save('ruleTest', v);
+  };
+  let hit = null;
+  if (title.trim()) {
+    settings.branchRules.some((r, i) => {
+      if (!r.pattern || !validPattern(r.pattern)) return false;
+      const m = new RegExp(r.pattern, 'i').exec(title);
+      if (m) hit = { index: i, match: m };
+      return !!m;
+    });
+  }
+  const { folder } = resolveFolder({ title }, settings.branchRules, settings.branchFolder);
+  const branch = title.trim() ? branchName(settings, { id: 12345, title, type: 'User Story' }) : '';
+  const highlighted = hit ? (
+    <>
+      {title.slice(0, hit.match.index)}
+      <mark className="rounded bg-accent-soft px-0.5 text-accent-text">{hit.match[0]}</mark>
+      {title.slice(hit.match.index + hit.match[0].length)}
+    </>
+  ) : (
+    title
+  );
+  return (
+    <div className="space-y-1.5 border-t border-line pt-3">
+      <label className="flex items-center gap-2 text-[12.5px] text-ink-2">
+        <span className="shrink-0">Try it</span>
+        <input
+          value={title}
+          onChange={(e) => remember(e.target.value)}
+          placeholder="Type a work item title, e.g. Checkout - Minor text updates"
+          spellCheck={false}
+          className={cx(inputCls, 'flex-1 border-line-strong font-sans')}
+        />
+      </label>
+      {title.trim() && (
+        <div className="space-y-1 rounded-lg bg-panel px-3 py-2 text-[12px]">
+          <div className="text-ink-2">{highlighted}</div>
+          <div className="text-ink-3">
+            {hit ? (
+              <>
+                Rule {hit.index + 1} matched{hit.match.length > 1 && hit.match.slice(1).some(Boolean) ? <> (groups: {hit.match.slice(1).map((g, i) => <Code key={i}>{`$${i + 1}=${g ?? ''}`}</Code>).reduce((a, b) => [a, ' ', b])})</> : null}, folder <Code>{folder || '(none)'}</Code>
+              </>
+            ) : (
+              <>No rule matched, so the folder is {folder ? <Code>{folder}</Code> : 'left out'}</>
+            )}
+          </div>
+          <Truncate as="div" className="font-mono text-ink">
+            {branch}
+          </Truncate>
+          <div className="text-[11px] text-ink-3">Real items also check their parents' titles when their own doesn't match.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const FALLBACK_SAMPLES = [
   { id: 12345, title: 'Add truncate option to DataTable', type: 'User Story', ancestors: [{ type: 'Feature', title: 'Shared components' }] },
   { id: 12346, title: 'Update to dotnet 9', type: 'User Story', ancestors: [{ type: 'Feature', title: 'Project Maintenance' }] },
@@ -250,6 +312,7 @@ export function BranchSettings({ config, sampleItems = [] }) {
               />
             </label>
           </div>
+          <RuleTester settings={b} />
         </div>
       ) : (
         <p className="text-[12px] text-ink-3">
@@ -258,6 +321,10 @@ export function BranchSettings({ config, sampleItems = [] }) {
       )}
 
       <div className="space-y-1.5 rounded-lg bg-sunken px-3 py-2.5">
+        <div className="flex items-baseline gap-2 pb-0.5">
+          <span className="text-[12.5px] font-medium text-ink">Preview</span>
+          <span className="text-[11.5px] text-ink-3">{sampleItems.length ? 'Items from your current sprint, named with these settings' : 'Example items, named with these settings'}</span>
+        </div>
         {samples.slice(0, 4).map((x) => (
           <div key={x.id} className="min-w-0">
             <Truncate as="div" className="text-[11px] text-ink-3">

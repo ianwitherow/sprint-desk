@@ -1,5 +1,5 @@
 import { Fragment, forwardRef, useMemo, useRef, useState } from 'react';
-import { GitBranch, Radio, RefreshCw, Search, X } from 'lucide-react';
+import { GitBranch, PanelRightClose, PanelRightOpen, Radio, RefreshCw, Search, X } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS, usePushes } from '../lib/api.js';
 import { cx, dayLabel, displayName, load, save, splitRefs, timeAgo } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
@@ -133,7 +133,11 @@ function Push({ push, multiRepo, fresh, onOpen }) {
           </Tip>
         </div>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[12px]">
-          {multiRepo && push.repo && <Truncate className="text-ink-3">{push.repo.name}</Truncate>}
+          {multiRepo && push.repo && (
+            <Truncate as={push.repo.webUrl ? 'a' : 'span'} href={push.repo.webUrl} target="_blank" rel="noopener noreferrer" className="text-ink-3 hover:text-ink hover:underline">
+              {push.repo.name}
+            </Truncate>
+          )}
           {push.refs.map((r) => {
             const content = (
               <>
@@ -165,7 +169,33 @@ function Push({ push, multiRepo, fresh, onOpen }) {
   );
 }
 
-export function PushFeed({ repos, repo, onRepo, config, onOpen }) {
+/** Collapsed Pushes: a slim rail with a count of pushes since the feed was last open. */
+export function PushRail({ repo, config, onExpand }) {
+  const favKey = (config.favoriteRepos || []).join('|');
+  const q = usePushes(repo, favKey);
+  const seen = load('pushesSeen', null);
+  const fresh = seen ? (q.data?.pushes || []).filter((p) => p.date > seen).length : 0;
+  return (
+    <Tip content="Show pushes" icon side="left">
+      <button
+        type="button"
+        onClick={onExpand}
+        className="paper shadow-card hidden min-h-0 flex-col items-center gap-3 rounded-2xl border border-line bg-panel py-4 text-ink-3 transition-colors hover:text-ink xl:flex"
+      >
+        <PanelRightOpen size={17} />
+        <span className="relative">
+          <GitBranch size={17} />
+          {fresh > 0 && (
+            <span className="absolute -top-2 -right-2.5 min-w-4 rounded-full bg-accent px-1 text-center font-mono text-[10px] leading-4 font-semibold text-accent-ink">{fresh > 99 ? '99+' : fresh}</span>
+          )}
+        </span>
+        <span className="text-[12px] font-medium tracking-wide [writing-mode:vertical-rl]">Pushes</span>
+      </button>
+    </Tip>
+  );
+}
+
+export function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse }) {
   const { me } = useApp();
   const favKey = (config.favoriteRepos || []).join('|');
   const q = usePushes(repo, favKey);
@@ -200,7 +230,7 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen }) {
   }, [q.data, text, hideMine, me, repo]);
 
   return (
-    <section className="flex min-h-0 flex-col rounded-2xl border border-line bg-panel">
+    <section className="paper shadow-card flex min-h-0 flex-col rounded-2xl border border-line bg-panel">
       <div className="space-y-3 border-b border-line p-4">
         <div className="flex items-center gap-2">
           <h2 className="font-display text-[20px] font-medium tracking-[-0.01em]">Pushes</h2>
@@ -213,6 +243,11 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen }) {
           <IconButton label="Refresh pushes" className="ml-auto" onClick={() => q.refetch()}>
             <RefreshCw size={15} className={q.isFetching ? 'animate-spin' : ''} />
           </IconButton>
+          {onCollapse && (
+            <IconButton label="Collapse pushes" className="-ml-1 hidden xl:inline-flex" onClick={onCollapse}>
+              <PanelRightClose size={16} />
+            </IconButton>
+          )}
         </div>
         {repos ? <RepoPicker repos={repos} value={repo} onChange={onRepo} config={config} /> : <Skeleton className="h-9 w-full" />}
         <div className="flex items-center gap-2">
@@ -243,7 +278,7 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen }) {
         </div>
       </div>
 
-      <div className="paper-scroll min-h-0 flex-1 overflow-y-auto px-4">
+      <div className="paper-soft min-h-0 flex-1 overflow-y-auto rounded-b-2xl bg-panel px-4">
         {q.isLoading ? (
           <div className="space-y-5 py-4">
             {Array.from({ length: 6 }, (_, i) => (
@@ -263,7 +298,7 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen }) {
         ) : (
           groups.map((g) => (
             <div key={g.day} className="relative">
-              <div className="sticky top-0 z-[2] -mx-4 bg-panel px-4 pt-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3 backdrop-blur">
+              <div className="paper-soft sticky top-0 z-[2] -mx-4 bg-panel px-4 pt-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3 backdrop-blur">
                 {g.day}
               </div>
               <div className="relative">

@@ -87,6 +87,19 @@ export function attachmentUrl(url, name) {
 
 /** Changes a work item's state, updating cached sprint rows and the open detail right away and rolling back if ADO refuses. */
 /** Moves an item to the current sprint, the backlog, or (for Undo) a given iteration path. */
+/** Background textures the user added from a link or pasted CSS. */
+export const useTextures = () => useQuery({ queryKey: ['textures'], queryFn: () => api('/api/textures'), staleTime: 10 * MIN });
+export function useTextureActions() {
+  const qc = useQueryClient();
+  const done = () => qc.invalidateQueries({ queryKey: ['textures'] });
+  const add = useMutation({
+    mutationFn: ({ input, name }) => api('/api/textures', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input, name }) }),
+    onSettled: done,
+  });
+  const remove = useMutation({ mutationFn: (id) => api(`/api/textures/${id}`, { method: 'DELETE' }), onSettled: done });
+  return { add, remove };
+}
+
 export function useSetIteration() {
   const qc = useQueryClient();
   return useMutation({

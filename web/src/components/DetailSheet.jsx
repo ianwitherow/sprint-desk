@@ -434,7 +434,7 @@ export function DetailSheet({ id, onClose, onOpen, onStep, full, onToggleFull })
           aria-label="Work item details"
           layout
           className={cx(
-            'fixed z-40 flex flex-col overflow-hidden border-line-strong bg-panel',
+            'paper fixed z-40 flex flex-col overflow-hidden border-line-strong bg-panel',
             full
               ? 'inset-0 rounded-none border-0'
               : 'top-[64px] right-3 bottom-3 w-[min(760px,calc(100vw-24px))] rounded-2xl border shadow-[0_24px_80px_-12px_rgba(0,0,0,0.45)]',

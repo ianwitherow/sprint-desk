@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 
 /** Preview swatches only; the real palettes live in index.css under [data-scheme]. */
 export const SCHEMES = [
+  { id: 'ember', name: 'Ember', blurb: 'Warm umber, signal orange', light: ['#f5efe8', '#fcf8f3', '#ff6b2c'], dark: ['#100c0a', '#18120f', '#ff7a3d'] },
   { id: 'graphite', name: 'Graphite', blurb: 'Pure monochrome, no accent hue', light: ['#f2f2f1', '#fafafa', '#111111'], dark: ['#0b0b0b', '#131313', '#f2f2f2'] },
   { id: 'chartreuse', name: 'Chartreuse', blurb: 'Graphite and paper, electric lime', light: ['#f3efe6', '#fbf9f4', '#c9ef3f'], dark: ['#0c0e11', '#13161b', '#d4f25a'] },
-  { id: 'ember', name: 'Ember', blurb: 'Warm umber, signal orange', light: ['#f5efe8', '#fcf8f3', '#ff6b2c'], dark: ['#100c0a', '#18120f', '#ff7a3d'] },
   { id: 'tide', name: 'Tide', blurb: 'Deep slate, sea-glass cyan', light: ['#edf2f5', '#f7fafc', '#0ea5b7'], dark: ['#0a1016', '#0f1720', '#3fd6e6'] },
   { id: 'orchid', name: 'Orchid', blurb: 'Dusk plum, hot pink', light: ['#f5eff3', '#fcf8fb', '#d9468f'], dark: ['#110b10', '#191118', '#ff6fb5'] },
   { id: 'parchment', name: 'Parchment', blurb: 'Warm grey paper, serif type, sealing wax', light: ['#e4e1da', '#eeebe5', '#8b2e1f'], dark: ['#161514', '#1d1c1a', '#d9734f'] },
@@ -22,6 +22,13 @@ export const TEXTURES = [
 ];
 
 const MODES = ['system', 'light', 'dark'];
+
+/** Textures read strongest on light backgrounds; dark mode starts much fainter. Remembered per texture and mode. */
+export const DEFAULT_STRENGTH = { light: 100, dark: 20 };
+function strengthOf(strengths, texture, mode) {
+  const v = Number(strengths?.[texture]?.[mode]);
+  return v >= 10 && v <= 100 ? v : DEFAULT_STRENGTH[mode];
+}
 
 /** Same mark as the top bar logo: three falling bars and an accent dot. */
 export function faviconSvg(accent) {
@@ -51,10 +58,17 @@ function initialPrefs() {
   const mode = read('sd:mode') || (legacy === 'dark' || legacy === 'light' ? legacy : 'system');
   const scheme = read('sd:scheme');
   const texture = read('sd:texture');
+  const textureUrl = read('sd:textureUrl');
+  let strengths = {};
+  try {
+    strengths = JSON.parse(read('sd:textureStrengths') || '{}') || {};
+  } catch {}
   return {
-    texture: TEXTURES.some((t) => t.id === texture) ? texture : 'none',
+    textureStrengths: strengths,
+    texture: TEXTURES.some((t) => t.id === texture) || (texture?.startsWith('custom:') && textureUrl) ? texture : 'none',
+    textureUrl: textureUrl || '',
     mode: MODES.includes(mode) ? mode : 'system',
-    scheme: SCHEMES.some((s) => s.id === scheme) ? scheme : 'graphite',
+    scheme: SCHEMES.some((s) => s.id === scheme) ? scheme : 'ember',
   };
 }
 
@@ -77,13 +91,20 @@ export function useThemePrefs() {
     const el = document.documentElement;
     el.classList.toggle('dark', dark);
     el.dataset.scheme = prefs.scheme;
-    el.dataset.texture = prefs.texture;
+    // Added textures aren't in the stylesheet, so their image is set directly.
+    const custom = prefs.texture.startsWith('custom:');
+    el.dataset.texture = custom ? 'custom' : prefs.texture;
+    if (custom) el.style.setProperty('--paper-tex', `url("${prefs.textureUrl}")`);
+    else el.style.removeProperty('--paper-tex');
+    el.style.setProperty('--texture-strength', `${strengthOf(prefs.textureStrengths, prefs.texture, dark ? 'dark' : 'light')}%`);
     const scheme = SCHEMES.find((s) => s.id === prefs.scheme) || SCHEMES[0];
     // The tile is always dark, so use each scheme's dark-mode accent.
     setFavicon(scheme.dark[2]);
     write('sd:mode', prefs.mode);
     write('sd:scheme', prefs.scheme);
     write('sd:texture', prefs.texture);
+    write('sd:textureUrl', prefs.textureUrl);
+    write('sd:textureStrengths', JSON.stringify(prefs.textureStrengths));
   }, [dark, prefs]);
 
   return {
@@ -91,7 +112,10 @@ export function useThemePrefs() {
     dark,
     setMode: (mode) => setPrefs((p) => ({ ...p, mode })),
     setScheme: (scheme) => setPrefs((p) => ({ ...p, scheme })),
-    setTexture: (texture) => setPrefs((p) => ({ ...p, texture })),
+    setTexture: (texture, textureUrl = '') => setPrefs((p) => ({ ...p, texture, textureUrl })),
+    strengthFor: (mode) => strengthOf(prefs.textureStrengths, prefs.texture, mode),
+    setTextureStrength: (mode, value) =>
+      setPrefs((p) => ({ ...p, textureStrengths: { ...p.textureStrengths, [p.texture]: { ...p.textureStrengths[p.texture], [mode]: value } } })),
     toggleDark: () => setPrefs((p) => ({ ...p, mode: dark ? 'light' : 'dark' })),
   };
 }

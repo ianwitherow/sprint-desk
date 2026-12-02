@@ -6,6 +6,7 @@ import { loadFocus, saveFocus } from "./lib/focus.js";
 import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
 import { forgetSession, listSessions, pingSession } from "./lib/sessions.js";
+import { TEXTURES_DIR, addTexture, extractUrl, listTextures, nameFromFile, removeTexture } from "./lib/textures.js";
 import { Ado, AdoError } from "./lib/ado.js";
 
 const PUBLIC_DIR = path.join(APP_DIR, "web", "dist");
@@ -16,6 +17,9 @@ const MIME = {
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
   ".woff2": "font/woff2",
   ".woff": "font/woff",
 };
@@ -90,9 +94,12 @@ function allowed(req) {
 }
 
 function serveStatic(req, res, pathname) {
-  const rel = pathname === "/" ? "index.html" : pathname.slice(1);
-  const file = path.resolve(PUBLIC_DIR, rel);
-  if (!file.startsWith(PUBLIC_DIR + path.sep))
+  // Textures the user added live in the data folder, not the built UI.
+  const custom = pathname.startsWith("/textures-custom/");
+  const root = custom ? TEXTURES_DIR : PUBLIC_DIR;
+  const rel = pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(custom ? "/textures-custom/".length : 1));
+  const file = path.resolve(root, rel);
+  if (!file.startsWith(root + path.sep))
     return send(res, 404, { error: "Not found" });
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, { error: "Not found" });
@@ -138,7 +145,7 @@ async function rowMeta(key, meta) {
   };
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /**
@@ -280,6 +287,42 @@ const routes = [
         meta: await rowMeta(b.key || "", b.meta),
       });
     },
+  ],
+  ["GET", /^\/api\/token\/scopes$/, () => ado().tokenScopes()],
+  ["GET", /^\/api\/textures$/, () => listTextures()],
+  [
+    // Suggests a name for pasted CSS or a link before it's added.
+    "GET",
+    /^\/api\/textures\/name$/,
+    (req, url) => {
+      const u = extractUrl(url.searchParams.get("input"));
+      return { name: nameFromFile(path.basename(u.pathname, path.extname(u.pathname))) };
+    },
+  ],
+  [
+    "POST",
+    /^\/api\/textures$/,
+    async (req) => {
+      const { input, name } = await json(req);
+      return addTexture(input, name);
+    },
+  ],
+  ["DELETE", /^\/api\/textures\/([\w-]+)$/, (req, url, m) => removeTexture(m[1])],
+  [
+    "GET",
+    /^\/api\/timesheet\/entries$/,
+    (req, url) => timesheet.listEntries(url.searchParams.get("week") || timesheet.weekOf(new Date())),
+  ],
+  [
+    "PATCH",
+    /^\/api\/timesheet\/entries\/([^/]+)$/,
+    async (req, url, m) => timesheet.updateEntry(decodeURIComponent(m[1]), await json(req)),
+  ],
+  ["DELETE", /^\/api\/timesheet\/entries\/([^/]+)$/, (req, url, m) => timesheet.deleteEntry(decodeURIComponent(m[1]))],
+  [
+    "POST",
+    /^\/api\/timesheet\/entries\/restore$/,
+    async (req) => timesheet.restoreEntry((await json(req)).entry),
   ],
   [
     "DELETE",

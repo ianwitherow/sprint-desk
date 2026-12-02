@@ -84,7 +84,21 @@ function useInvalidateTime() {
     qc.invalidateQueries({ queryKey: ['timesheet'] });
     qc.invalidateQueries({ queryKey: ['weeks'] });
     qc.invalidateQueries({ queryKey: ['timer'] });
+    qc.invalidateQueries({ queryKey: ['entries'] });
   };
+}
+
+/** A week's individual log entries (timer runs, quick logs, grid edits). */
+export const useEntries = (week) => useQuery({ queryKey: ['entries', week], queryFn: () => api(`/api/timesheet/entries?week=${week}`) });
+
+export function useEntryActions() {
+  const invalidate = useInvalidateTime();
+  const note = useMutation({ mutationFn: ({ id, note }) => post(`/api/timesheet/entries/${encodeURIComponent(id)}`, { note }, 'PATCH'), onSettled: invalidate });
+  const hours = useMutation({ mutationFn: ({ id, hours }) => post(`/api/timesheet/entries/${encodeURIComponent(id)}`, { hours }, 'PATCH'), onSettled: invalidate });
+  const remove = useMutation({ mutationFn: (id) => api(`/api/timesheet/entries/${encodeURIComponent(id)}`, { method: 'DELETE' }), onSettled: invalidate });
+  const restore = useMutation({ mutationFn: (entry) => post('/api/timesheet/entries/restore', { entry }), onSettled: invalidate });
+  const update = useMutation({ mutationFn: ({ id, ...body }) => post(`/api/timesheet/entries/${encodeURIComponent(id)}`, body, 'PATCH'), onSettled: invalidate });
+  return { note, hours, update, remove, restore };
 }
 
 /** Sets a cell to an absolute value, updating the open week immediately. */

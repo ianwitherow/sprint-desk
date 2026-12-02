@@ -217,7 +217,7 @@ export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onTogg
   }
   return (
     <div ref={ref} role="tree" aria-label="Sprint items" className="pb-4">
-      <div className="sticky top-0 z-[1] grid grid-cols-[minmax(0,1fr)_68px_150px_36px] border-b border-line bg-panel py-2 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3 backdrop-blur">
+      <div className="paper-soft sticky top-0 z-[1] grid grid-cols-[minmax(0,1fr)_68px_150px_36px] border-b border-line bg-panel py-2 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3 backdrop-blur">
         <span className="pl-[64px]">Work item</span>
         <span>Drive</span>
         <span>State</span>

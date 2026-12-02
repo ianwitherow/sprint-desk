@@ -1,3 +1,4 @@
+import { columnIndex } from './workflow.js';
 import { BookOpen, Bug, ClipboardCheck, Crown, Target, Trophy, TriangleAlert } from 'lucide-react';
 
 const FALLBACK_TYPE_COLORS = {
@@ -121,8 +122,16 @@ export function isFiltering(filters) {
   return filters.hideDone || filters.needsDrive || !!filters.group || !!filters.text.trim();
 }
 
-export function sprintStats(items, types, scope) {
-  const scoped = items.filter((i) => i.inSprint && inScope(scope, i));
+const CONTAINER_TYPES = new Set(['Epic', 'Feature']);
+
+/**
+ * Counts are over the work you actually do: sprint items that aren't Epics/Features and don't have their own
+ * sprint children (a story's tasks count, not the story as well), matching the Board and Focus.
+ */
+export function sprintStats(items, types, scope, columns = []) {
+  const parents = new Set(items.filter((i) => i.inSprint && i.parentId).map((i) => i.parentId));
+  const all = items.filter((i) => i.inSprint && inScope(scope, i));
+  const scoped = all.filter((i) => !CONTAINER_TYPES.has(i.type) && !parents.has(i.id));
   const inSprint = scoped.filter((i) => stateInfo(types, i).category !== 'removed');
   const cats = { todo: 0, doing: 0, done: 0 };
   const byState = {};
@@ -130,11 +139,28 @@ export function sprintStats(items, types, scope) {
     cats[stateInfo(types, i).category]++;
     byState[i.state] = (byState[i.state] || 0) + 1;
   }
+  // Per workflow column (Settings > Workflow), the same buckets as the Board and the Focus tiles.
+  const byColumn = columns.map(() => 0);
+  const columnStates = columns.map(() => ({}));
+  // Items in a state no column covers, so the column counts still add up to the total.
+  const other = {};
+  for (const i of inSprint) {
+    const c = columnIndex(columns, i, types);
+    if (c >= 0) {
+      byColumn[c]++;
+      columnStates[c][i.state] = (columnStates[c][i.state] || 0) + 1;
+    }
+    else other[i.state] = (other[i.state] || 0) + 1;
+  }
   return {
+    byColumn,
+    columnStates,
+    other,
     total: inSprint.length,
     cats,
     byState,
     remaining: inSprint.reduce((s, i) => s + (i.remainingWork || 0), 0),
-    unattached: scoped.reduce((s, i) => s + i.driveLinks.filter((l) => !l.attachments.length).length, 0),
+    // Drive links often sit on stories and Features, so this counts every sprint item.
+    unattached: all.reduce((s, i) => s + i.driveLinks.filter((l) => !l.attachments.length).length, 0),
   };
 }

@@ -47,7 +47,7 @@ export function CopyId({ id, className, inverted = false }) {
   );
 }
 
-const TIP_CLASS = 'z-[90] max-w-xs whitespace-pre-line rounded-lg border border-line-strong bg-raised px-2.5 py-1.5 text-[12px] text-ink shadow-xl shadow-black/20';
+const TIP_CLASS = 'z-[90] max-w-xs whitespace-pre-line [overflow-wrap:anywhere] rounded-lg border border-line-strong bg-raised px-2.5 py-1.5 text-[12px] text-ink shadow-xl shadow-black/20';
 
 /** True when an element's text is cut off by an ellipsis or a line clamp. */
 function isClipped(el) {

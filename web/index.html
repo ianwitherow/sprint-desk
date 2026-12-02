@@ -11,7 +11,15 @@
       const mode = localStorage.getItem('sd:mode') || legacy || 'system';
       const dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.classList.toggle('dark', dark);
-      document.documentElement.dataset.scheme = localStorage.getItem('sd:scheme') || 'graphite';
+      document.documentElement.dataset.scheme = localStorage.getItem('sd:scheme') || 'ember';
+      const texture = localStorage.getItem('sd:texture') || 'none';
+      const textureUrl = localStorage.getItem('sd:textureUrl');
+      document.documentElement.dataset.texture = texture.startsWith('custom:') ? 'custom' : texture;
+      if (texture.startsWith('custom:') && textureUrl) document.documentElement.style.setProperty('--paper-tex', 'url("' + textureUrl + '")');
+      let strengths = {};
+      try { strengths = JSON.parse(localStorage.getItem('sd:textureStrengths') || '{}') || {}; } catch {}
+      const strength = Number((strengths[texture] || {})[dark ? 'dark' : 'light']);
+      document.documentElement.style.setProperty('--texture-strength', (strength >= 10 && strength <= 100 ? strength : dark ? 20 : 100) + '%');
     } catch {}
   </script>
 </head>

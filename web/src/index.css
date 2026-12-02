@@ -172,6 +172,13 @@
   --accent: #d9734f; --accent-ink: #1d0b05; --accent-text: #e8906c; --accent-soft: #35201a;
   --hover: #262422; --select: #30221d; --glow: rgba(217, 115, 79, 0.07);
 }
+/* A soft lift for cards and panels; deeper in dark mode, where light shadows don't show. */
+:root { --card-shadow: 0 1px 2px rgb(60 40 20 / 0.06), 0 8px 20px -10px rgb(60 40 20 / 0.18); }
+.dark { --card-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 24px -10px rgb(0 0 0 / 0.6); }
+@utility shadow-card {
+  box-shadow: var(--card-shadow);
+}
+
 /* @mentions in work item text. */
 .mention { color: var(--accent-text); font-weight: 500; }
 
@@ -181,6 +188,7 @@
 
 /* Texture picked in Settings → Appearance. It replaces the fixed grain overlay. */
 :root[data-texture="fibers"] { --paper-tex: var(--paper-tex-fibers); --grain-opacity: 0; }
+:root[data-texture="custom"] { --grain-opacity: 0; }
 :root[data-texture="cream-pixels"] { --paper-tex: url("/textures/cream-pixels.png"); --grain-opacity: 0; }
 :root[data-texture="cross-scratches"] { --paper-tex: url("/textures/cross-scratches.png"); --grain-opacity: 0; }
 :root[data-texture="brushed-alum"] { --paper-tex: url("/textures/brushed-alum.png"); --grain-opacity: 0; }
@@ -239,10 +247,19 @@ body::after {
   text-transform: lowercase;
   letter-spacing: 0.06em;
 }
-/* The paper texture lives on the surfaces themselves, so it scrolls with the content. Scroll areas take their
-   parent's color so the texture isn't painted twice. */
-:root:not([data-texture="none"]) :is(body, .bg-bg, .bg-panel, .bg-raised, .bg-sunken, .paper-scroll) {
-  background-image: var(--paper-tex);
+/* The texture is on the page and the surfaces marked .paper (the main panels, the item panel, and the sticky
+   headers inside them), not on cards, inputs, chips, menus or dialogs, which sit on top of it. It's painted on the surfaces themselves so it scrolls with the content; scroll areas take their parent's color
+   so it isn't painted twice. */
+/* --texture-strength fades the texture by laying the surface's own color over it (100% = full texture). */
+:root { --texture-strength: 100%; --tex-tint: var(--bg); --tex-cover: calc(100% - var(--texture-strength)); }
+.paper { --tex-tint: var(--panel); }
+/* Text-heavy lists get half the texture so small text stays easy to read. */
+.paper-soft { --tex-tint: var(--panel); --tex-cover: calc(100% - var(--texture-strength) / 2); }
+.paper.bg-sunken { --tex-tint: var(--sunken); }
+:root:not([data-texture="none"]) :is(body, .bg-bg, .paper, .paper-soft, .paper-scroll) {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--tex-tint) var(--tex-cover), transparent), color-mix(in srgb, var(--tex-tint) var(--tex-cover), transparent)),
+    var(--paper-tex);
   background-attachment: local;
 }
 :root:not([data-texture="none"]) .paper-scroll { background-color: inherit; }

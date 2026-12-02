@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import { motion } from 'motion/react';
-import { fmtDate } from '../lib/util.js';
-import { Tip } from './ui.jsx';
+import { cx, fmtDate, sprintUrl } from '../lib/util.js';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+import { IconButton, Skeleton, Tip, useApp } from './ui.jsx';
+import { columnColor, workflowColumns } from '../lib/workflow.js';
 
 const DAY = 86400000;
 
@@ -17,7 +19,9 @@ function sprintDays(start, finish) {
 }
 
 /** Day ruler across the sprint with a "today" marker, and the progress bar with a pace marker under it. */
-function Timeline({ iteration, stats, scopeLabel }) {
+function Timeline({ iteration, stats, scopeLabel, compact }) {
+  const { types, config } = useApp();
+  const columns = workflowColumns(config, types);
   const days = useMemo(() => sprintDays(iteration.startDate, iteration.finishDate), [iteration.startDate, iteration.finishDate]);
   const now = new Date();
   const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
@@ -28,14 +32,18 @@ function Timeline({ iteration, stats, scopeLabel }) {
   const elapsedPct =
     todayUtc < days[0].t ? 0 : todayUtc > days[days.length - 1].t ? 100 : (workdaysDone / Math.max(workdays.length, 1)) * 100;
   const total = Math.max(stats.total, 1);
-  const donePct = (stats.cats.done / total) * 100;
-  const doingPct = (stats.cats.doing / total) * 100;
+  // Done = the last workflow column; the lighter segment is everything past the first column and not yet done.
+  const bc = stats.byColumn || [];
+  const doneN = bc.length ? bc[bc.length - 1] : stats.cats.done;
+  const doingN = bc.length > 2 ? bc.slice(1, -1).reduce((a, b) => a + b, 0) : stats.cats.doing;
+  const donePct = (doneN / total) * 100;
+  const doingPct = (doingN / total) * 100;
   const ahead = donePct >= elapsedPct;
   const n = days.length;
 
   return (
-    <div className="mt-5">
-      <div className="relative h-9">
+    <div className={compact ? 'mt-2' : 'mt-5'}>
+      <div className={cx('relative h-9', compact && 'hidden')}>
         {days.map((d, i) => {
           const left = (i / (n - 1)) * 100;
           const isToday = i === todayIdx;
@@ -71,7 +79,7 @@ function Timeline({ iteration, stats, scopeLabel }) {
       </div>
 
       <Tip content={Object.entries(stats.byState).map(([k, v]) => `${k}: ${v}`).join('\n')} side="bottom">
-        <div className="relative mt-1.5 h-2.5 overflow-hidden rounded-full bg-sunken">
+        <div className={cx('relative overflow-hidden rounded-full bg-sunken', compact ? 'h-1.5' : 'mt-1.5 h-2.5')}>
           <motion.div
             className="absolute inset-y-0 left-0 rounded-full bg-ok"
             initial={{ width: 0 }}
@@ -88,11 +96,24 @@ function Timeline({ iteration, stats, scopeLabel }) {
         </div>
       </Tip>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-ink-2">
+      <div className={cx('flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-ink-2', compact ? 'mt-2' : 'mt-3')}>
         {scopeLabel && <span className="font-medium text-ink">{scopeLabel}:</span>}
-        <Legend color="var(--color-ok)" n={stats.cats.done} label="done" />
-        <Legend color="color-mix(in srgb, var(--color-info) 70%, transparent)" n={stats.cats.doing} label="in progress" />
-        <Legend color="var(--color-sunken)" border n={stats.cats.todo} label="to do" />
+        {columns.map((c, i) =>
+          stats.byColumn[i] ? (
+            <Tip key={c.name + i} content={Object.entries(stats.columnStates?.[i] || {}).map(([st, n]) => `${st}: ${n}`).join('\n')}>
+              <span>
+                <Legend color={columnColor(c, types)} n={stats.byColumn[i]} label={c.name.toLowerCase()} />
+              </span>
+            </Tip>
+          ) : null,
+        )}
+        {Object.entries(stats.other || {}).map(([state, n]) => (
+          <Tip key={state} content={`${state}: ${n}\nNot in any workflow column (Settings > Workflow)`}>
+            <span>
+              <Legend color={Object.values(types || {}).find((t) => t.states?.[state])?.states[state].color || 'var(--color-line-strong)'} n={n} label={state.toLowerCase()} />
+            </span>
+          </Tip>
+        ))}
         {stats.remaining > 0 && (
           <span>
             <b className="font-semibold text-ink tabular-nums">{stats.remaining}</b> hrs remaining
@@ -118,9 +139,73 @@ function Legend({ color, n, label, border }) {
   );
 }
 
-export function SprintHeader({ team, iteration, stats, scopeLabel }) {
+/** Same footprint as the loaded header, so nothing jumps when the sprint arrives. */
+export function SprintHeaderSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading sprint" className="h-[150px]">
+      <Skeleton className="h-3 w-64" />
+      <Skeleton className="mt-3 h-9 w-72" />
+      <div className="mt-6 flex justify-between">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-2.5 w-12" />
+        ))}
+      </div>
+      <Skeleton className="mt-3 h-2 w-full rounded-full" />
+      <div className="mt-4 flex gap-4">
+        <Skeleton className="h-3.5 w-20" />
+        <Skeleton className="h-3.5 w-24" />
+        <Skeleton className="h-3.5 w-16" />
+        <Skeleton className="ml-auto h-3.5 w-64" />
+      </div>
+    </div>
+  );
+}
+
+/** The sprint's name, linking to its taskboard in Azure DevOps. */
+export function SprintLink({ team, iteration, className }) {
+  const { config } = useApp();
+  const url = sprintUrl(config, team, iteration?.path);
+  if (!url) return <span className={className}>{iteration?.name}</span>;
+  return (
+    <Tip content="Open the taskboard in Azure DevOps">
+      <a href={url} target="_blank" rel="noopener noreferrer" className={cx('decoration-1 underline-offset-4 hover:underline', className)}>
+        {iteration.name}
+      </a>
+    </Tip>
+  );
+}
+
+export function SprintHeader({ team, iteration, stats, scopeLabel, compact = false, onToggleCompact }) {
   if (!iteration) return null;
   const status = iteration.timeFrame === 'current' ? 'Current sprint' : iteration.timeFrame === 'past' ? 'Past sprint' : 'Upcoming';
+  const toggle = onToggleCompact && (
+    <IconButton label={compact ? 'Show the full sprint header' : 'Make the sprint header compact'} className="ml-auto size-7" onClick={onToggleCompact}>
+      {compact ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+    </IconButton>
+  );
+  if (compact) {
+    return (
+      <div className="animate-rise">
+        <div className="flex min-w-0 items-center gap-3">
+          {iteration.timeFrame === 'current' && <span className="live-dot size-1.5 shrink-0 rounded-full bg-accent" />}
+          <h1 className="shrink-0 font-display text-[22px] leading-tight font-medium tracking-[-0.01em] text-ink">
+            <SprintLink team={team} iteration={iteration} />
+          </h1>
+          <span className="truncate text-[11px] font-semibold tracking-[0.14em] text-ink-3 uppercase">
+            {team} · {status}
+            {iteration.startDate && (
+              <span className="font-mono tracking-normal normal-case">
+                {' '}
+                · {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
+              </span>
+            )}
+          </span>
+          {toggle}
+        </div>
+        {iteration.startDate ? <Timeline iteration={iteration} stats={stats} scopeLabel={scopeLabel} compact /> : null}
+      </div>
+    );
+  }
   return (
     <div className="animate-rise">
       <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-3">
@@ -131,9 +216,10 @@ export function SprintHeader({ team, iteration, stats, scopeLabel }) {
             · {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
           </span>
         )}
+        {toggle}
       </div>
       <h1 className="mt-1 font-display text-[38px] font-medium leading-[1.05] tracking-[-0.02em] text-ink [font-variation-settings:'opsz'_96,'SOFT'_50]">
-        {iteration.name}
+        <SprintLink team={team} iteration={iteration} />
       </h1>
       {iteration.startDate ? <Timeline iteration={iteration} stats={stats} scopeLabel={scopeLabel} /> : null}
     </div>

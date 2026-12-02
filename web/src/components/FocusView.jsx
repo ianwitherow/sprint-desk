@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Check, ChevronDown, ChevronUp, Pin, Play, Square, X } from 'lucide-react';
 import { usePushes } from '../lib/api.js';
-import { fmtElapsed, fmtHours, itemKey, useNow } from '../lib/time.js';
+import { fmtElapsed, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
 import { cx, displayName, firstName, fmtDate, timeAgo } from '../lib/util.js';
 import { isDone, stateInfo } from '../lib/workitems.js';
 import { columnColor, columnIndex, workflowColumns } from '../lib/workflow.js';
 import { buildCards, hashColor } from './SprintBoard.jsx';
 import { CommitMessage } from './PushFeed.jsx';
+import { SprintLink } from './SprintHeader.jsx';
 import { LogHours, useTimerControl } from './Time.jsx';
 import { Avatar, CopyId, ItemLink, Skeleton, Tip, Truncate, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
@@ -51,7 +52,45 @@ function Dot({ color, className }) {
 }
 
 /** The one item in Now: path, title, live clock, and the three things you do with it. */
-function NowCard({ item, path, group, weekHours, onDone }) {
+const SOURCE_LABEL = { timer: 'timer', checkin: 'timer', quick: 'quick log', grid: 'grid edit' };
+const shortClock = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/** Today's log entries for one item, newest last; one logged in the last minute is highlighted. */
+function TodayEntries({ itemId }) {
+  const week = weekOf();
+  const today = slotOf();
+  const q = useEntries(week);
+  const now = useNow(true, 15000);
+  const key = itemKey(itemId);
+  const list = (q.data?.entries || []).filter((e) => e.key === key && e.source !== 'earlier' && e.changes.some((c) => c.week === week && c.slot === today));
+  if (!list.length) return null;
+  const shown = list.slice(-4);
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+      <span className="opacity-60">Today</span>
+      {list.length > shown.length && <span className="opacity-60">+{list.length - shown.length} earlier ·</span>}
+      {shown.map((e) => {
+        const fresh = now - new Date(e.at).getTime() < 60000;
+        const when = e.start ? `${shortClock(e.start)}-${shortClock(e.end)}` : shortClock(e.at);
+        return (
+          <Tip key={e.id} content={`${SOURCE_LABEL[e.source] || e.source}, ${when}${e.note ? `\n${e.note}` : ''}`}>
+            <span
+              className={cx(
+                'rounded-md px-1.5 py-0.5 font-mono transition-colors duration-1000',
+                fresh ? 'bg-spot text-spot-ink' : e.hours < 0 ? 'bg-bg/10 text-danger' : 'bg-bg/10',
+              )}
+            >
+              {e.hours > 0 ? '+' : '−'}
+              {fmtHours(Math.abs(e.hours))}h <span className="font-sans opacity-80">{SOURCE_LABEL[e.source] || ''}</span>
+            </span>
+          </Tip>
+        );
+      })}
+    </div>
+  );
+}
+
+function NowCard({ item, path, group, weekHours, onDone, onShowLog }) {
   const { types } = useApp();
   const timer = useTimerControl();
   const key = itemKey(item.id);
@@ -96,7 +135,10 @@ function NowCard({ item, path, group, weekHours, onDone }) {
       <div className="relative mt-6 flex flex-wrap items-end gap-4 border-t border-bg/15 pt-5">
         <div className="mr-auto">
           <div className={cx('font-mono text-[52px] leading-none tracking-tight tabular-nums', !running && 'opacity-80')}>{clock}</div>
-          <div className="mt-2 text-[12px] opacity-70">{fmtHours(weekHours)}h logged this week</div>
+          <button type="button" onClick={onShowLog} className="mt-2 text-[12px] opacity-70 hover:underline hover:opacity-100">
+            {fmtHours(weekHours)}h logged this week
+          </button>
+          <TodayEntries itemId={item.id} />
         </div>
         <button
           type="button"
@@ -280,7 +322,7 @@ function FeatureCard({ group, node, cards, onOpen, onFocus }) {
   const done = cards.filter((c) => isDone(types, c.item)).length;
   const parent = node?.parent;
   return (
-    <div className="rounded-2xl border border-line bg-raised p-4">
+    <div className="shadow-card rounded-2xl border border-line bg-raised p-4">
       <div className="flex items-start gap-2.5">
         <span className="mt-2 size-2.5 shrink-0 rounded-[3px]" style={{ background: hashColor(group) }} />
         <div className="min-w-0">
@@ -341,15 +383,24 @@ function FeatureCard({ group, node, cards, onOpen, onFocus }) {
   );
 }
 
-function SprintRing({ iteration, columns, counts }) {
-  const { types } = useApp();
+function SprintRing({ iteration, columns, counts, loading }) {
+  const { types, team } = useApp();
   const w = workdays(iteration);
   const r = 70;
   const c = 2 * Math.PI * r;
   const frac = w ? w.left / Math.max(w.total, 1) : 0;
   return (
-    <section className="rounded-3xl border border-line bg-raised p-5">
-      {w && (
+    <section className="shadow-card rounded-3xl border border-line bg-raised p-5">
+      {(loading || !w) && (
+        <div aria-busy="true" className="flex flex-col items-center">
+          <svg viewBox="0 0 180 180" className="size-[180px] animate-pulse">
+            <circle cx="90" cy="90" r={r} fill="none" stroke="var(--sunken)" strokeWidth="16" />
+          </svg>
+          <Skeleton className="mt-[2px] h-4 w-28" />
+          <Skeleton className="mt-1.5 h-3 w-40" />
+        </div>
+      )}
+      {!loading && w && (
         <div className="flex flex-col items-center">
           <svg viewBox="0 0 180 180" className="size-[180px] -rotate-90">
             <circle cx="90" cy="90" r={r} fill="none" stroke="var(--sunken)" strokeWidth="16" />
@@ -359,7 +410,9 @@ function SprintRing({ iteration, columns, counts }) {
             <div className="font-display text-[44px] leading-none font-medium text-ink">{w.left}</div>
             <div className="mt-1 text-[11.5px] text-ink-3">workdays left</div>
           </div>
-          <div className="text-[14px] font-semibold text-ink">{iteration.name}</div>
+          <div className="text-[14px] font-semibold text-ink">
+            <SprintLink team={team} iteration={iteration} />
+          </div>
           <div className="text-[12px] text-ink-3">
             Day {Math.min(w.done + 1, w.total)} of {w.total} · {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
           </div>
@@ -367,12 +420,16 @@ function SprintRing({ iteration, columns, counts }) {
       )}
       <div className="mt-4 grid grid-cols-2 gap-2">
         {columns.map((col, i) => (
-          <div key={col.name + i} className="rounded-xl bg-sunken px-3 py-2.5">
+          <div key={col.name + i} className="paper rounded-xl bg-sunken px-3 py-2.5">
             <div className="flex items-center gap-1.5 text-[11.5px] text-ink-3">
               <Dot color={columnColor(col, types)} className="size-1.5" />
               <Truncate className="">{col.name}</Truncate>
             </div>
-            <div className="mt-0.5 font-display text-[24px] leading-tight font-medium text-ink">{counts[i]}</div>
+            {loading ? (
+              <Skeleton className="mt-1.5 mb-1 h-5 w-6" />
+            ) : (
+              <div className="mt-0.5 font-display text-[24px] leading-tight font-medium text-ink">{counts[i]}</div>
+            )}
           </div>
         ))}
       </div>
@@ -385,7 +442,7 @@ function TeamFeed({ repo }) {
   const q = usePushes(repo);
   const pushes = (q.data?.pushes || []).filter((p) => !p.refs.every((r) => r.deleted)).slice(0, 5);
   return (
-    <section className="rounded-3xl border border-line bg-raised p-5">
+    <section className="shadow-card rounded-3xl border border-line bg-raised p-5">
       <div className="flex items-baseline gap-2">
         <h2 className="font-display text-[20px] font-medium text-ink">On the team</h2>
         <span className="ml-auto inline-flex items-center gap-1 text-[10.5px] font-semibold tracking-[0.1em] text-ok uppercase">
@@ -449,7 +506,7 @@ function TeamFeed({ repo }) {
   );
 }
 
-export function FocusView({ items, iteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, repo, onOpen, onFocus: swapIn, onDone: markDone }) {
+export function FocusView({ items, iteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, repo, onOpen, onFocus: swapIn, onDone: markDone }) {
   const { types, config, me, unpin } = useApp();
   const timer = useTimerControl();
   // Starting something swaps it into Now; a running clock moves with it, logging the time so far to the old item.
@@ -491,8 +548,11 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
     const i = columnIndex(columns, c.item, types);
     if (i >= 0) counts[i]++;
   }
-  const doing = mine.filter((c) => stateInfo(types, c.item).category === 'doing').length;
-  const todo = mine.filter((c) => stateInfo(types, c.item).category === 'todo').length;
+  // "To do" is the first workflow column, "in progress" the first one holding in-progress states.
+  const stateCat = (name) => Object.values(types || {}).find((t) => t.states?.[name])?.states[name].category;
+  const doingCol = columns.findIndex((c, i) => i > 0 && c.states.some((st) => stateCat(st) === 'InProgress'));
+  const todo = counts[0] || 0;
+  const doing = doingCol >= 0 ? counts[doingCol] : 0;
 
   const nowEntry = focus.now[0];
   const nowItem = nowEntry ? lookupItem(nowEntry.id).item : null;
@@ -537,7 +597,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
         {loading ? (
           <HeroSkeleton />
         ) : nowItem ? (
-          <NowCard item={nowItem} path={pathOf(nowItem)} group={groupFor(nowItem)} weekHours={weekTotals.get(itemKey(nowItem.id)) || 0} onDone={() => onDone(nowItem)} />
+          <NowCard item={nowItem} path={pathOf(nowItem)} group={groupFor(nowItem)} weekHours={weekTotals.get(itemKey(nowItem.id)) || 0} onDone={() => onDone(nowItem)} onShowLog={onShowLog} />
         ) : upNext.length ? (
           <ReadyHero next={upNext} groupFor={groupFor} weekTotal={weekTotal} onStart={startNow} onRemove={unpin} />
         ) : (
@@ -560,7 +620,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
               )}
             </div>
             {shownNext.length ? (
-              <ol className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-raised">
+              <ol className="shadow-card divide-y divide-line overflow-hidden rounded-2xl border border-line bg-raised">
                 {shownNext.map((item, i) => (
                   <ItemContextMenu key={item.id} item={item}>
                   <li className="flex items-center gap-4 px-5 py-3.5">
@@ -616,7 +676,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
       </div>
 
       <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
-        <SprintRing iteration={iteration} columns={columns} counts={counts} />
+        <SprintRing iteration={iteration} columns={columns} counts={counts} loading={dataLoading} />
         <TeamFeed repo={repo} />
       </aside>
     </div>

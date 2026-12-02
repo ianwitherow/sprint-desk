@@ -75,9 +75,20 @@ function readBody(req, limit) {
   });
 }
 
-// The server holds the PAT, so only this machine's browser, on this exact origin, may call it.
+// The server holds the PAT, so only known host names may call it, on this exact origin.
 // Rejecting other host names blocks DNS-rebinding attacks. *.localhost always resolves to this machine
 // (browsers hard-wire it), so names like sprint.localhost are safe. The port varies: none behind IIS.
+// Also allowed: the host name in dashboardUrl (e.g. sprintdesk.local, mapped in the hosts file) and
+// 192.168.x.x addresses, so other devices on the LAN can reach it by IP. Only a literal address
+// counts: a name like 192.168.1.6.evil.com would let DNS rebinding back in.
+const dashboardHost = (() => {
+  try {
+    return new URL(cfg.dashboardUrl).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+})();
+
 function isLocalHost(host) {
   const m = /^([a-z0-9.-]+)(?::\d+)?$/i.exec(host || "");
   if (!m) return false;
@@ -85,7 +96,8 @@ function isLocalHost(host) {
   return (
     name === "localhost" ||
     name === "127.0.0.1" ||
-    name.startsWith("192.168.") ||
+    (dashboardHost !== "" && name === dashboardHost) ||
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(name) ||
     name.endsWith(".localhost")
   );
 }
@@ -341,6 +353,14 @@ async function recentActivity(a, me, iteration, from, kinds, batch) {
   return out;
 }
 
+// Errors from trying an organization and token that aren't saved yet. Never a 401: the page treats those as the saved token failing.
+function placeError(e, org) {
+  if (e.status === 401)
+    return Object.assign(new AdoError(400, `That token doesn't work for the "${org}" organization. Check that it was created there and has every scope listed.`), { code: "pat_invalid" });
+  if (e.status === 404) return new AdoError(400, `No Azure DevOps organization named "${org}".`);
+  return e;
+}
+
 const routes = [
   [
     "GET",
@@ -426,9 +446,7 @@ const routes = [
       // Validate before saving so a typo never replaces a working token or setup.
       const probe = new Ado({ ...current, ...place }, token || null);
       const me = await probe.me().catch((e) => {
-        if (e.code === "pat_rejected") throw Object.assign(new AdoError(400, `That token doesn't work for the "${place.org}" organization.`), { code: "pat_invalid" });
-        if (e.status === 404) throw new AdoError(400, `No Azure DevOps organization named "${place.org}".`);
-        throw e;
+        throw placeError(e, place.org);
       });
       await probe.request(`/_apis/projects/${encodeURIComponent(place.project)}?api-version=7.1`).catch((e) => {
         throw new AdoError(400, e.status === 404 ? `No project named "${place.project}" in ${place.org}.` : e.message);
@@ -442,6 +460,25 @@ const routes = [
   ],
   // Readable before setup is finished, so the connect form can show what's configured.
   ["GET", /^\/api\/connection$/, () => ({ org: loadConfig().org, project: loadConfig().project })],
+  // An organization's projects, for the project list on the connect form and in Settings.
+  // Uses the pasted token if there is one, otherwise the saved one. Needs Project and Team (Read).
+  [
+    "POST",
+    /^\/api\/projects$/,
+    async (req) => {
+      const { pat, org } = JSON.parse((await readBody(req, 16 * 1024)).toString() || "{}");
+      const token = typeof pat === "string" ? pat.trim() : "";
+      const name = typeof org === "string" ? org.trim() : "";
+      if (!name) throw new AdoError(400, "Enter your organization.");
+      if (/\s/.test(token)) throw new AdoError(400, "Paste the token exactly as Azure DevOps showed it.");
+      const probe = new Ado({ ...loadConfig(), org: name }, token || null);
+      const data = await probe.request(`/_apis/projects?$top=1000&api-version=7.1`).catch((e) => {
+        throw placeError(e, name);
+      });
+      const projects = (data.value || []).map((p) => ({ id: p.id, name: p.name, description: p.description || "" }));
+      return { projects: projects.sort((a, b) => a.name.localeCompare(b.name)) };
+    },
+  ],
   // Export and import of hours, notes, Desk lanes and settings.
   ["GET", /^\/api\/backup$/, () => exportData()],
   ["POST", /^\/api\/backup\/inspect$/, async (req) => summarize(JSON.parse((await readBody(req, 50 * 1024 * 1024)).toString() || "{}"))],
@@ -523,6 +560,30 @@ const routes = [
     },
   ],
   ["GET", /^\/api\/token\/scopes$/, () => ado().tokenScopes()],
+  // The same check for a token that isn't saved yet, so the connect form can flag missing scopes before saving.
+  // Organization and project default to the saved ones (a replacement token for the same place).
+  [
+    "POST",
+    /^\/api\/token\/scopes$/,
+    async (req) => {
+      const { pat, org, project } = JSON.parse((await readBody(req, 16 * 1024)).toString() || "{}");
+      const token = typeof pat === "string" ? pat.trim() : "";
+      const current = loadConfig();
+      const place = {
+        org: typeof org === "string" && org.trim() ? org.trim() : current.org,
+        project: typeof project === "string" && project.trim() ? project.trim() : current.project,
+      };
+      if (!place.org || !place.project) throw new AdoError(400, "Enter your organization and project.");
+      if (!token || /\s/.test(token)) throw new AdoError(400, "Paste the token exactly as Azure DevOps showed it.");
+      const sameProject = place.org === current.org && place.project === current.project;
+      const probe = new Ado({ ...current, ...place, team: sameProject ? current.team : "" }, token);
+      // A token that doesn't work at all would fail every check; say that once instead.
+      await probe.me().catch((e) => {
+        throw placeError(e, place.org);
+      });
+      return probe.tokenScopes();
+    },
+  ],
   ["GET", /^\/api\/textures$/, () => listTextures()],
   [
     // Suggests a name for pasted CSS or a link before it's added.

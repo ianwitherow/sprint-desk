@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { Toaster } from 'sonner';
+import { Toaster, toast } from 'sonner';
 import { App } from './App.jsx';
 import './index.css';
 import { redoAction, undoAction } from './lib/undo.js';
@@ -19,12 +19,20 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Any request the server answers with 401 means the PAT is missing or was rejected; App shows the token prompt.
-const onError = (err) => err?.status === 401 && window.dispatchEvent(new CustomEvent('ado:auth', { detail: err.code }));
+// A token that works but lacks a scope gets a 403 scope_missing instead: say so once per scope, not on every refetch.
+const scopeWarned = new Set();
+const onError = (err) => {
+  if (err?.status === 401) window.dispatchEvent(new CustomEvent('ado:auth', { detail: err.code }));
+  if (err?.code === 'scope_missing' && !scopeWarned.has(err.message)) {
+    scopeWarned.add(err.message);
+    toast.error('Your token is missing a scope', { description: err.message, duration: 15000 });
+  }
+};
 
 const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError }),
   mutationCache: new MutationCache({ onError }),
-  defaultOptions: { queries: { refetchOnWindowFocus: false, retry: (n, err) => err?.status !== 401 && n < 1 } },
+  defaultOptions: { queries: { refetchOnWindowFocus: false, retry: (n, err) => err?.status !== 401 && err?.code !== 'scope_missing' && n < 1 } },
 });
 
 // Dropping a file outside a drop target would otherwise navigate the tab to the file.

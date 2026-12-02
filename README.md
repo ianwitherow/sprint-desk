@@ -44,7 +44,7 @@ Setup installs packages, builds the UI, registers the `ado` MCP with Claude Code
 2. **IIS** (Windows). Runs at **http://sprint.localhost** with no port and starts with Windows, before you log in. Needs IIS plus [HttpPlatformHandler](https://www.iis.net/downloads/microsoft/httpplatformhandler) or the .NET Hosting Bundle, and approves one admin prompt.
 3. **Console**. Run `npm start` yourself when you want it.
 
-Open the page and it asks for your **organization** and **project** (or paste any link from your Azure DevOps project to fill both) and your token. Both are checked against Azure DevOps before anything is saved; the token goes to `.env` in this folder (gitignored). The page asks again if the token expires or is revoked. To switch organization or project later, use Settings → Azure DevOps.
+Open the page and it asks for your **organization** (or paste any link from your Azure DevOps project) and your token, then lists the **projects** the token can see to pick from (or fills it in when there's only one). Everything is checked against Azure DevOps before anything is saved; the token goes to `.env` in this folder (gitignored). The page asks again if the token expires or is revoked. To switch organization or project later, use Settings → Azure DevOps.
 
 Run setup again any time to change how it runs. `npm run setup -- --remove-startup` removes the login entry; `scripts/remove-iis.ps1` (elevated) removes the IIS site. Non-interactive: `npm run setup -- --yes --mode=login|iis|console`.
 

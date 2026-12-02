@@ -1,15 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, KeyRound, Loader2, Moon, Sun, X } from 'lucide-react';
+import { CircleAlert, CircleCheck, ExternalLink, KeyRound, Loader2, Moon, RefreshCw, Sun, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api.js';
-import { displayName } from '../lib/util.js';
+import { cx, displayName } from '../lib/util.js';
+import { Picker } from './Picker.jsx';
 import { Button, IconButton } from './ui.jsx';
 
-const SCOPES = ['Work Items: Read & Write', 'Code: Read', 'Project and Team: Read'];
+// Keep in step with tokenScopes() in lib/ado.js (ids are its check ids) and the README.
+const SCOPES = [
+  { label: 'Work Items: Read & Write', ids: ['work-read', 'work-write'] },
+  { label: 'Code: Read', ids: ['code'] },
+  { label: 'Project and Team: Read', ids: ['project'] },
+  { label: 'Release: Read', ids: ['release'] },
+  { label: 'Wiki: Read', ids: ['wiki'] },
+];
+
+/** ok, missing, or unknown (not checked yet) for one scope, from the server's check results. */
+function scopeState(scope, results) {
+  const found = scope.ids.map((id) => results.find((r) => r.id === id));
+  if (!found.length || found.some((r) => !r)) return 'unknown';
+  return found.every((r) => r.ok) ? 'ok' : 'missing';
+}
 const tokensUrl = (org) => (org ? `https://dev.azure.com/${encodeURIComponent(org)}/_usersSettings/tokens` : 'https://aex.dev.azure.com/');
 const INPUT = 'mt-1.5 h-10 w-full rounded-lg border border-line-strong bg-panel px-3 text-[13px] outline-none focus:border-accent-text';
+const BOX = cx(INPUT, 'flex items-center gap-2');
 
 /** Organization and project from a pasted Azure DevOps link (dev.azure.com/org/project or org.visualstudio.com/project). */
 export function parsePlace(text) {
@@ -21,23 +37,147 @@ export function parsePlace(text) {
   return null;
 }
 
-/** Organization and project inputs; pasting a link into either fills both. */
-function PlaceFields({ place, onChange }) {
-  const set = (key) => (e) => {
-    const parsed = parsePlace(e.target.value);
-    onChange(parsed ? { org: parsed.org, project: parsed.project || place.project } : { ...place, [key]: e.target.value });
-  };
+/** Typing into the organization or project field; a pasted Azure DevOps link fills both. */
+function typed(place, key, text) {
+  const parsed = parsePlace(text);
+  return parsed ? { org: parsed.org, project: parsed.project || place.project } : { ...place, [key]: text };
+}
+
+function OrgField({ place, onChange, autoFocus }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <label className="block text-[12.5px] font-medium">
-        Organization
-        <input value={place.org} onChange={set('org')} spellCheck={false} placeholder="your-org, or paste a link" className={INPUT} />
-      </label>
-      <label className="block text-[12.5px] font-medium">
-        Project
-        <input value={place.project} onChange={set('project')} spellCheck={false} placeholder="Project name" className={INPUT} />
-      </label>
-    </div>
+    <label className="block text-[12.5px] font-medium">
+      Organization
+      <input
+        value={place.org}
+        onChange={(e) => onChange(typed(place, 'org', e.target.value))}
+        autoFocus={autoFocus}
+        spellCheck={false}
+        placeholder="your-org, or paste any link from your project"
+        className={INPUT}
+      />
+    </label>
+  );
+}
+
+/**
+ * The organization's projects from Azure DevOps, using the pasted token (or the saved one when token is null).
+ * Waits for typing to settle. status: idle (nothing to ask yet), loading, ready or error.
+ */
+function useProjects(org, token) {
+  const [state, setState] = useState({ status: 'idle', projects: [], error: '' });
+  useEffect(() => {
+    const o = org.trim();
+    const pat = token?.trim() ?? '';
+    if (!o || (token !== null && !pat)) {
+      setState({ status: 'idle', projects: [], error: '' });
+      return;
+    }
+    const ctl = new AbortController();
+    setState((s) => ({ ...s, status: 'loading', error: '' }));
+    const t = setTimeout(() => {
+      api('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ org: o, pat }), signal: ctl.signal })
+        .then((r) => setState({ status: 'ready', projects: r.projects || [], error: '' }))
+        .catch((e) => !ctl.signal.aborted && setState({ status: 'error', projects: [], error: e.message }));
+    }, 400);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [org, token]);
+  return state;
+}
+
+/**
+ * Which scopes a pasted token has, checked against Azure DevOps before it's saved. Empty org/project mean the saved ones.
+ * status: idle, checking (keeps the last results), done or error. recheck() runs it again, e.g. after editing the token.
+ */
+function useScopeCheck(pat, org, project, enabled) {
+  const [state, setState] = useState({ status: 'idle', scopes: [], error: '' });
+  const [run, setRun] = useState(0);
+  useEffect(() => {
+    if (!enabled) {
+      setState({ status: 'idle', scopes: [], error: '' });
+      return;
+    }
+    const ctl = new AbortController();
+    setState((s) => ({ ...s, status: 'checking', error: '' }));
+    const t = setTimeout(() => {
+      api('/api/token/scopes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pat: pat.trim(), org, project }), signal: ctl.signal })
+        .then((r) => setState({ status: 'done', scopes: r.scopes || [], error: '' }))
+        .catch((e) => !ctl.signal.aborted && setState({ status: 'error', scopes: [], error: e.message }));
+    }, 400);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [pat, org, project, enabled, run]);
+  return { ...state, recheck: () => setRun((n) => n + 1) };
+}
+
+/**
+ * Project, picked from what the token can see: a fixed value when there's only one, a list when there are several.
+ * Falls back to typing the name if the list can't be loaded, so setup never gets stuck.
+ */
+function ProjectField({ place, onChange, list, idleText }) {
+  const names = list.projects.map((p) => p.name);
+  // Once the list arrives, settle on a name from it: the only one, or the typed/linked one in its real casing.
+  useEffect(() => {
+    if (list.status !== 'ready' || !names.length) return;
+    const want = place.project.trim().toLowerCase();
+    const next = names.length === 1 ? names[0] : names.find((n) => n.toLowerCase() === want) || '';
+    if (next !== place.project) onChange({ ...place, project: next });
+  }, [list]);
+
+  const label = <span className="block text-[12.5px] font-medium">Project</span>;
+  if (list.status === 'idle' || list.status === 'loading') {
+    return (
+      <div>
+        {label}
+        <div className={cx(BOX, 'text-ink-3')}>
+          {list.status === 'loading' ? (
+            <>
+              <Loader2 size={14} className="animate-spin" /> Loading projects...
+            </>
+          ) : (
+            idleText
+          )}
+        </div>
+      </div>
+    );
+  }
+  if (list.status === 'ready' && names.length === 1) {
+    return (
+      <div>
+        {label}
+        <div className={BOX}>
+          <span className="min-w-0 flex-1 truncate">{names[0]}</span>
+          <span className="shrink-0 text-[11.5px] text-ink-3">The only project you can see</span>
+        </div>
+      </div>
+    );
+  }
+  if (list.status === 'ready' && names.length > 1) {
+    return (
+      <div>
+        {label}
+        <Picker
+          value={place.project}
+          onSelect={(name) => onChange({ ...place, project: name })}
+          width="max(var(--radix-popover-trigger-width), 280px)"
+          placeholder="Search projects..."
+          triggerClassName="mt-1.5 w-full !h-10 !border-line-strong !bg-panel"
+          trigger={place.project ? <span className="text-ink">{place.project}</span> : <span className="text-ink-3">Choose a project ({names.length})</span>}
+          groups={[{ heading: `Projects in ${place.org.trim()}`, items: list.projects.map((p) => ({ value: p.name, label: p.name, hint: p.description || null })) }]}
+        />
+      </div>
+    );
+  }
+  return (
+    <label className="block text-[12.5px] font-medium">
+      Project
+      <input value={place.project} onChange={(e) => onChange(typed(place, 'project', e.target.value))} spellCheck={false} placeholder="Project name" className={INPUT} />
+      <span className="mt-1.5 block text-[12px] font-normal text-danger">{list.error || `No projects in ${place.org.trim()} that this token can see.`}</span>
+    </label>
   );
 }
 
@@ -53,6 +193,12 @@ export function PatForm({ reason, onDone }) {
       .then((c) => setPlace((p) => ({ org: p.org || c.org || '', project: p.project || c.project || '' })))
       .catch(() => {});
   }, []);
+  // Projects come from the pasted token, so the project field fills in once org and token are there.
+  const projects = useProjects(askPlace ? place.org : '', pat);
+  // Then the token's scopes, so a missing one shows up here rather than as failures after connecting.
+  const canCheck = !!pat.trim() && (!askPlace || (projects.status === 'ready' && !!place.project.trim()));
+  const check = useScopeCheck(pat, askPlace ? place.org : '', askPlace ? place.project : '', canCheck);
+  const missing = SCOPES.filter((s) => scopeState(s, check.scopes) === 'missing');
 
   const submit = async (e) => {
     e.preventDefault();
@@ -84,12 +230,12 @@ export function PatForm({ reason, onDone }) {
         {reason === 'pat_rejected'
           ? 'Azure DevOps rejected the saved personal access token. It may have expired or been revoked. Paste a new one to keep going.'
           : askPlace
-            ? 'Tell Sprint Desk where your work lives and paste a personal access token. Both are checked against Azure DevOps; the token is saved to this app\'s .env file on your machine.'
+            ? 'Enter your organization and paste a personal access token, then pick the project. The token is checked against Azure DevOps and saved to this app\'s .env file on your machine.'
             : 'Paste a personal access token. It is checked against Azure DevOps, then saved to this app\'s .env file on your machine.'}
       </p>
       {askPlace && (
         <div className="mt-4">
-          <PlaceFields place={place} onChange={setPlace} />
+          <OrgField place={place} onChange={setPlace} autoFocus />
         </div>
       )}
       <ol className="mt-4 space-y-1.5 text-[13px] text-ink-2">
@@ -100,11 +246,21 @@ export function PatForm({ reason, onDone }) {
           </a>
         </li>
         <li>
-          2. Give it these scopes:
+          2. Under Scopes, choose <strong className="font-medium text-ink">Custom defined</strong> and <strong className="font-medium text-ink">Show all scopes</strong>, then select:
           <span className="mt-1.5 flex flex-wrap gap-1.5">
-            {SCOPES.map((s) => (
-              <span key={s} className="rounded-md bg-sunken px-2 py-0.5 text-[12px] text-ink-2">{s}</span>
-            ))}
+            {SCOPES.map((s) => {
+              const state = scopeState(s, check.scopes);
+              return (
+                <span
+                  key={s.label}
+                  className={cx('inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[12px]', state === 'missing' ? 'bg-warn-soft text-ink' : 'bg-sunken text-ink-2')}
+                >
+                  {state === 'ok' && <CircleCheck size={12} className="text-ok" />}
+                  {state === 'missing' && <CircleAlert size={12} className="text-warn" />}
+                  {s.label}
+                </span>
+              );
+            })}
           </span>
         </li>
       </ol>
@@ -112,7 +268,7 @@ export function PatForm({ reason, onDone }) {
       <input
         id="pat"
         type="password"
-        autoFocus
+        autoFocus={!askPlace}
         autoComplete="off"
         spellCheck={false}
         value={pat}
@@ -120,11 +276,41 @@ export function PatForm({ reason, onDone }) {
         placeholder="Paste token"
         className="mt-1.5 h-10 w-full rounded-lg border border-line-strong bg-panel px-3 font-mono text-[13px] outline-none focus:border-accent-text"
       />
+      {askPlace && (
+        <div className="mt-4">
+          <ProjectField place={place} onChange={setPlace} list={projects} idleText={place.org.trim() ? 'Fills in once you paste your token' : 'Fills in once you enter your organization and token'} />
+        </div>
+      )}
+      {check.status === 'checking' && (
+        <p className="mt-3 flex items-center gap-1.5 text-[12.5px] text-ink-3">
+          <Loader2 size={13} className="animate-spin" /> Checking what this token can do...
+        </p>
+      )}
+      {check.status === 'error' && <p className="mt-3 text-[12.5px] text-danger">{check.error}</p>}
+      {check.status === 'done' && missing.length === 0 && (
+        <p className="mt-3 flex items-center gap-1.5 text-[12.5px] text-ok">
+          <CircleCheck size={13} /> This token has every scope Sprint Desk uses.
+        </p>
+      )}
+      {check.status === 'done' && missing.length > 0 && (
+        <div className="mt-3 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px] text-ink">
+          This token is missing <strong className="font-medium">{missing.map((s) => s.label).join(', ')}</strong>. In Azure DevOps, edit the token and add{' '}
+          {missing.length === 1 ? 'it' : 'them'}. The token itself stays the same, so there's nothing to paste again.
+          <span className="mt-1.5 flex items-center gap-3">
+            <a href={tokensUrl(place.org)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-accent-text hover:underline">
+              Open your tokens <ExternalLink size={11} />
+            </a>
+            <Button type="button" size="sm" variant="ghost" onClick={check.recheck}>
+              <RefreshCw size={13} /> Check again
+            </Button>
+          </span>
+        </div>
+      )}
       {error && <p className="mt-2 text-[12.5px] text-danger">{error}</p>}
       <div className="mt-5 flex justify-end">
         <Button variant="primary" type="submit" disabled={!pat.trim() || (askPlace && (!place.org.trim() || !place.project.trim())) || busy}>
           {busy && <Loader2 size={14} className="animate-spin" />}
-          {busy ? 'Checking...' : 'Save and connect'}
+          {busy ? 'Checking...' : check.status === 'done' && missing.length > 0 ? 'Connect anyway' : 'Save and connect'}
         </Button>
       </div>
     </form>
@@ -197,9 +383,14 @@ export function ConnectionSettings({ config, onDirty }) {
     );
   }, [dirty, place.org, place.project]);
   useEffect(() => () => onDirty?.(null), []);
+  // Settings already has a working token, so the list comes from the saved one.
+  const projects = useProjects(place.org, null);
   return (
     <div>
-      <PlaceFields place={place} onChange={setPlace} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <OrgField place={place} onChange={setPlace} />
+        <ProjectField place={place} onChange={setPlace} list={projects} idleText="Enter the organization first" />
+      </div>
       <p className="mt-2 text-[12px] text-ink-3">Your token must have access to the organization. Choosing a different project clears your team.</p>
     </div>
   );

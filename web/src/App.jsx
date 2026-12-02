@@ -73,9 +73,15 @@ export function App() {
   const teams = useTeams(ready).data || [];
   const [team, setTeam] = useState('');
   const [iterationId, setIterationId] = useState('');
-  const teamIterations = useIterations(team).data || NO_ITERATIONS;
+  const iterationsQ = useIterations(team);
+  const teamIterations = iterationsQ.data || NO_ITERATIONS;
   // The team's sprints plus a Backlog entry, so the unscheduled work can be browsed like a sprint.
-  const iterations = useMemo(() => (teamIterations.length ? [...teamIterations, BACKLOG_ITERATION] : teamIterations), [teamIterations]);
+  // A team with no sprints at all gets just the Backlog, once its sprint list has come back (not while it loads).
+  const iterationsSettled = !iterationsQ.isPending;
+  const iterations = useMemo(
+    () => (teamIterations.length || iterationsSettled ? [...teamIterations, BACKLOG_ITERATION] : teamIterations),
+    [teamIterations, iterationsSettled],
+  );
   const sprintQ = useSprint(team, iterationId);
   const loaded = sprintQ.data?.items || NO_ITEMS;
   // In the backlog, work the workflow already counts as done is dropped, unless open work sits under it.
@@ -223,8 +229,12 @@ export function App() {
     setFull(false);
   }, []);
 
+  // Until config loads, the full-page connect form handles a missing or rejected token. A 401 from then
+  // (the startup "setup needed" itself) must not queue the dialog, or it pops up right after connecting.
+  const hasConfig = useRef(false);
+  hasConfig.current = !!config;
   useEffect(() => {
-    const onAuth = (e) => setPat({ open: true, reason: e.detail });
+    const onAuth = (e) => hasConfig.current && setPat({ open: true, reason: e.detail });
     window.addEventListener('ado:auth', onAuth);
     return () => window.removeEventListener('ado:auth', onAuth);
   }, []);

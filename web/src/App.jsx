@@ -648,7 +648,7 @@ export function App() {
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
   if (configQ.isError) {
-    if (configQ.error.status === 401) return <PatSetup reason={configQ.error.code} />;
+    if (configQ.error.status === 401) return <PatSetup reason={configQ.error.code} dark={theme.dark} onTheme={theme.toggleDark} />;
     return <Setup error={configQ.error} />;
   }
   const actions = [

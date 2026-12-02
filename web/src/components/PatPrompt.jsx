@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, KeyRound, Loader2, X } from 'lucide-react';
+import { ExternalLink, KeyRound, Loader2, Moon, Sun, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api.js';
 import { displayName } from '../lib/util.js';
@@ -131,11 +131,16 @@ export function PatForm({ reason, onDone }) {
   );
 }
 
-/** Full-page prompt when there is no working token at startup. */
-export function PatSetup({ reason }) {
+/** Full-page prompt when there is no working token at startup. The top bar isn't there yet, so it carries its own light/dark switch. */
+export function PatSetup({ reason, dark, onTheme }) {
   return (
     <div className="relative z-[1] flex h-full items-center justify-center p-6">
-      <div className="w-full max-w-lg animate-rise rounded-2xl border border-line-strong bg-panel p-8 shadow-2xl">
+      <div className="relative w-full max-w-lg animate-rise rounded-2xl border border-line-strong bg-panel p-8 shadow-2xl">
+        {onTheme && (
+          <IconButton label={dark ? 'Light mode' : 'Dark mode'} onClick={onTheme} className="absolute top-4 right-4">
+            {dark ? <Sun size={17} /> : <Moon size={17} />}
+          </IconButton>
+        )}
         <PatForm reason={reason} />
       </div>
     </div>

@@ -6,7 +6,7 @@ import { ALL_REPOS, FAVORITE_REPOS, api, useConfig, useFocus, useItems, useItera
 import { targetState, workflowColumns } from './lib/workflow.js';
 import { fmtHours, itemKey, useWeek, useWeekTotals, weekOf } from './lib/time.js';
 import { branchName, cx, displayName, load, save } from './lib/util.js';
-import { childrenMap, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
+import { childrenMap, isDone, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
 import { AppContext, Button, Empty } from './components/ui.jsx';
 import { TopBar } from './components/TopBar.jsx';
@@ -27,6 +27,7 @@ import { FocusView } from './components/FocusView.jsx';
 import { PersonPicker } from './components/PersonPicker.jsx';
 import { ReleaseNoteDialog } from './components/ReleaseNote.jsx';
 import { sessionsByItem, useSessions } from './components/Sessions.jsx';
+import { record } from './lib/undo.js';
 
 const EMPTY_FOCUS = { now: [], next: [], log: [] };
 // Now holds the focused item plus up to two more; anything past that moves to the top of Up next.
@@ -38,6 +39,9 @@ function capNow(lanes, keepId) {
   return over;
 }
 const EMPTY_PEOPLE = [];
+const NO_ITERATIONS = [];
+const NO_ITEMS = [];
+const BACKLOG_ITERATION = { id: 'backlog', name: 'Team backlog', timeFrame: 'backlog', startDate: null, finishDate: null };
 const hashId = () => Number(location.hash.match(/^#item=(\d+)$/)?.[1]) || null;
 // The URL holds what you're looking at, so Back/Forward work and a copied link opens the same place:
 // ?view=focus|board|tree|week[-full] &team= &sprint=<name, when not the current one> &column=<workflow column> #item=<id>
@@ -53,6 +57,10 @@ function isTyping(e) {
   return e.target.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"]:not(aside)');
 }
 
+const LANE_NAME = { now: 'Now', next: 'Up next' };
+const laneIds = (f) => ({ now: f.now.map((e) => e.id), next: f.next.map((e) => e.id) });
+const bumpedNotice = (bumped) => (bumped.length ? { title: `Moved ${bumped.map((x) => `#${x}`).join(', ')} to Up next`, description: `Now holds up to ${NOW_LIMIT} items.` } : null);
+
 export function App() {
   const qc = useQueryClient();
   const configQ = useConfig();
@@ -65,9 +73,20 @@ export function App() {
   const teams = useTeams(ready).data || [];
   const [team, setTeam] = useState('');
   const [iterationId, setIterationId] = useState('');
-  const iterations = useIterations(team).data || [];
+  const teamIterations = useIterations(team).data || NO_ITERATIONS;
+  // The team's sprints plus a Backlog entry, so the unscheduled work can be browsed like a sprint.
+  const iterations = useMemo(() => (teamIterations.length ? [...teamIterations, BACKLOG_ITERATION] : teamIterations), [teamIterations]);
   const sprintQ = useSprint(team, iterationId);
-  const items = sprintQ.data?.items || [];
+  const loaded = sprintQ.data?.items || NO_ITEMS;
+  // In the backlog, work the workflow already counts as done is dropped, unless open work sits under it.
+  const items = useMemo(() => {
+    if (iterationId !== 'backlog') return loaded;
+    const byId = new Map(loaded.map((i) => [i.id, i]));
+    const open = loaded.filter((i) => i.inSprint && !isDone(types, i));
+    const above = new Set();
+    for (const i of open) for (let p = byId.get(i.parentId); p && !above.has(p.id); p = byId.get(p.parentId)) above.add(p.id);
+    return loaded.filter((i) => open.includes(i) || above.has(i.id)).map((i) => (i.inSprint && isDone(types, i) ? { ...i, inSprint: false } : i));
+  }, [loaded, iterationId, types]);
   const iteration = sprintQ.data?.iteration || iterations.find((i) => i.id === iterationId);
 
   const reposQ = useRepos(ready);
@@ -277,23 +296,20 @@ export function App() {
     },
     [items],
   );
-  // Says which items left Now for Up next to make room, with Undo.
-  const bumpedToast = useCallback(
-    (bumped) => {
-      if (!bumped.length) return;
-      const before = { now: focus.now.map((e) => e.id), next: focus.next.map((e) => e.id) };
-      toast(`Moved ${bumped.map((x) => `#${x}`).join(', ')} to Up next`, {
-        description: `Now holds up to ${NOW_LIMIT} items.`,
-        action: { label: 'Undo', onClick: () => saveFocus.mutate(before) },
-      });
+  // Every change to the lanes is one undoable step. `notice` also shows a toast for it with Undo.
+  const saveLanes = useCallback(
+    (lanes, label, notice) => {
+      const before = laneIds(focus);
+      saveFocus.mutate(lanes);
+      record(label, { undo: () => saveFocus.mutate(before), redo: () => saveFocus.mutate(lanes) }, notice);
     },
     [focus, saveFocus],
   );
   // The item just added to Now behind the current focus, so the Focus view can offer the switch instead of making it.
   const [nowAdded, setNowAdded] = useState(null);
-  /** Puts id in a lane (moving it if it is already pinned), before beforeId or at the end. */
+  /** Puts id in a lane (moving it if it is already pinned), before beforeId or at the end. `notice` toasts the change. */
   const pin = useCallback(
-    (id, lane, beforeId = null) => {
+    (id, lane, beforeId = null, { notice = false } = {}) => {
       if (beforeId === id) return;
       const cover = focusInherited.get(id);
       if (cover && !focusLane.has(id)) {
@@ -309,16 +325,18 @@ export function App() {
       const at = beforeId == null ? -1 : target.indexOf(beforeId);
       at >= 0 ? target.splice(at, 0, id) : target.push(id);
       const bumped = capNow(lanes, id);
-      saveFocus.mutate(lanes);
+      const from = focusLane.get(id);
+      const label = from === lane ? `Reordered ${LANE_NAME[lane]}` : `${from ? 'Moved' : 'Pinned'} #${id} to ${LANE_NAME[lane]}`;
+      saveLanes(lanes, label, bumpedNotice(bumped) || (notice ? {} : null));
       if (lane === 'now' && focus.now.length && !focus.now.some((e) => e.id === id)) setNowAdded({ id, at: Date.now() });
       if (merged.length) toast(`Folded ${merged.join(', ')} into #${id}`, { description: 'They are covered by the parent now.' });
-      bumpedToast(bumped);
     },
-    [focus, focusLane, focusInherited, descendantsOf, saveFocus, bumpedToast],
+    [focus, focusLane, focusInherited, descendantsOf, saveLanes],
   );
   const unpin = useCallback(
-    (id) => saveFocus.mutate({ now: focus.now.map((e) => e.id).filter((x) => x !== id), next: focus.next.map((e) => e.id).filter((x) => x !== id) }),
-    [focus, saveFocus],
+    (id, { notice = false } = {}) =>
+      saveLanes({ now: focus.now.map((e) => e.id).filter((x) => x !== id), next: focus.next.map((e) => e.id).filter((x) => x !== id) }, `Unpinned #${id}`, notice ? {} : null),
+    [focus, saveLanes],
   );
   // Focus view: make an item the focus (first in Now). The previous focus stays in Now behind it.
   const focusOn = useCallback(
@@ -333,10 +351,9 @@ export function App() {
       const keep = (x) => x !== id && !absorbed.has(x);
       const lanes = { now: [id, ...focus.now.map((e) => e.id).filter(keep)], next: focus.next.map((e) => e.id).filter(keep) };
       const bumped = capNow(lanes, id);
-      saveFocus.mutate(lanes);
-      bumpedToast(bumped);
+      saveLanes(lanes, `Focused on #${id}`, bumpedNotice(bumped));
     },
-    [focus, focusLane, focusInherited, descendantsOf, saveFocus, bumpedToast],
+    [focus, focusLane, focusInherited, descendantsOf, saveLanes],
   );
   const setItemState = useSetState();
   // Moves the Now item to a workflow column (by default the Focus finish column) and takes it out of Now.
@@ -350,22 +367,21 @@ export function App() {
         toast.error(`"${col?.name || 'That column'}" has no state for a ${item.type}`, { description: 'Check Settings → Workflow.' });
         return;
       }
-      const before = { state: item.state, now: focus.now.map((e) => e.id), next: focus.next.map((e) => e.id) };
+      const before = { state: item.state, ...laneIds(focus) };
+      const after = { now: before.now.filter((x) => x !== item.id), next: before.next };
       setItemState.mutate(
         { id: item.id, state },
         {
           onSuccess: () => {
-            saveFocus.mutate({ now: before.now.filter((x) => x !== item.id), next: before.next });
-            toast.success(`#${item.id} moved to ${state}`, {
-              description: item.title,
-              action: {
-                label: 'Undo',
-                onClick: () => {
-                  setItemState.mutate({ id: item.id, state: before.state });
-                  saveFocus.mutate({ now: before.now, next: before.next });
-                },
+            saveFocus.mutate(after);
+            record(
+              `Moved #${item.id} to ${state}`,
+              {
+                undo: () => (setItemState.mutate({ id: item.id, state: before.state }), saveFocus.mutate({ now: before.now, next: before.next })),
+                redo: () => (setItemState.mutate({ id: item.id, state }), saveFocus.mutate(after)),
               },
-            });
+              { title: `#${item.id} moved to ${state}`, description: item.title },
+            );
           },
           onError: (e) => toast.error(`Couldn't mark #${item.id} ${state}`, { description: e.message }),
         },
@@ -376,15 +392,8 @@ export function App() {
 
   const togglePin = useCallback(
     (id, lane) => {
-      if (focusLane.get(id) === lane) {
-        unpin(id);
-        toast(`Unpinned #${id}`);
-      } else if (focusInherited.has(id) && !focusLane.has(id)) {
-        pin(id, lane);
-      } else {
-        pin(id, lane);
-        toast(`#${id} pinned to ${lane === 'now' ? 'Now' : 'Next'}`);
-      }
+      if (focusLane.get(id) === lane) unpin(id, { notice: true });
+      else pin(id, lane, null, { notice: !(focusInherited.has(id) && !focusLane.has(id)) });
     },
     [focusLane, focusInherited, pin, unpin],
   );
@@ -840,6 +849,7 @@ export function App() {
                   onOpen={openItem}
                   onToggle={toggle}
                   onCopyBranch={copyBranch}
+                  iteration={iteration}
                 />
               )}
             </div>

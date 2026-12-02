@@ -8,6 +8,7 @@ import { NewMark } from './Feed.jsx';
 import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { StateMenu } from './StateMenu.jsx';
+import { AddChild } from './AddChild.jsx';
 
 const INDENT = 22;
 
@@ -85,7 +86,7 @@ function DriveCell({ item }) {
   );
 }
 
-const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle, onCopyBranch }) {
+const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle, onCopyBranch, iteration }) {
   const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
   const { item, depth, hasKids, open } = row;
   const lane = focusLane?.get(item.id);
@@ -145,7 +146,7 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
           <span className="w-[22px] shrink-0" />
         )}
         <TypeIcon type={item.type} size={12} />
-        <span className="shrink-0 font-mono text-[11.5px] text-ink-2 tabular-nums">{item.id}</span>
+        <span className="wi-id shrink-0 font-mono text-[11.5px] text-ink-2 tabular-nums">{item.id}</span>
         {lane && (
           <Tip content={lane === 'now' ? 'Pinned to Now' : 'Queued in Next'}>
             <Pin size={12} className={cx('shrink-0 -rotate-45', lane === 'now' ? 'fill-accent-text text-accent-text' : 'text-ink-3')} />
@@ -164,7 +165,8 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
           {item.title}
         </Truncate>
         <SessionBadge entries={sessionsIdx?.get(item.id)} />
-        <span className={cx('ml-auto hidden shrink-0 items-center gap-0.5 pl-2 group-hover:flex', selected && 'flex')}>
+        <span className={cx('ml-auto hidden shrink-0 items-center gap-0.5 pl-2 group-hover:flex has-[[data-state=open]]:flex', selected && 'flex')}>
+          <AddChild parent={item} iteration={iteration} />
           {!cover && (
             <IconButton
               label={lane === 'now' ? 'Unpin (n)' : 'Pin to Now (n)'}
@@ -199,7 +201,7 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
   );
 });
 
-export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems }) {
+export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration }) {
   const ref = useRef(null);
   const hasRows = rows.length > 0;
   useEffect(() => {
@@ -241,6 +243,7 @@ export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onTogg
             onOpen={onOpen}
             onToggle={onToggle}
             onCopyBranch={onCopyBranch}
+            iteration={iteration}
           />
         ))}
       </div>

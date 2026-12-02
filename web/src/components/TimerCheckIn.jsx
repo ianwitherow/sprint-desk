@@ -4,6 +4,8 @@ import { Bot, GitBranch, Moon, Pencil, Play, Trash2, X } from 'lucide-react';
 import { fmtElapsed, useTimerActivity } from '../lib/time.js';
 import { cx } from '../lib/util.js';
 import { Button, IconButton } from './ui.jsx';
+import { MathInput } from './MathInput.jsx';
+import { evalMath } from '../lib/math.js';
 
 const clock = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const ACTIVITY_ICON = { push: GitBranch, claude: Bot, ado: Pencil };
@@ -129,19 +131,18 @@ export function TimerCheckIn({ open, timer, title, sleep, switchTargets, onStill
                 className="mt-2 flex items-center gap-2"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (Number(hours) > 0) onLogHours(Number(hours));
+                  if (evalMath(hours) > 0) onLogHours(evalMath(hours));
                 }}
               >
-                <input
-                  inputMode="decimal"
+                <MathInput
                   value={hours}
-                  onChange={(e) => setHours(e.target.value.replace(/[^\d.]/g, ''))}
+                  onValue={setHours}
                   placeholder="1.5"
                   aria-label="Hours to log"
                   className="h-8 w-20 rounded-lg border border-line-strong bg-panel px-2 font-mono text-[13px] outline-none placeholder:text-ink-3 focus:border-accent-text"
                 />
                 <span className="text-[12.5px] text-ink-3">hours</span>
-                <Button size="sm" type="submit" disabled={!(Number(hours) > 0)}>
+                <Button size="sm" type="submit" disabled={!(evalMath(hours) > 0)}>
                   Log and stop
                 </Button>
               </form>

@@ -145,7 +145,7 @@ function HashTextarea({ value, onChange, candidates }) {
               className={cx('flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px]', i === index && 'bg-hover')}
             >
               <TypeIcon type={c.type} size={10} />
-              <span className="w-[60px] shrink-0 font-mono text-[12px] text-ink-2">#{c.id}</span>
+              <span className="wi-id w-[60px] shrink-0 font-mono text-[12px] text-ink-2">#{c.id}</span>
               <Truncate className="min-w-0 flex-1 text-ink">{c.title}</Truncate>
               {c.reason && <span className="shrink-0 rounded bg-sunken px-1.5 text-[10.5px] text-ink-3">{c.reason}</span>}
             </li>

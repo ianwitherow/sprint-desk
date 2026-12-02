@@ -3,6 +3,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { useQueryClient } from '@tanstack/react-query';
 import { AtSign, Bell, BellOff, CircleCheck, ListMinus, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { record } from '../lib/undo.js';
 import { attachmentUrl, useFeed, useFeedActions, useSaveConfig } from '../lib/api.js';
 import { TAB_ID, announceNew, askOnFirstClick, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
 import { cx, dayLabel, displayName } from '../lib/util.js';
@@ -131,13 +132,8 @@ function FeedRow({ event, lookup, onDismiss }) {
   const lane = focusLane?.get(item.id);
   const kind = kindOf(event);
   const togglePin = () => {
-    if (lane) {
-      unpin(item.id);
-      toast(`Unpinned #${item.id}`, { action: { label: 'Undo', onClick: () => pin(item.id, lane) } });
-    } else {
-      pin(item.id, 'next');
-      toast(`#${item.id} added to Up next`, { action: { label: 'Undo', onClick: () => unpin(item.id) } });
-    }
+    if (lane) unpin(item.id, { notice: true });
+    else pin(item.id, 'next', null, { notice: true });
   };
   return (
     <li className="group/row flex gap-2 py-2.5">
@@ -207,9 +203,8 @@ export function FeedButton({ feed, open, onOpenChange, lookup }) {
   const dismissEvents = (list) => {
     const ids = list.map((e) => e.id);
     dismiss.mutate({ ids });
-    toast(list.length === 1 ? 'Dismissed 1 update' : `Dismissed ${list.length} updates`, {
-      action: { label: 'Undo', onClick: () => dismiss.mutate({ ids, undo: true }) },
-    });
+    const label = list.length === 1 ? 'Dismissed 1 update' : `Dismissed ${list.length} updates`;
+    record(label, { undo: () => dismiss.mutate({ ids, undo: true }), redo: () => dismiss.mutate({ ids }) }, {});
   };
 
   return (

@@ -379,7 +379,7 @@ function Body({ item, onOpen }) {
               <li className="grid grid-cols-[minmax(0,1fr)_150px_24px] items-center gap-3 bg-raised pr-3 text-[13px] hover:bg-hover">
                 <button type="button" onClick={() => onOpen(c.id)} className="grid min-w-0 grid-cols-[22px_64px_minmax(0,1fr)] items-center gap-3 py-2 pl-3 text-left">
                   <TypeIcon type={c.type} size={11} />
-                  <span className="font-mono text-[11.5px] text-ink-2">{c.id}</span>
+                  <span className="wi-id font-mono text-[11.5px] text-ink-2">{c.id}</span>
                   <Truncate className="">{c.title}</Truncate>
                 </button>
                 <StateMenu item={c} className="max-w-full" />

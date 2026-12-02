@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Copy, Plus, Tag, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePushes } from '../lib/api.js';
-import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quarter, rowTitle, slotOf, useAddRow, useAdjust, useEntries, useRemoveRow, useSetCell, useWeek, weekLabel, weekOf } from '../lib/time.js';
+import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quarter, recordLogged, rowTitle, setCellUndoable, slotOf, useAddRow, useAdjust, useEntries, useRemoveRow, useSetCell, useWeek, weekLabel, weekOf } from '../lib/time.js';
 import { cx, load, save, timeAgo } from '../lib/util.js';
 import { groupNodeOf } from '../lib/workitems.js';
 import { hashColor } from './SprintBoard.jsx';
@@ -12,6 +12,8 @@ import { TimerButton } from './Time.jsx';
 import { Button, CopyId, IconButton, ItemLink, Tip, Truncate, useApp } from './ui.jsx';
 import { AddRow, Cell, PastWeeks, relativeWeeks, sprintForWeek } from './WeekView.jsx';
 import { SprintLink } from './SprintHeader.jsx';
+import { MathInput } from './MathInput.jsx';
+import { evalMath } from '../lib/math.js';
 
 const WEEKDAYS = DAYS.slice(0, 5);
 const fmtDay = (d) => d.toLocaleDateString([], { month: 'short', day: 'numeric' });
@@ -134,6 +136,51 @@ function useSuggestions({ focus, rows, week, lookupItem, repo }) {
   }, [focus, pushes, rows, week, me?.id, lookupItem]);
 }
 
+/** +1h / +2h, or "Other" which turns into an hours field (the same "other" field the log's quick add uses). */
+function LogActions({ onLog, onDismiss }) {
+  const [other, setOther] = useState(null);
+  const hours = evalMath(other);
+  const valid = hours > 0 && hours <= 24;
+  const submit = (e) => {
+    e.preventDefault();
+    if (valid) onLog(Math.round(hours * 100) / 100);
+  };
+  return (
+    <form onSubmit={submit} className="mt-3 flex items-center gap-2">
+      <Button size="sm" variant="primary" onClick={() => onLog(1)}>
+        +1h today
+      </Button>
+      <Button size="sm" onClick={() => onLog(2)}>
+        +2h
+      </Button>
+      {other == null ? (
+        <Button size="sm" onClick={() => setOther('')}>
+          Other
+        </Button>
+      ) : (
+        <>
+          <MathInput
+            autoFocus
+            value={other}
+            onValue={setOther}
+            onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setOther(null))}
+            onBlur={() => !other && setOther(null)}
+            placeholder="hours"
+            aria-label="Hours to log today"
+            className="h-7 w-16 rounded-lg border border-accent-text bg-panel px-2 text-center font-mono text-[12.5px] text-ink outline-none placeholder:text-ink-3"
+          />
+          <Button size="sm" type="submit" disabled={!valid}>
+            Log
+          </Button>
+        </>
+      )}
+      <Button size="sm" variant="ghost" className="ml-auto" onClick={onDismiss}>
+        Not now
+      </Button>
+    </form>
+  );
+}
+
 function WorthLogging({ suggestions, onLog }) {
   const dismissKey = `worthDismissed:${new Date().toDateString()}`;
   const [dismissed, setDismissed] = useState(() => load(dismissKey, []));
@@ -172,17 +219,7 @@ function WorthLogging({ suggestions, onLog }) {
             ))}
             <li>{s.week ? `${fmtHours(s.week)}h` : 'Nothing'} logged on it this week</li>
           </ul>
-          <div className="mt-3 flex items-center gap-2">
-            <Button size="sm" variant="primary" onClick={() => onLog(s.item, 1)}>
-              +1h today
-            </Button>
-            <Button size="sm" onClick={() => onLog(s.item, 2)}>
-              +2h today
-            </Button>
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => dismiss(s.id)}>
-              Not now
-            </Button>
-          </div>
+          <LogActions key={s.id} onLog={(h) => onLog(s.item, h)} onDismiss={() => dismiss(s.id)} />
         </div>
       ) : (
         <p className="mt-2 text-[12.5px] text-ink-3">Nothing waiting. Everything you've touched today has time logged.</p>
@@ -370,17 +407,17 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
     return sprintItems.filter((i) => `${i.id} ${i.title}`.toLowerCase().includes(t)).map((i) => ({ id: i.id, title: i.title, type: i.type }));
   };
 
-  const commit = (row, slot, hours) =>
-    setCell.mutate({ week, key: row.key, slot, hours, meta: row.ghost ? row.meta : undefined }, { onError: (e) => toast.error("Couldn't save hours", { description: e.message }) });
+  const commit = (row, slot, hours) => setCellUndoable(setCell, { week, row, slot, hours });
   const logToday = (item, hours) => {
     const change = { week: weekOf(), slot: slotOf(), delta: hours };
+    const meta = { kind: 'item', id: item.id, title: item.title, type: item.type };
     adjust.mutate(
-      { key: itemKey(item.id), meta: { kind: 'item', id: item.id, title: item.title, type: item.type }, changes: [change] },
+      { key: itemKey(item.id), meta, changes: [change] },
       {
         onSuccess: (r) =>
-          toast.success(`Logged ${fmtHours(hours)}h today`, {
+          recordLogged(adjust, { key: itemKey(item.id), meta, changes: [change], entryId: r?.entryId }, `Logged ${fmtHours(hours)}h today on ${item.title}`, {
+            title: `Logged ${fmtHours(hours)}h today`,
             description: item.title,
-            action: { label: 'Undo', onClick: () => adjust.mutate({ key: itemKey(item.id), changes: [{ ...change, delta: -hours }], undoOf: r?.entryId }) },
           }),
         onError: (e) => toast.error("Couldn't log time", { description: e.message }),
       },
@@ -407,7 +444,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
               {isThisWeek ? weekLabel(week, { year: true }) : relativeWeeks(week)}
               {sprint && (
                 <>
-                  {' · '}
+                  <span className="mx-1.5">·</span>
                   <SprintLink team={team} iteration={sprint} className="text-accent-text" />
                   {sprintDays(sprint, week) && `, ${sprintDays(sprint, week)}`}
                 </>
@@ -490,14 +527,14 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                         </div>
                       ) : (
                         <>
-                          <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-ink-3">
+                          <div className="flex min-w-0 items-baseline gap-1.5 text-[11.5px] text-ink-3">
                             {group && (
                               <>
-                                <span className="size-1.5 shrink-0 rounded-full" style={{ background: hashColor(group.title) }} />
+                                <span className="size-1.5 shrink-0 self-center rounded-full" style={{ background: hashColor(group.title) }} />
                                 <Truncate>{group.title}</Truncate>
                               </>
                             )}
-                            <CopyId id={id} className="text-[11px]" />
+                            <CopyId id={id} className="!top-0 text-[11px]" />
                           </div>
                           <div className="text-[13.5px] font-medium text-ink">
                             <ItemLink item={item} iconSize={9} />

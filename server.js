@@ -10,6 +10,11 @@ import { activitySince, feedView, knownIds, lastChecked, markSeen, recordCheck, 
 import { decodeEntities } from "./lib/links.js";
 import { TEXTURES_DIR, addTexture, extractUrl, listTextures, nameFromFile, removeTexture } from "./lib/textures.js";
 import { Ado, AdoError } from "./lib/ado.js";
+import { exportData, importData, summarize } from "./lib/backup.js";
+
+// Which item types can be created from the Tree, and under which parent types.
+const CHILD_TYPES_OF = { Epic: ["Feature", "User Story", "Bug"], Feature: ["User Story", "Bug"], "User Story": ["Task", "Bug"], Bug: ["Task"] };
+const CHILD_TYPES = { Feature: 1, "User Story": 1, Bug: 1, Task: 1 };
 
 const PUBLIC_DIR = path.join(APP_DIR, "web", "dist");
 const MAX_UPLOAD = 130 * 1024 * 1024;
@@ -59,7 +64,7 @@ function readBody(req, limit) {
     req.on("data", (c) => {
       size += c.length;
       if (size > limit) {
-        reject(new AdoError(413, "File is too large (130 MB max)."));
+        reject(new AdoError(413, `File is too large (${limit >= 1024 * 1024 ? `${Math.round(limit / 1024 / 1024)} MB` : `${Math.round(limit / 1024)} KB`} max).`));
         req.destroy();
         return;
       }
@@ -370,6 +375,7 @@ const routes = [
         people: c.people,
         releaseNotes: c.releaseNotes,
         releaseNoteProject: c.releaseNoteProject,
+        taskCategories: c.taskCategoryField ? c.taskCategories || [] : [],
         me,
       };
     },
@@ -392,6 +398,7 @@ const routes = [
         people: c.people,
         releaseNotes: c.releaseNotes,
         releaseNoteProject: c.releaseNoteProject,
+        taskCategories: c.taskCategoryField ? c.taskCategories || [] : [],
       };
     },
   ],
@@ -435,6 +442,17 @@ const routes = [
   ],
   // Readable before setup is finished, so the connect form can show what's configured.
   ["GET", /^\/api\/connection$/, () => ({ org: loadConfig().org, project: loadConfig().project })],
+  // Export and import of hours, notes, Desk lanes and settings.
+  ["GET", /^\/api\/backup$/, () => exportData()],
+  ["POST", /^\/api\/backup\/inspect$/, async (req) => summarize(JSON.parse((await readBody(req, 50 * 1024 * 1024)).toString() || "{}"))],
+  [
+    "POST",
+    /^\/api\/backup\/import$/,
+    async (req) => {
+      const { backup, parts } = JSON.parse((await readBody(req, 50 * 1024 * 1024)).toString() || "{}");
+      return importData(backup, Array.isArray(parts) ? parts : []);
+    },
+  ],
   ["GET", /^\/api\/focus$/, () => loadFocus()],
   [
     "PUT",
@@ -711,6 +729,45 @@ const routes = [
           : {}),
       });
       res.end(buffer);
+    },
+  ],
+  [
+    // Creates a work item under an existing parent, in a sprint (by path) or the team's backlog.
+    "POST",
+    /^\/api\/workitems$/,
+    async (req) => {
+      const b = await json(req);
+      const c = loadConfig();
+      const a = ado();
+      const t = b.team || c.team;
+      const title = String(b.title || "").trim().slice(0, 255);
+      const parentId = Number(b.parentId);
+      if (!title) throw new AdoError(400, "A title is required");
+      if (!CHILD_TYPES[b.type]) throw new AdoError(400, `Can't create a ${b.type} here`);
+      const [parent] = await a.summaries([parentId]);
+      if (!parent) throw new AdoError(404, `Parent #${parentId} was not found`);
+      if (!(CHILD_TYPES_OF[parent.type] || []).includes(b.type)) throw new AdoError(400, `A ${b.type} can't go under a ${parent.type}`);
+      const ts = await a.teamSettings(t);
+      const iterationPath = b.iteration === "backlog" || !b.iteration ? ts.backlogIteration : String(b.iteration);
+      const fields = {};
+      if (b.type === "Task") {
+        fields["Microsoft.VSTS.Scheduling.OriginalEstimate"] = Math.max(0, Number(b.estimate) || 0);
+        if (b.estimate) fields["Microsoft.VSTS.Scheduling.RemainingWork"] = Math.max(0, Number(b.estimate) || 0);
+        if (c.taskCategoryField && c.taskCategories?.length) {
+          fields[c.taskCategoryField] = c.taskCategories.includes(b.category) ? b.category : c.taskCategories[0];
+        }
+      }
+      const me = b.assignToMe ? await a.me() : null;
+      return a.createWorkItem({
+        type: b.type,
+        title,
+        description: b.description ? String(b.description).slice(0, 20000) : undefined,
+        parentId,
+        areaPath: parent.areaPath || ts.defaultArea,
+        iterationPath,
+        assignedTo: me?.uniqueName,
+        fields,
+      });
     },
   ],
   [

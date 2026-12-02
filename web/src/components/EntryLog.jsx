@@ -2,11 +2,14 @@ import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { CalendarClock, Grid3x3, History, Plus, Search, Tag, Timer, Trash2, Zap } from 'lucide-react';
 import { toast } from 'sonner';
+import { record } from '../lib/undo.js';
 import { DAY_LABELS, DAYS, dayDate, fmtHours, itemKey, slotOf, useAdjust, useEntries, useEntryActions, weekOf } from '../lib/time.js';
 import { cx } from '../lib/util.js';
 import { hashColor } from './SprintBoard.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { Button, CopyId, IconButton, ItemLink, Skeleton, Tip, Truncate } from './ui.jsx';
+import { MathInput } from './MathInput.jsx';
+import { evalMath } from '../lib/math.js';
 
 export const SOURCES = {
   timer: { label: 'Timer', icon: Timer },
@@ -25,14 +28,24 @@ export function range(a, b) {
   return xm && xm === ym ? `${xt}–${yt} ${ym}` : `${x}–${y}`;
 }
 
+/** A deleted entry can be restored; deleting it again only works for one the log still lists by id. */
+function recordDelete(entry, remove, restore) {
+  record(
+    `Deleted ${fmtHours(entry.hours)}h`,
+    { undo: () => restore.mutate(entry), redo: entry.source === 'earlier' ? null : () => remove.mutate(entry.id) },
+    {},
+  );
+}
+
 function InlineInput({ initial, onDone, placeholder, className, mono }) {
   const [value, setValue] = useState(initial);
+  const Field = mono ? MathInput : 'input';
+  const valueProps = mono ? { onValue: setValue } : { onChange: (e) => setValue(e.target.value), onFocus: (e) => e.target.select() };
   return (
-    <input
+    <Field
       autoFocus
       value={value}
-      onChange={(e) => setValue(mono ? e.target.value.replace(/[^\d.]/g, '') : e.target.value)}
-      onFocus={(e) => e.target.select()}
+      {...valueProps}
       onBlur={() => onDone(value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') onDone(value);
@@ -80,13 +93,13 @@ export function EntryEditor({ entry, week, children, align = 'start', side }) {
   const save = (e) => {
     e.preventDefault();
     if (ranged && !(rangeHours > 0)) return toast.error('The end time must be after the start.');
-    const body = ranged ? { source, start: rangeStart.toISOString(), end: rangeEnd.toISOString() } : { source, start: null, slot: day, hours: Number(hours) || 0 };
+    const body = ranged ? { source, start: rangeStart.toISOString(), end: rangeEnd.toISOString() } : { source, start: null, slot: day, hours: Math.max(0, evalMath(hours) || 0) };
     update.mutate(
       { id: entry.id, ...body },
       {
         onSuccess: () => {
           setOpen(false);
-          toast.success('Entry updated', { action: { label: 'Undo', onClick: () => update.mutate({ id: entry.id, ...before }) } });
+          record('Edited an entry', { undo: () => update.mutate({ id: entry.id, ...before }), redo: () => update.mutate({ id: entry.id, ...body }) }, { title: 'Entry updated' });
         },
         onError: (err) => toast.error("Couldn't update the entry", { description: err.message }),
       },
@@ -142,7 +155,7 @@ export function EntryEditor({ entry, week, children, align = 'start', side }) {
               {ranged ? (
                 <span className="font-mono text-ink">{rangeHours > 0 ? `${fmtHours(rangeHours)}h` : '–'}</span>
               ) : (
-                <input inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value.replace(/[^\d.]/g, ''))} aria-label="Hours" className={cx(field, 'w-20 font-mono')} />
+                <MathInput value={hours} onValue={setHours} aria-label="Hours" className={cx(field, 'w-20 font-mono')} />
               )}
               {(start || end) && (
                 <button type="button" onClick={() => (setStart(''), setEnd(''))} className="ml-auto text-[12px] text-ink-3 hover:text-ink">
@@ -159,7 +172,7 @@ export function EntryEditor({ entry, week, children, align = 'start', side }) {
                     remove.mutate(entry.id, {
                       onSuccess: (gone) => {
                         setOpen(false);
-                        toast(`Deleted ${fmtHours(gone.hours)}h`, { action: { label: 'Undo', onClick: () => restore.mutate(gone) } });
+                        recordDelete(gone, remove, restore);
                       },
                       onError: (err) => toast.error("Couldn't delete the entry", { description: err.message }),
                     })
@@ -189,7 +202,7 @@ function LogForm({ day, week, targets, search, onCancel }) {
   const [custom, setCustom] = useState('');
   const [note, setNote] = useState('');
   const [query, setQuery] = useState('');
-  const hours = custom ? Number(custom) : amount;
+  const hours = custom ? evalMath(custom) : amount;
   const found = query.trim().length >= 2 ? search(query).filter((i) => !targets.some((t) => t.id === i.id)).slice(0, 6) : [];
   const { note: saveNote } = useEntryActions();
 
@@ -242,7 +255,7 @@ function LogForm({ day, week, targets, search, onCancel }) {
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {found.map((i) => (
               <button key={i.id} type="button" onClick={() => (setTarget(i), setQuery(''))} className="inline-flex h-7 max-w-[260px] items-center gap-1.5 rounded-full border border-dashed border-line-strong px-2.5 text-[12px] text-ink-2 hover:border-ink hover:text-ink">
-                <span className="font-mono text-[10.5px] text-ink-3">{i.id}</span>
+                <span className="wi-id font-mono text-[10.5px] text-ink-3">{i.id}</span>
                 <Truncate>{i.title}</Truncate>
               </button>
             ))}
@@ -264,10 +277,9 @@ function LogForm({ day, week, targets, search, onCancel }) {
             </button>
           ))}
         </div>
-        <input
-          inputMode="decimal"
+        <MathInput
           value={custom}
-          onChange={(e) => setCustom(e.target.value.replace(/[^\d.]/g, ''))}
+          onValue={setCustom}
           placeholder="other"
           aria-label="Other amount in hours"
           className={cx('h-8 w-16 rounded-lg border bg-panel px-2 text-center font-mono text-[12.5px] text-ink outline-none placeholder:text-ink-3', custom ? 'border-accent-text' : 'border-line-strong')}
@@ -304,15 +316,26 @@ export function EntryLog({ week, lookupItem, dayTarget = 8, targets = [], search
 
   const del = (e) =>
     remove.mutate(e.id, {
-      onSuccess: (entry) => toast(`Deleted ${fmtHours(entry.hours)}h`, { action: { label: 'Undo', onClick: () => restore.mutate(entry) } }),
+      onSuccess: (entry) => recordDelete(entry, remove, restore),
       onError: (err) => toast.error("Couldn't delete the entry", { description: err.message }),
     });
   const edit = (e, field, value) => {
     setEditing(null);
     if (value == null) return;
-    if (field === 'note' && value !== (e.note || '')) note.mutate({ id: e.id, note: value });
-    if (field === 'hours' && value !== '' && Number(value) !== e.hours)
-      setHours.mutate({ id: e.id, hours: Number(value) }, { onError: (err) => toast.error("Couldn't change the hours", { description: err.message }) });
+    if (field === 'note' && value !== (e.note || '')) {
+      note.mutate({ id: e.id, note: value });
+      record(value ? 'Edited a note' : 'Cleared a note', { undo: () => note.mutate({ id: e.id, note: e.note || '' }), redo: () => note.mutate({ id: e.id, note: value }) });
+    }
+    const n = field === 'hours' ? evalMath(value) : null;
+    if (field === 'hours' && value !== '' && n >= 0 && n !== e.hours)
+      setHours.mutate(
+        { id: e.id, hours: n },
+        {
+          onSuccess: () =>
+            record(`Changed an entry from ${fmtHours(e.hours)}h to ${fmtHours(n)}h`, { undo: () => setHours.mutate({ id: e.id, hours: e.hours }), redo: () => setHours.mutate({ id: e.id, hours: n }) }),
+          onError: (err) => toast.error("Couldn't change the hours", { description: err.message }),
+        },
+      );
   };
 
   if (q.isLoading) {
@@ -335,13 +358,19 @@ export function EntryLog({ week, lookupItem, dayTarget = 8, targets = [], search
         return (
           <section key={slot}>
             <div className={cx('flex items-center gap-3 border-b pb-2', isToday ? 'border-accent-text/50' : 'border-line')}>
-              <h3 className={cx('font-display text-[22px] leading-none font-medium', future ? 'text-ink-3' : 'text-ink')}>{slot === 'any' ? 'Any day' : DAY_LABELS[slot]}</h3>
-              {slot !== 'any' && <span className="text-[12px] text-ink-3">{dayDate(week, slot).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>}
+              <div className="flex items-baseline gap-2">
+                <h3 className={cx('font-display text-[22px] leading-none font-medium', future ? 'text-ink-3' : 'text-ink')}>{slot === 'any' ? 'Any day' : DAY_LABELS[slot]}</h3>
+                {slot !== 'any' && <span className="text-[12px] text-ink-3">{dayDate(week, slot).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>}
+              </div>
               {isToday && <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.1em] text-accent-text uppercase">Today</span>}
-              <span className="ml-auto h-1 w-20 overflow-hidden rounded-full bg-line">
-                <span className={cx('block h-full rounded-full', isToday ? 'bg-accent' : 'bg-ink')} style={{ width: `${Math.min(100, (total / dayTarget) * 100)}%` }} />
-              </span>
-              <span className="w-14 text-right font-mono text-[13px] font-semibold text-ink tabular-nums">{total ? `${fmtHours(total)}h` : '–'}</span>
+              {total > 0 && (
+                <>
+                  <span className="ml-auto h-1 w-20 overflow-hidden rounded-full bg-line">
+                    <span className={cx('block h-full rounded-full', isToday ? 'bg-accent' : 'bg-ink')} style={{ width: `${Math.min(100, (total / dayTarget) * 100)}%` }} />
+                  </span>
+                  <span className="w-14 text-right font-mono text-[13px] font-semibold text-ink tabular-nums">{fmtHours(total)}h</span>
+                </>
+              )}
             </div>
             {future && !list.length && logDay !== slot && <div className="px-2 pt-2.5 text-[12.5px] text-ink-3">Upcoming</div>}
             {(

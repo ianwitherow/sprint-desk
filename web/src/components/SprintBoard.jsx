@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronsLeft, ChevronsRight, Paperclip, Pin, PinOff } from 'lucide-react';
 import { toast } from 'sonner';
+import { record } from '../lib/undo.js';
 import { useSetState } from '../lib/api.js';
 import { cx, load, save } from '../lib/util.js';
 import { childrenMap, groupKey, groupNodeOf, inScope, isDone } from '../lib/workitems.js';
@@ -242,11 +243,11 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
       { id: item.id, state },
       {
         onSuccess: () =>
-          !quiet &&
-          toast.success(`#${item.id} moved to ${state}`, {
-            description: `was ${from}`,
-            action: { label: 'Undo', onClick: () => setState.mutate({ id: item.id, state: from }) },
-          }),
+          record(
+            `Moved #${item.id} to ${state}`,
+            { undo: () => setState.mutate({ id: item.id, state: from }), redo: () => setState.mutate({ id: item.id, state }) },
+            quiet ? null : { title: `#${item.id} moved to ${state}`, description: `was ${from}` },
+          ),
         onError: (e) => toast.error(`Couldn't move #${item.id} to ${state}`, { description: e.message }),
       },
     );

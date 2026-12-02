@@ -4,7 +4,7 @@ import { Command, defaultFilter } from 'cmdk';
 import { Check, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Pin, Plus, Tag, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, rowTitle, slotOf, useAddRow, useRemoveRow, useSetCell,
+  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, rowTitle, setCellUndoable, slotOf, useAddRow, useRemoveRow, useSetCell,
   useWeek, useWeeks, weekLabel, weekOf,
 } from '../lib/time.js';
 import { cx, load, save } from '../lib/util.js';
@@ -14,6 +14,8 @@ import { IconButton, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerButton } from './Time.jsx';
 import { EntryLog } from './EntryLog.jsx';
+import { MathInput } from './MathInput.jsx';
+import { evalMath } from '../lib/math.js';
 
 const WEEKDAYS = DAYS.slice(0, 5);
 
@@ -78,30 +80,29 @@ export function Cell({ value, onCommit, row, col, today, ghost, boxed = false })
   const shown = draft ?? (value ? fmtHours(value) : '');
   const commit = () => {
     if (draft == null) return;
-    const n = Number(draft);
+    const n = evalMath(draft);
     setDraft(null);
     if (Number.isFinite(n) && n !== (value || 0)) onCommit(Math.max(0, n));
   };
   const move = (e, dr, dc) => {
     e.preventDefault();
     commit();
-    const next = e.currentTarget.closest('table').querySelector(`[data-cell="${row + dr}:${col + dc}"]`);
+    const next = (e.currentTarget.closest('table') || document).querySelector(`[data-cell="${row + dr}:${col + dc}"]`);
     next?.focus();
   };
   return (
     <td className={cx(boxed ? 'px-1 py-1.5' : 'border-t border-line p-0.5', !boxed && today && 'bg-accent-soft/40')}>
-      <input
+      <MathInput
         data-cell={`${row}:${col}`}
-        inputMode="decimal"
         value={shown}
-        onFocus={(e) => e.target.select()}
-        onChange={(e) => setDraft(e.target.value.replace(/[^\d.]/g, ''))}
+        onValue={setDraft}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === 'ArrowDown') move(e, 1, 0);
           else if (e.key === 'ArrowUp') move(e, -1, 0);
+          // Only from a caret at the edge: with the value selected, the arrow just drops the caret in.
           else if (e.key === 'ArrowRight' && e.target.selectionStart === e.target.value.length) move(e, 0, 1);
-          else if (e.key === 'ArrowLeft' && e.target.selectionStart === 0) move(e, 0, -1);
+          else if (e.key === 'ArrowLeft' && e.target.selectionEnd === 0) move(e, 0, -1);
           else if (e.key === 'Escape') {
             setDraft(null);
             e.target.blur();
@@ -163,7 +164,7 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [] }) {
       className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px]"
     >
       <TypeIcon type={i.type} size={10} />
-      <span className="w-14 shrink-0 font-mono text-[11.5px] text-ink-2">{i.id}</span>
+      <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-2">{i.id}</span>
       <Truncate className="min-w-0 flex-1">{i.title}</Truncate>
       {focusLane?.get(i.id) && <Pin size={11} className="shrink-0 -rotate-45 text-accent-text" />}
       {i.state && <span className="shrink-0 text-[11.5px] text-ink-3">{i.state}</span>}
@@ -191,15 +192,20 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [] }) {
             />
             <Command.List className="max-h-[360px] overflow-y-auto p-1.5">
               <Command.Empty className="px-3 py-4 text-center text-[12.5px] text-ink-3">{remote.isFetching ? 'Searching...' : 'Nothing found.'}</Command.Empty>
-              {label && !idMatch && (
-                <Command.Item value={`label-new-${label}`} keywords={[label]} onSelect={() => pick({ key: labelKey(label), meta: { kind: 'label', label } })} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px]">
-                  <Tag size={14} className="text-ink-3" /> Add label <span className="font-medium">"{label}"</span>
-                </Command.Item>
-              )}
-              {idMatch && (
-                <Command.Item value={`id-${idMatch[1]}`} keywords={[label]} onSelect={() => pick({ key: itemKey(Number(idMatch[1])), meta: { kind: 'item', id: Number(idMatch[1]) } })} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px]">
-                  <Plus size={14} className="text-ink-3" /> Add work item <span className="font-mono">#{idMatch[1]}</span>
-                </Command.Item>
+              {/* cmdk moves ungrouped items below the groups when it re-sorts, so these sit in a group to stay on top. */}
+              {label && (
+                <Command.Group>
+                  {label && !idMatch && (
+                    <Command.Item value={`label-new-${label}`} keywords={[label]} onSelect={() => pick({ key: labelKey(label), meta: { kind: 'label', label } })} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px]">
+                      <Tag size={14} className="text-ink-3" /> Add label <span className="font-medium">"{label}"</span>
+                    </Command.Item>
+                  )}
+                  {idMatch && (
+                    <Command.Item value={`id-${idMatch[1]}`} keywords={[label]} onSelect={() => pick({ key: itemKey(Number(idMatch[1])), meta: { kind: 'item', id: Number(idMatch[1]) } })} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px]">
+                      <Plus size={14} className="text-ink-3" /> Add work item <span className="wi-id font-mono">#{idMatch[1]}</span>
+                    </Command.Item>
+                  )}
+                </Command.Group>
               )}
               {mine.length > 0 && <Command.Group heading="Yours in this sprint">{mine.map((i) => itemRow(i, 'mine'))}</Command.Group>}
               {labels.length > 0 && (
@@ -364,11 +370,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   ];
   const dayTotal = (s) => rows.reduce((a, r) => a + (r.hours[s] || 0), 0);
 
-  const commit = (row, slot, hours) =>
-    setCell.mutate(
-      { week, key: row.key, slot, hours, meta: row.ghost ? row.meta : undefined },
-      { onError: (e) => toast.error("Couldn't save hours", { description: e.message }) },
-    );
+  const commit = (row, slot, hours) => setCellUndoable(setCell, { week, row, slot, hours });
 
   const full = layout === 'full';
   const grid = (

@@ -209,7 +209,7 @@ function useFitTitle(title) {
   return [boxRef, measureRef, fit];
 }
 
-function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal }) {
+function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stack }) {
   const [titleBox, titleMeasure, titleFit] = useFitTitle(item.title);
   const { types } = useApp();
   const timer = useTimerControl();
@@ -231,6 +231,17 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal }) {
         <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-spot px-2.5 py-0.5 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot-ink uppercase">
           <span className="size-1.5 rounded-full bg-current" /> Now
         </span>
+        {stack?.count > 1 && (
+          <Tip content="See them side by side (V)">
+            <button
+              type="button"
+              onClick={stack.onShowAll}
+              className="-my-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-hero-ink/15 px-2.5 text-[11.5px] font-medium text-hero-ink/75 tabular-nums transition-colors hover:border-hero-ink/30 hover:bg-hero-ink/[0.06] hover:text-hero-ink"
+            >
+              {stack.count === 2 ? <Columns2 size={12} /> : <Columns3 size={12} />}1 of {stack.count}
+            </button>
+          </Tip>
+        )}
         <span className="flex min-w-0 items-center gap-1.5 overflow-hidden opacity-75">
           {path.map((p, i) => (
             <span key={p.id ?? i} className="flex min-w-0 items-center gap-1.5">
@@ -299,6 +310,8 @@ const SWAP = { type: 'spring', stiffness: 170, damping: 22, mass: 1.1 };
 const PEEK = 12;
 // How far the next card slides out from under the main one while the stack is hovered.
 const REVEAL = 34;
+// Each card behind sits this far right of the one in front, so the pile trends down and to the right.
+const SHIFT = 10;
 
 /**
  * The focused Now item, with the other Now items as cards stacked behind it. Hovering the stack slides the next card
@@ -390,13 +403,13 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
         </section>
       ) : (
         <div className="relative" style={{ paddingBottom: behind.length * PEEK }}>
-          <Fragment key={primary.id}>{renderCard(primary, mounted.current)}</Fragment>
+          <Fragment key={primary.id}>{renderCard(primary, mounted.current, { count: items.length, onShowAll: () => setChoosing(true) })}</Fragment>
           {behind.length > 0 && (
             <div
               onMouseEnter={() => setPeek(true)}
               onMouseLeave={() => (setPeek(false), setHot(null))}
-              className="absolute inset-x-6 z-20"
-              style={{ bottom: peek ? -fan : 0, height: behind.length * PEEK + 14 + (peek ? fan : 0) }}
+              className="absolute z-20"
+              style={{ left: SHIFT, right: -behind.length * SHIFT, bottom: peek ? -fan : 0, height: behind.length * PEEK + 14 + (peek ? fan : 0) }}
             >
               {behind.map((item, k) => {
                 // Each slid-out card gets its own click target over its strip; the nearest one also covers the stack's edge.
@@ -405,6 +418,8 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
                   <button
                     key={item.id}
                     type="button"
+                    {...dragProps(item.id, 'now')}
+                    onDragEnd={() => (setPeek(false), setHot(null))}
                     onClick={() => swapTo(item.id)}
                     onMouseEnter={() => setHot(item.id)}
                     onFocus={() => (setPeek(true), setHot(item.id))}
@@ -415,21 +430,6 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
                   />
                 );
               })}
-              <Tip content={rest.length === 1 ? 'See both side by side (V)' : 'See all side by side (V)'}>
-                <button
-                  type="button"
-                  onClick={() => setChoosing(true)}
-                  onFocus={() => setPeek(true)}
-                  onBlur={() => setPeek(false)}
-                  aria-label="See the Now items side by side"
-                  className={cx(
-                    'absolute right-3 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-lg text-hero-ink/70 transition-opacity duration-150 hover:bg-hero-ink/10 hover:text-hero-ink focus-visible:opacity-100',
-                    peek ? 'opacity-100' : 'pointer-events-none opacity-0',
-                  )}
-                >
-                  {rest.length === 1 ? <Columns2 size={15} /> : <Columns3 size={15} />}
-                </button>
-              </Tip>
             </div>
           )}
           {behind.map((item, k) => {
@@ -443,8 +443,8 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
               className="pointer-events-none absolute overflow-hidden border border-accent-text/25 bg-hero text-hero-ink shadow-card transition-[translate,filter] duration-300 ease-out"
               style={{
                 borderRadius: 24,
-                left: (k + 1) * 18,
-                right: (k + 1) * 18,
+                left: (k + 1) * SHIFT,
+                right: -(k + 1) * SHIFT,
                 top: (k + 1) * PEEK,
                 bottom: (behind.length - k - 1) * PEEK,
                 zIndex: behind.length - k,
@@ -453,14 +453,14 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
               }}
             >
               <div
-                className={cx('absolute inset-x-0 bottom-0 flex items-center gap-2 px-5 transition-opacity duration-200', k === behind.length - 1 && 'pr-14', out ? 'opacity-100 delay-75' : 'opacity-0')}
+                className={cx('absolute inset-x-0 bottom-0 flex items-center gap-2 px-5 transition-opacity duration-200', out ? 'opacity-100 delay-75' : 'opacity-0')}
                 style={{ height: REVEAL + PEEK - 2 }}
               >
                 {shown?.id === item.id && (
                   <span className="shrink-0 rounded-full bg-spot px-1.5 py-px font-mono text-[9.5px] font-semibold tracking-[0.12em] text-spot-ink uppercase">Added</span>
                 )}
                 <TypeIcon type={item.type} size={11} />
-                <span className="shrink-0 font-mono text-[11px] opacity-70">#{item.id}</span>
+                <span className="wi-id shrink-0 font-mono text-[11px] opacity-70">#{item.id}</span>
                 <span className="min-w-0 truncate text-[13px] font-medium">{item.title}</span>
               </div>
             </motion.div>
@@ -531,7 +531,7 @@ function ChoiceCard({ item, group, index, focused, weekHours, onPick, onToNext }
           <span className="inline-flex items-center gap-1.5">
             <Dot color={st.color} className="size-1.5" /> {item.state}
           </span>
-          <span className="font-mono">#{item.id}</span>
+          <span className="wi-id font-mono">#{item.id}</span>
           {running ? (
             <span className="inline-flex items-center gap-1.5 font-mono font-medium text-accent-text">
               <span className="size-1.5 animate-pulse rounded-full bg-current" />
@@ -1155,8 +1155,8 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
             onChoose={onFocus}
             added={nowAdded}
             onToNext={(id) => pin(id, 'next', focus.next[0]?.id ?? null)}
-            renderCard={(item, reveal) => (
-              <NowCard item={item} path={pathOf(item)} group={groupFor(item)} weekHours={weekTotals.get(itemKey(item.id)) || 0} onDone={(colIdx) => onDone(item, colIdx)} onShowLog={onShowLog} reveal={reveal} />
+            renderCard={(item, reveal, stack) => (
+              <NowCard item={item} stack={stack} path={pathOf(item)} group={groupFor(item)} weekHours={weekTotals.get(itemKey(item.id)) || 0} onDone={(colIdx) => onDone(item, colIdx)} onShowLog={onShowLog} reveal={reveal} />
             )}
           />
         ) : upNext.length ? (
@@ -1249,10 +1249,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
               </button>
             </div>
             <DropZone
-              onDrop={(id, from) => {
-                unpin(id);
-                toast(`Unpinned #${id}`, { action: { label: 'Undo', onClick: () => pin(id, from === 'next' ? 'next' : 'now') } });
-              }}
+              onDrop={(id) => unpin(id, { notice: true })}
               accept={(e) => isDragFrom(e, 'now') || isDragFrom(e, 'next')}
               active={dragging === 'now' || dragging === 'next'}
               hint="Drop here to unpin"

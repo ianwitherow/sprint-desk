@@ -109,7 +109,7 @@ function NowRow({ entry, item, parent, parentTitle, expanded, onExpand, selected
         <span className="h-6 rounded-full bg-accent" />
         <div className="flex h-9 min-w-0 items-center gap-2">
           {item ? <TypeIcon type={item.type} size={10} /> : <span className="size-[18px] rounded-md bg-sunken" />}
-          <span className="shrink-0 font-mono text-[11px] text-ink-2">{entry.id}</span>
+          <span className="wi-id shrink-0 font-mono text-[11px] text-ink-2">{entry.id}</span>
           <Truncate className="min-w-0 text-[13px] font-medium text-ink">{item?.title || 'Loading...'}</Truncate>
           <SessionBadge entries={sessionsIdx?.get(entry.id)} />
           {offSprint && <OffSprint item={item} />}
@@ -205,7 +205,7 @@ function NowRow({ entry, item, parent, parentTitle, expanded, onExpand, selected
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           <TypeIcon type={c.type} size={9} />
-                          <span className="shrink-0 font-mono text-[10.5px] text-ink-2">{c.id}</span>
+                          <span className="wi-id shrink-0 font-mono text-[10.5px] text-ink-2">{c.id}</span>
                           <Truncate className={cx('min-w-0 text-[12.5px]', isDone ? 'text-ink-3 line-through decoration-line-strong' : 'text-ink')}>{c.title}</Truncate>
                         </span>
                         <span className="flex items-center gap-1.5">
@@ -269,7 +269,7 @@ function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine, lane = 'next'
         )}
       >
         {item ? <TypeIcon type={item.type} size={9} /> : null}
-        <span className="font-mono text-[10.5px] text-ink-2">{entry.id}</span>
+        <span className="wi-id font-mono text-[10.5px] text-ink-2">{entry.id}</span>
         <Truncate className="min-w-0 text-ink">{item?.title || '...'}</Truncate>
         {item && !sprintIds?.has(item.id) && <OffSprint item={item} />}
         <span className="flex items-center">

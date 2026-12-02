@@ -3,10 +3,12 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, Play, Square, Timer as TimerIcon, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { DAY_LABELS, DAYS, fmtElapsed, fmtHours, slotOf, useAdjust, useEntries, useNow, useTimer, useTimerActions, useTimerList, weekOf } from '../lib/time.js';
+import { DAY_LABELS, DAYS, fmtElapsed, fmtHours, recordLogged, slotOf, useAdjust, useEntries, useNow, useTimer, useTimerActions, useTimerList, weekOf } from '../lib/time.js';
 import { cx, load } from '../lib/util.js';
 import { TimerCheckIn } from './TimerCheckIn.jsx';
 import { Button, IconButton, ItemLink, Tip, Truncate } from './ui.jsx';
+import { MathInput } from './MathInput.jsx';
+import { evalMath } from '../lib/math.js';
 
 const LONG_TIMER_HOURS = 10;
 const TimerCtx = createContext(null);
@@ -24,14 +26,13 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
   const adjust = useAdjust();
   const [confirm, setConfirm] = useState(null);
 
-  const undo = (stopped) => adjust.mutate({ key: stopped.key, changes: stopped.changes.map((c) => ({ ...c, delta: -c.delta })), undoOf: stopped.entryId });
   const reportStopped = (stopped) => {
     if (!stopped) return;
     if (!stopped.hours) {
       toast('Timer stopped', { description: 'Under a minute, so nothing was logged.' });
       return;
     }
-    toast.success(`Logged ${fmtHours(stopped.hours)}h`, { description: titleFor(stopped.key), action: { label: 'Undo', onClick: () => undo(stopped) } });
+    recordLogged(adjust, stopped, `Logged ${fmtHours(stopped.hours)}h on ${titleFor(stopped.key)}`, { title: `Logged ${fmtHours(stopped.hours)}h`, description: titleFor(stopped.key) });
   };
   const elapsedHours = () => (timer ? (Date.now() - new Date(timer.start).getTime()) / 3600000 : 0);
 
@@ -193,14 +194,13 @@ function LongTimerDialog({ state, title, onClose, onLog, onDiscard }) {
             className="mt-4 flex items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              onLog(Number(hours) || 0);
+              onLog(evalMath(hours) || 0);
             }}
           >
-            <input
+            <MathInput
               autoFocus
-              inputMode="decimal"
               value={hours}
-              onChange={(e) => setHours(e.target.value.replace(/[^\d.]/g, ''))}
+              onValue={setHours}
               className="h-9 w-24 rounded-lg border border-line-strong bg-panel px-3 font-mono text-[14px] outline-none focus:border-accent-text"
               aria-label="Hours to log"
             />
@@ -384,11 +384,13 @@ export function LogHours({ targets, weekHours, children }) {
     adjust.mutate(
       { key: target.key, meta: target.meta, changes: [change] },
       {
-        onSuccess: (r) =>
-          toast.success(`Logged ${fmtHours(hours)}h ${slot === 'any' ? 'this week' : `on ${DAY_LABELS[slot]}`}`, {
+        onSuccess: (r) => {
+          const when = slot === 'any' ? 'this week' : `on ${DAY_LABELS[slot]}`;
+          recordLogged(adjust, { key: target.key, meta: target.meta, changes: [change], entryId: r?.entryId }, `Logged ${fmtHours(hours)}h ${when} on ${target.title}`, {
+            title: `Logged ${fmtHours(hours)}h ${when}`,
             description: target.title,
-            action: { label: 'Undo', onClick: () => adjust.mutate({ key: target.key, changes: [{ ...change, delta: -hours }], undoOf: r?.entryId }) },
-          }),
+          });
+        },
         onError: (e) => toast.error("Couldn't log time", { description: e.message }),
       },
     );
@@ -464,18 +466,17 @@ export function LogHours({ targets, weekHours, children }) {
             className="mt-2 flex gap-1.5"
             onSubmit={(e) => {
               e.preventDefault();
-              log(Number(custom));
+              log(evalMath(custom));
             }}
           >
-            <input
-              inputMode="decimal"
+            <MathInput
               value={custom}
-              onChange={(e) => setCustom(e.target.value.replace(/[^\d.]/g, ''))}
+              onValue={setCustom}
               placeholder="Hours, e.g. 3.5"
               aria-label="Hours"
               className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-panel px-2.5 font-mono text-[12.5px] outline-none placeholder:font-sans placeholder:text-ink-3 focus:border-accent-text"
             />
-            <Button size="sm" variant="primary" type="submit" disabled={!(Number(custom) > 0)}>
+            <Button size="sm" variant="primary" type="submit" disabled={!(evalMath(custom) > 0)}>
               Log
             </Button>
           </form>

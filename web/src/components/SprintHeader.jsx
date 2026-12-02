@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { motion } from 'motion/react';
-import { cx, fmtDate, sprintUrl } from '../lib/util.js';
+import { cx, fmtDate, sprintUrl, backlogUrl } from '../lib/util.js';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { IconButton, Skeleton, Tip, useApp } from './ui.jsx';
 import { ColumnMenu } from './ItemContextMenu.jsx';
@@ -169,10 +169,11 @@ export function SprintHeaderSkeleton() {
 /** The sprint's name, linking to its taskboard in Azure DevOps. */
 export function SprintLink({ team, iteration, className }) {
   const { config } = useApp();
-  const url = sprintUrl(config, team, iteration?.path);
+  const backlog = iteration?.timeFrame === 'backlog';
+  const url = backlog ? backlogUrl(config, team) : sprintUrl(config, team, iteration?.path);
   if (!url) return <span className={className}>{iteration?.name}</span>;
   return (
-    <Tip content="Open the taskboard in Azure DevOps">
+    <Tip content={backlog ? 'Open the backlog in Azure DevOps' : 'Open the taskboard in Azure DevOps'}>
       <a href={url} target="_blank" rel="noopener noreferrer" className={cx('decoration-1 underline-offset-4 hover:underline', className)}>
         {iteration.name}
       </a>
@@ -182,7 +183,8 @@ export function SprintLink({ team, iteration, className }) {
 
 export function SprintHeader({ team, iteration, stats, scopeLabel, compact = false, onToggleCompact }) {
   if (!iteration) return null;
-  const status = iteration.timeFrame === 'current' ? 'Current sprint' : iteration.timeFrame === 'past' ? 'Past sprint' : 'Upcoming';
+  const status =
+    iteration.timeFrame === 'backlog' ? 'Open work not in any sprint' : !iteration.startDate ? 'Iteration' : { current: 'Current sprint', past: 'Past sprint' }[iteration.timeFrame] || 'Upcoming sprint';
   const toggle = onToggleCompact && (
     <IconButton label={compact ? 'Show the full sprint header' : 'Make the sprint header compact'} className="ml-auto size-7" onClick={onToggleCompact}>
       {compact ? <ChevronDown size={15} /> : <ChevronUp size={15} />}

@@ -1,6 +1,7 @@
 import * as CM from '@radix-ui/react-context-menu';
 import { CalendarCheck, Check, ChevronRight, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pin, PinOff, Play, Square } from 'lucide-react';
 import { toast } from 'sonner';
+import { record } from '../lib/undo.js';
 import { useIterations, useSetIteration, useSetState } from '../lib/api.js';
 import { itemKey } from '../lib/time.js';
 import { branchName } from '../lib/util.js';
@@ -111,7 +112,12 @@ function MenuBody({ item, app }) {
     setState.mutate(
       { id: item.id, state },
       {
-        onSuccess: () => toast.success(`#${item.id} moved to ${state}`, { description: `was ${from}`, action: { label: 'Undo', onClick: () => setState.mutate({ id: item.id, state: from }) } }),
+        onSuccess: () =>
+          record(
+            `Moved #${item.id} to ${state}`,
+            { undo: () => setState.mutate({ id: item.id, state: from }), redo: () => setState.mutate({ id: item.id, state }) },
+            { title: `#${item.id} moved to ${state}`, description: `was ${from}` },
+          ),
         onError: (e) => toast.error(`Couldn't move #${item.id} to ${state}`, { description: e.message }),
       },
     );
@@ -121,7 +127,12 @@ function MenuBody({ item, app }) {
     move.mutate(
       { id: item.id, to, team },
       {
-        onSuccess: (r) => toast.success(`#${item.id} moved to ${r.label}`, { description: item.title, action: { label: 'Undo', onClick: () => move.mutate({ id: item.id, to: from, team }) } }),
+        onSuccess: (r) =>
+          record(
+            `Moved #${item.id} to ${r.label}`,
+            { undo: () => move.mutate({ id: item.id, to: from, team }), redo: () => move.mutate({ id: item.id, to, team }) },
+            { title: `#${item.id} moved to ${r.label}`, description: item.title },
+          ),
         onError: (e) => toast.error(`Couldn't move #${item.id}`, { description: e.message }),
       },
     );
@@ -130,7 +141,7 @@ function MenuBody({ item, app }) {
   return (
     <>
       <CM.Label className="truncate px-2.5 pt-1 pb-1.5 text-[11.5px] text-ink-3">
-        <span className="font-mono">#{item.id}</span> {item.title}
+        <span className="wi-id font-mono">#{item.id}</span> {item.title}
       </CM.Label>
       <Item icon={PanelRight} onSelect={() => openItem(item.id)}>
         Open

@@ -64,7 +64,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                 <Command.Group heading="Go to">
                   <Item value={`goto-${idMatch[1]}`} keywords={[search]} onSelect={run(() => onOpenItem(Number(idMatch[1])))}>
                     <ArrowUpRight size={15} className="text-accent-text" />
-                    Open work item <span className="font-mono">#{idMatch[1]}</span>
+                    Open work item <span className="wi-id font-mono">#{idMatch[1]}</span>
                   </Item>
                 </Command.Group>
               )}
@@ -72,7 +72,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                 {items.map((i) => (
                   <Item key={i.id} value={`item-${i.id}`} keywords={[String(i.id), i.title, i.assignedTo?.displayName || '', i.type]} onSelect={run(() => onOpenItem(i.id))}>
                     <TypeIcon type={i.type} size={11} />
-                    <span className="w-14 shrink-0 font-mono text-[11.5px] text-ink-3">{i.id}</span>
+                    <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3">{i.id}</span>
                     <Truncate className={i.inSprint ? 'min-w-0 flex-1' : 'min-w-0 flex-1 text-ink-3'}>{i.title}</Truncate>
                     <StateLabel item={i} className="w-[120px] shrink-0" />
                   </Item>
@@ -83,7 +83,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                   {others.map((i) => (
                     <Item key={i.id} value={`other-${i.id}`} keywords={[String(i.id), i.title, search]} onSelect={run(() => onOpenItem(i.id))}>
                       <TypeIcon type={i.type} size={11} />
-                      <span className="w-14 shrink-0 font-mono text-[11.5px] text-ink-3">{i.id}</span>
+                      <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3">{i.id}</span>
                       <Truncate className="min-w-0 flex-1">{i.title}</Truncate>
                       <Truncate className="w-[170px] shrink-0 text-right text-[11.5px] text-ink-3">
                         {timeAgo(i.changedDate)} · {(i.iterationPath || '').split('\\').pop()}

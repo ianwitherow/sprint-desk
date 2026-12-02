@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Bell, Check, Rocket, Sparkles, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, X } from 'lucide-react';
+import { Bell, Check, Rocket, Sparkles, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
@@ -10,6 +10,9 @@ import { Avatar, Button, IconButton, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 import { BranchSettings } from './BranchSettings.jsx';
 import { WorkflowSettings } from './WorkflowSettings.jsx';
+import { MathInput } from './MathInput.jsx';
+import { DataSettings } from './DataSettings.jsx';
+import { evalMath } from '../lib/math.js';
 import { FeedSettings } from './Feed.jsx';
 import { ConnectionSettings } from './PatPrompt.jsx';
 
@@ -22,6 +25,7 @@ const TABS = [
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'connection', label: 'Azure DevOps', icon: KeyRound },
   { id: 'extras', label: 'Extras', icon: Sparkles },
+  { id: 'data', label: 'Your data', icon: HardDrive },
 ];
 const MODES = [
   { id: 'system', label: 'System', icon: Monitor },
@@ -205,6 +209,7 @@ function TimeSettings({ config }) {
   const saveConfig = useSaveConfig();
   const [notify, setNotify] = useState(() => load('timerNotify', false));
   const [eod, setEod] = useState(config.timerEndOfDay ?? '18:00');
+  const [target, setTarget] = useState(() => String(config.weekTargetHours ?? 40));
   const hours = config.timerCheckInHours ?? 2;
   const toggleNotify = async (on) => {
     if (on && 'Notification' in window && Notification.permission !== 'granted') {
@@ -222,15 +227,15 @@ function TimeSettings({ config }) {
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <span className="w-[160px] text-ink-2">Hours per week</span>
-        <input
-          type="number"
-          min={1}
-          max={80}
-          defaultValue={config.weekTargetHours ?? 40}
-          onBlur={(e) => {
-            const v = Number(e.target.value);
+        <MathInput
+          value={target}
+          onValue={setTarget}
+          onBlur={() => {
+            const v = evalMath(target);
             if (v > 0 && v <= 80 && v !== config.weekTargetHours) saveConfig.mutate({ weekTargetHours: v });
+            else setTarget(String(config.weekTargetHours ?? 40));
           }}
+          aria-label="Hours per week"
           className="h-8 w-20 rounded-lg border border-line-strong bg-panel px-2 font-mono outline-none focus:border-accent-text"
         />
         <span className="text-[12px] text-ink-3">for the Week page's totals and day bars</span>
@@ -618,6 +623,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
               {tab === 'time' && <TimeSettings config={config} />}
               {tab === 'notifications' && <FeedSettings />}
               {tab === 'extras' && <ExtrasSettings config={config} onDirty={setDirty} />}
+              {tab === 'data' && <DataSettings />}
               {tab === 'connection' && (
                 <>
           <div className="flex items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3">

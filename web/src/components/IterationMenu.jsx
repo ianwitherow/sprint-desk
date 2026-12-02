@@ -2,6 +2,7 @@ import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { CalendarCheck, Check, ChevronDown, Inbox, Plus } from 'lucide-react';
 import { toast } from 'sonner';
+import { record } from '../lib/undo.js';
 import { useIterations, useSetIteration } from '../lib/api.js';
 import { cx } from '../lib/util.js';
 import { Truncate, useApp } from './ui.jsx';
@@ -59,10 +60,11 @@ export function IterationMenu({ item }) {
       { id: item.id, to, team },
       {
         onSuccess: (r) =>
-          toast.success(`#${item.id} moved to ${r.label}`, {
-            description: item.title,
-            action: { label: 'Undo', onClick: () => move.mutate({ id: item.id, to: from, team }) },
-          }),
+          record(
+            `Moved #${item.id} to ${r.label}`,
+            { undo: () => move.mutate({ id: item.id, to: from, team }), redo: () => move.mutate({ id: item.id, to, team }) },
+            { title: `#${item.id} moved to ${r.label}`, description: item.title },
+          ),
         onError: (e) => toast.error(`Couldn't move #${item.id}`, { description: e.message }),
       },
     );

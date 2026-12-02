@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api.js';
+import { toast } from 'sonner';
+import { record } from './undo.js';
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 export const DAY_LABELS = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun', any: 'Week' };
@@ -179,4 +181,36 @@ export function useWeekTotals() {
   const m = new Map();
   for (const r of q.data?.rows || []) m.set(r.key, r.total);
   return m;
+}
+
+/**
+ * Records hours just logged as one undoable step: undo takes them back off (removing the entry), redo logs
+ * them again. mutateAsync, because the undo can run after the screen that logged them has gone.
+ */
+export function recordLogged(adjust, { key, meta, changes, entryId }, label, notice) {
+  let id = entryId;
+  const fail = (e) => toast.error("Couldn't change the logged time", { description: e.message });
+  record(
+    label,
+    {
+      undo: () => adjust.mutateAsync({ key, changes: changes.map((c) => ({ ...c, delta: -c.delta })), undoOf: id }).catch(fail),
+      redo: () =>
+        adjust
+          .mutateAsync({ key, meta, changes })
+          .then((r) => (id = r?.entryId))
+          .catch(fail),
+    },
+    notice,
+  );
+}
+
+/** Sets a grid cell as one undoable step. */
+export function setCellUndoable(setCell, { week, row, slot, hours }) {
+  const before = row.hours[slot] || 0;
+  const meta = row.ghost ? row.meta : undefined;
+  const fail = (e) => toast.error("Couldn't save hours", { description: e.message });
+  const set = (h) => setCell.mutateAsync({ week, key: row.key, slot, hours: h, meta }).catch(fail);
+  set(hours);
+  const day = DAY_LABELS[slot] || slot;
+  record(`Set ${day} to ${fmtHours(hours)}h on ${rowTitle(row)} (was ${fmtHours(before)}h)`, { undo: () => set(before), redo: () => set(hours) });
 }

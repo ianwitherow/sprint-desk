@@ -1,0 +1,54 @@
+import { toast } from 'sonner';
+
+// Undo history for this page load: Ctrl+Z undoes the newest action from any screen, Ctrl+Shift+Z or Ctrl+Y
+// redoes it, and each undo or redo says what changed in a toast that offers the opposite.
+
+const LIMIT = 50;
+const SHOW_MS = 8000;
+const done = [];
+const undone = [];
+
+/**
+ * Records an action as undoable and returns its entry. `label` names the action ("Unpinned #123").
+ * With `notice`, also shows a toast for it ({ title?, description? }) whose Undo button undoes this entry.
+ */
+export function record(label, { undo, redo }, notice) {
+  const entry = { label, undo, redo };
+  done.push(entry);
+  if (done.length > LIMIT) done.shift();
+  undone.length = 0;
+  if (notice) {
+    const { title, ...rest } = notice;
+    entry.toastId = toast.success(title ?? label, { ...rest, action: { label: 'Undo', onClick: () => undoAction(entry) } });
+  }
+  return entry;
+}
+
+const move = (from, to, entry) => {
+  const i = from.lastIndexOf(entry);
+  if (i < 0) return false;
+  from.splice(i, 1);
+  to.push(entry);
+  if (entry.toastId != null) toast.dismiss(entry.toastId);
+  return true;
+};
+
+/** Undoes `entry`, or the newest action when none is given. */
+export function undoAction(entry = done.at(-1)) {
+  if (!entry) return void toast('Nothing to undo', { duration: 2000 });
+  if (!move(done, undone, entry)) return;
+  entry.undo();
+  entry.toastId = toast(`Undone: ${entry.label}`, {
+    duration: SHOW_MS,
+    action: entry.redo ? { label: 'Redo', onClick: () => redoAction(entry) } : undefined,
+  });
+  if (!entry.redo) undone.pop();
+}
+
+/** Redoes `entry`, or the newest undone action when none is given. */
+export function redoAction(entry = undone.at(-1)) {
+  if (!entry) return void toast('Nothing to redo', { duration: 2000 });
+  if (!move(undone, done, entry)) return;
+  entry.redo();
+  entry.toastId = toast(`Redone: ${entry.label}`, { duration: SHOW_MS, action: { label: 'Undo', onClick: () => undoAction(entry) } });
+}

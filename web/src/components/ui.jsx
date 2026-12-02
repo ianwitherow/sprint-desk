@@ -24,7 +24,15 @@ export function ItemLink({ item, className, style, iconSize = 10, lines, childre
       className={cx('group/link inline-flex max-w-full min-w-0 items-center gap-1.5 text-left', className)}
       style={style}
     >
-      {item.type && <TypeIcon type={item.type} size={iconSize} className={lines ? 'self-start' : ''} />}
+      {item.type &&
+        (lines ? (
+          // A wrapping title keeps its icon centred on the first line, which is one line-height tall.
+          <span className="flex h-[1lh] shrink-0 items-center self-start">
+            <TypeIcon type={item.type} size={iconSize} />
+          </span>
+        ) : (
+          <TypeIcon type={item.type} size={iconSize} />
+        ))}
       <Truncate lines={lines} className="min-w-0 decoration-1 underline-offset-2 group-hover/link:underline">
         {children ?? item.title}
       </Truncate>
@@ -46,7 +54,7 @@ export function CopyId({ id, className }) {
   };
   return (
     <Tip content={`Copy #${id}`}>
-      <button type="button" onClick={copy} className={cx('-mx-1 rounded px-1 font-mono hover:bg-hover hover:text-ink', className)}>
+      <button type="button" onClick={copy} className={cx('wi-id -mx-1 rounded px-1 font-mono hover:bg-hover hover:text-ink', className)}>
         #{id}
       </button>
     </Tip>

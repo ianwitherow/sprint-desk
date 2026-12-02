@@ -1,4 +1,4 @@
-import { CalendarDays, Moon, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
+import { CalendarDays, Inbox, Moon, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
 import { cx, fmtDate } from '../lib/util.js';
 import { IconButton, Tip, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
@@ -21,7 +21,8 @@ export function Brand() {
 
 export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, timerPill, personPicker, onReleaseNote, viewToggle, feedButton }) {
   const dated = iterations.filter((i) => i.startDate);
-  const undated = iterations.filter((i) => !i.startDate);
+  const undated = iterations.filter((i) => !i.startDate && i.timeFrame !== 'backlog');
+  const backlog = iterations.find((i) => i.timeFrame === 'backlog');
   const current = iterations.find((i) => i.id === iterationId);
   const iterItem = (i) => ({
     value: i.id,
@@ -60,9 +61,9 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
         triggerClassName="max-w-[280px]"
         trigger={
           <span className="flex min-w-0 items-center gap-1.5">
-            <CalendarDays size={14} className="shrink-0 text-ink-3" />
+            {current?.timeFrame === 'backlog' ? <Inbox size={14} className="shrink-0 text-ink-3" /> : <CalendarDays size={14} className="shrink-0 text-ink-3" />}
             <Truncate>{current?.name || 'Sprint'}</Truncate>
-            {current?.timeFrame && (
+            {current?.startDate && current.timeFrame && (
               <span
                 className={cx(
                   'shrink-0 rounded-full px-1.5 py-px text-[10.5px] font-medium',
@@ -75,6 +76,7 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
           </span>
         }
         groups={[
+          ...(backlog ? [{ heading: 'Unscheduled', items: [{ value: backlog.id, label: backlog.name, hint: 'Open work not in any sprint' }] }] : []),
           { heading: 'Sprints', items: dated.slice().reverse().map(iterItem) },
           { heading: 'Other iterations', items: undated.map(iterItem) },
         ]}

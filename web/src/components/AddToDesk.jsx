@@ -43,7 +43,7 @@ export function AddToDesk({ sprintItems, pinnedIds, onPin, label = 'Add' }) {
       className="group/row flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px]"
     >
       <TypeIcon type={i.type} size={10} />
-      <span className="w-[56px] shrink-0 font-mono text-[11.5px] text-ink-2">{i.id}</span>
+      <span className="wi-id w-[56px] shrink-0 font-mono text-[11.5px] text-ink-2">{i.id}</span>
       <span className="min-w-0 flex-1">
         <Truncate className="block text-ink">{i.title}</Truncate>
         {offSprint && (

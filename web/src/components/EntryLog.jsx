@@ -8,7 +8,7 @@ import { hashColor } from './SprintBoard.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { Button, CopyId, IconButton, ItemLink, Skeleton, Tip, Truncate } from './ui.jsx';
 
-const SOURCES = {
+export const SOURCES = {
   timer: { label: 'Timer', icon: Timer },
   checkin: { label: 'Check-in', icon: CalendarClock },
   quick: { label: 'Quick log', icon: Zap },
@@ -18,7 +18,7 @@ const SOURCES = {
 const QUICK = [0.25, 0.5, 1, 2, 4];
 const clock = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 /** "9:30-10:44 AM", or "8:00 AM-12:00 PM" when the range crosses noon. */
-function range(a, b) {
+export function range(a, b) {
   const [x, y] = [clock(a), clock(b)];
   const [xt, xm] = x.split(' ');
   const [yt, ym] = y.split(' ');
@@ -47,9 +47,9 @@ function InlineInput({ initial, onDone, placeholder, className, mono }) {
 const pad = (n) => String(n).padStart(2, '0');
 const hhmm = (iso) => (iso ? `${pad(new Date(iso).getHours())}:${pad(new Date(iso).getMinutes())}` : '');
 
-/** Edits how, when and how long an entry is; opens from the entry's left column. */
-function EntryEditor({ entry, week, children }) {
-  const { update } = useEntryActions();
+/** Edits how, when and how long an entry is, or deletes it; opens from the entry's left column. */
+export function EntryEditor({ entry, week, children, align = 'start', side }) {
+  const { update, remove, restore } = useEntryActions();
   const [open, setOpen] = useState(false);
   const firstSlot = entry.changes.find((c) => c.week === week)?.slot || 'any';
   const [source, setSource] = useState(entry.source);
@@ -97,7 +97,7 @@ function EntryEditor({ entry, week, children }) {
     <Popover.Root open={open} onOpenChange={(o) => (setOpen(o), o && reset())}>
       <Popover.Trigger asChild>{children}</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="start" sideOffset={6} className="z-[80] w-[340px] rounded-xl border border-line-strong bg-raised p-3 shadow-2xl shadow-black/25 data-[state=open]:animate-rise">
+        <Popover.Content align={align} side={side} sideOffset={6} className="z-[80] w-[340px] rounded-xl border border-line-strong bg-raised p-3 shadow-2xl shadow-black/25 data-[state=open]:animate-rise">
           <form onSubmit={save} className="space-y-2.5 text-[12.5px]">
             <label className="flex items-center gap-2">
               <span className="w-12 shrink-0 text-ink-3">How</span>
@@ -151,6 +151,22 @@ function EntryEditor({ entry, week, children }) {
               )}
             </div>
             <div className="flex justify-end gap-2 border-t border-line pt-2.5">
+              <Button
+                  size="sm"
+                  variant="ghost"
+                  className="mr-auto text-danger hover:text-danger"
+                  onClick={() =>
+                    remove.mutate(entry.id, {
+                      onSuccess: (gone) => {
+                        setOpen(false);
+                        toast(`Deleted ${fmtHours(gone.hours)}h`, { action: { label: 'Undo', onClick: () => restore.mutate(gone) } });
+                      },
+                      onError: (err) => toast.error("Couldn't delete the entry", { description: err.message }),
+                    })
+                  }
+                >
+                  <Trash2 size={13} /> Delete
+                </Button>
               <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
                 Cancel
               </Button>

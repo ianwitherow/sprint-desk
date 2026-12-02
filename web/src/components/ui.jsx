@@ -10,7 +10,7 @@ export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
 
 /** A work item reference anywhere in the app: type icon and title; click opens it, right-click shows the item menu. */
-export function ItemLink({ item, className, iconSize = 10, lines, children }) {
+export function ItemLink({ item, className, style, iconSize = 10, lines, children }) {
   const app = useApp();
   if (!item) return null;
   return (
@@ -22,6 +22,7 @@ export function ItemLink({ item, className, iconSize = 10, lines, children }) {
         app?.openItem?.(item.id);
       }}
       className={cx('group/link inline-flex max-w-full min-w-0 items-center gap-1.5 text-left', className)}
+      style={style}
     >
       {item.type && <TypeIcon type={item.type} size={iconSize} className={lines ? 'self-start' : ''} />}
       <Truncate lines={lines} className="min-w-0 decoration-1 underline-offset-2 group-hover/link:underline">

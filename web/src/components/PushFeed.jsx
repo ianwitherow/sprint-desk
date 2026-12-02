@@ -28,25 +28,29 @@ function groupPushes(pushes) {
   return out;
 }
 
-export const CommitMessage = forwardRef(function CommitMessage({ message, onOpen, ...props }, ref) {
+/** Commit text with its #ids as buttons that open the item. */
+export function RefText({ text, onOpen }) {
   const { sprintIds } = useApp();
-  const first = (message || '').split('\n')[0];
+  return splitRefs(text || '').map((part, i) =>
+    part.id ? (
+      <button
+        key={i}
+        type="button"
+        onClick={() => onOpen(part.id)}
+        className={cx('font-semibold text-accent-text hover:underline', sprintIds.has(part.id) && 'rounded bg-accent-soft px-1')}
+      >
+        {part.text}
+      </button>
+    ) : (
+      <Fragment key={i}>{part.text}</Fragment>
+    ),
+  );
+}
+
+export const CommitMessage = forwardRef(function CommitMessage({ message, onOpen, ...props }, ref) {
   return (
     <span ref={ref} {...props} className="min-w-0 truncate text-ink-2">
-      {splitRefs(first).map((part, i) =>
-        part.id ? (
-          <button
-            key={i}
-            type="button"
-            onClick={() => onOpen(part.id)}
-            className={cx('font-semibold text-accent-text hover:underline', sprintIds.has(part.id) && 'rounded bg-accent-soft px-1')}
-          >
-            {part.text}
-          </button>
-        ) : (
-          <Fragment key={i}>{part.text}</Fragment>
-        ),
-      )}
+      <RefText text={(message || '').split('\n')[0]} onOpen={onOpen} />
     </span>
   );
 });
@@ -62,7 +66,7 @@ function CommitList({ commits, pushedBy, onOpen }) {
           <a href={c.url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-mono text-[11.5px] text-ink-3 hover:text-accent-text">
             {c.id.slice(0, 7)}
           </a>
-          <Tip content={c.message + (c.author && c.author !== pushedBy.displayName ? `\n\nAuthor: ${c.author}` : '')} side="left">
+          <Tip content={<RefText text={c.message + (c.author && c.author !== pushedBy.displayName ? `\n\nAuthor: ${c.author}` : '')} onOpen={onOpen} />} side="left">
             <CommitMessage message={c.message} onOpen={onOpen} />
           </Tip>
         </li>

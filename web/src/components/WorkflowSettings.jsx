@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Check, Plus, RotateCcw, X } from 'lucide-react';
 import { useSaveConfig } from '../lib/api.js';
 import { cx } from '../lib/util.js';
 import { defaultColumns, targetState } from '../lib/workflow.js';
+import { toast } from 'sonner';
 import { Button, IconButton, Truncate, useApp } from './ui.jsx';
 
 const CATEGORY_ORDER = ['Proposed', 'InProgress', 'Resolved', 'Completed', 'Removed'];
@@ -62,28 +63,34 @@ function StatePicker({ column, groups, onToggle }) {
   );
 }
 
-export function WorkflowSettings({ config }) {
+const clean = (cols) => cols.map((c) => ({ name: c.name.trim(), states: c.states })).filter((c) => c.name && c.states.length);
+
+/** Column edits are a draft until Save in the Settings footer; `onDirty` tells the dialog how to save or discard them. */
+export function WorkflowSettings({ config, onDirty }) {
   const { types } = useApp();
   const groups = useAllStates(types);
   const save = useSaveConfig();
-  const initial = config.boardColumns?.length ? config.boardColumns : defaultColumns(types);
-  const [cols, setCols] = useState(initial);
+  const [saved, setSaved] = useState(() => (config.boardColumns?.length ? config.boardColumns : defaultColumns(types)));
+  const [cols, setCols] = useState(saved);
   const latest = useRef(cols);
   latest.current = cols;
-  const saved = useRef(JSON.stringify(initial));
-
-  const flush = () => {
-    const next = latest.current.map((c) => ({ name: c.name.trim(), states: c.states })).filter((c) => c.name && c.states.length);
-    const json = JSON.stringify(next);
-    if (json === saved.current) return;
-    saved.current = json;
-    save.mutate({ boardColumns: next });
-  };
+  const dirty = JSON.stringify(clean(cols)) !== JSON.stringify(clean(saved));
   useEffect(() => {
-    const t = setTimeout(flush, 600);
-    return () => clearTimeout(t);
-  }, [cols]);
-  useEffect(() => flush, []);
+    onDirty?.(
+      dirty
+        ? {
+            save: () => {
+              const next = clean(latest.current);
+              save.mutate({ boardColumns: next }, { onSuccess: () => toast.success('Workflow columns saved') });
+              setSaved(next);
+              setCols(next);
+            },
+            discard: () => setCols(saved),
+          }
+        : null,
+    );
+  }, [dirty, cols, saved]);
+  useEffect(() => () => onDirty?.(null), []);
 
   const update = (i, patch) => setCols((cs) => cs.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   const moveCol = (i, d) =>

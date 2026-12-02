@@ -1,19 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { LayoutGroup, motion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
 import { toast } from 'sonner';
-import { ArrowRight, Check, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Hourglass, Pin, Play, Square, X } from 'lucide-react';
-import { usePushes } from '../lib/api.js';
+import { ArrowRight, Check, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, GitCommitHorizontal, Hourglass, ListPlus, MessageSquare, Paperclip, Pin, Play, Square, X } from 'lucide-react';
+import { attachmentUrl, useFeed, usePushes } from '../lib/api.js';
+import { CommentText, KIND, kindOf } from './Feed.jsx';
 import { fmtElapsed, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
 import { cx, displayName, firstName, fmtDate, load, save, timeAgo } from '../lib/util.js';
 import { isDone, stateInfo } from '../lib/workitems.js';
 import { columnColor, columnIndex, targetState, workflowColumns } from '../lib/workflow.js';
 import { buildCards, hashColor } from './SprintBoard.jsx';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
-import { CommitMessage } from './PushFeed.jsx';
+import { CommitMessage, RefText } from './PushFeed.jsx';
 import { SprintLink } from './SprintHeader.jsx';
 import { LogHours, useTimerControl } from './Time.jsx';
-import { Avatar, CopyId, ItemLink, Skeleton, Tip, Truncate, useApp } from './ui.jsx';
-import { ItemContextMenu } from './ItemContextMenu.jsx';
+import { Avatar, CopyId, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { ColumnMenu, ItemContextMenu } from './ItemContextMenu.jsx';
+import { EntryEditor, SOURCES, range } from './EntryLog.jsx';
 
 const DAY = 86400000;
 const NO_FILTERS = { text: '', hideDone: false, needsDrive: false };
@@ -55,41 +58,73 @@ function Dot({ color, className }) {
 }
 
 /** The one item in Now: path, title, live clock, and the three things you do with it. */
-const SOURCE_LABEL = { timer: 'timer', checkin: 'timer', quick: 'quick log', grid: 'grid edit' };
 const shortClock = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-/** Today's log entries for one item, newest last; one logged in the last minute is highlighted. */
+/**
+ * Today's time on one item as a single chip; it opens the day's entries, each of which can be adjusted or deleted.
+ * The chip lights up for a minute after something is logged (e.g. stopping the clock).
+ */
 function TodayEntries({ itemId }) {
   const week = weekOf();
   const today = slotOf();
   const q = useEntries(week);
   const now = useNow(true, 15000);
   const key = itemKey(itemId);
+  const todayHours = (e) => e.changes.filter((c) => c.week === week && c.slot === today).reduce((a, c) => a + c.delta, 0);
   const list = (q.data?.entries || []).filter((e) => e.key === key && e.source !== 'earlier' && e.changes.some((c) => c.week === week && c.slot === today));
   if (!list.length) return null;
-  const shown = list.slice(-4);
+  const total = Math.round(list.reduce((a, e) => a + todayHours(e), 0) * 100) / 100;
+  const isFresh = (e) => now - new Date(e.at).getTime() < 60000;
+  const fresh = list.some(isFresh);
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
-      <span className="opacity-60">Today</span>
-      {list.length > shown.length && <span className="opacity-60">+{list.length - shown.length} earlier ·</span>}
-      {shown.map((e) => {
-        const fresh = now - new Date(e.at).getTime() < 60000;
-        const when = e.start ? `${shortClock(e.start)}-${shortClock(e.end)}` : shortClock(e.at);
-        return (
-          <Tip key={e.id} content={`${SOURCE_LABEL[e.source] || e.source}, ${when}${e.note ? `\n${e.note}` : ''}`}>
-            <span
-              className={cx(
-                'rounded-md px-1.5 py-0.5 font-mono transition-colors duration-1000',
-                fresh ? 'bg-spot text-spot-ink' : e.hours < 0 ? 'bg-hero-ink/10 text-danger' : 'bg-hero-ink/10',
-              )}
-            >
-              {e.hours > 0 ? '+' : '−'}
-              {fmtHours(Math.abs(e.hours))}h <span className="font-sans opacity-80">{SOURCE_LABEL[e.source] || ''}</span>
-            </span>
-          </Tip>
-        );
-      })}
-    </div>
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          className={cx(
+            'inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11.5px] transition-colors duration-1000',
+            fresh ? 'bg-spot text-spot-ink' : 'bg-hero-ink/10 hover:bg-hero-ink/15',
+          )}
+        >
+          <span className="opacity-75">Today</span>
+          <span className="font-mono">{fmtHours(total)}h</span>
+          {list.length > 1 && <span className="opacity-75">· {list.length} entries</span>}
+          <ChevronDown size={12} className="opacity-70" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="start" sideOffset={6} collisionPadding={16} className="z-[70] w-[320px] rounded-xl border border-line-strong bg-raised p-1.5 shadow-2xl shadow-black/25 data-[state=open]:animate-rise">
+          <div className="flex items-baseline px-2 pt-1 pb-1.5 text-[12px]">
+            <span className="font-medium text-ink-2">Today</span>
+            <span className="ml-auto font-mono text-ink-3">{fmtHours(total)}h</span>
+          </div>
+          <ul>
+            {[...list].reverse().map((e) => {
+              const src = SOURCES[e.source] || SOURCES.quick;
+              return (
+                <li key={e.id}>
+                  <EntryEditor entry={e} week={week} side="right" align="start">
+                    <button type="button" className={cx('flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left text-[12.5px] hover:bg-hover', isFresh(e) && 'bg-accent-soft')}>
+                      <src.icon size={13} className="mt-0.5 shrink-0 text-ink-3" />
+                      <span className="min-w-0 flex-1">
+                        <span className="text-ink">{src.label}</span>
+                        <span className="ml-2 text-ink-3 tabular-nums">{e.start ? range(e.start, e.end) : shortClock(e.at)}</span>
+                        {e.note && <Truncate as="div" className="text-[11.5px] text-ink-3">{e.note}</Truncate>}
+                      </span>
+                      <span className={cx('shrink-0 font-mono', e.hours < 0 ? 'text-danger' : 'text-ink')}>
+                        {e.hours > 0 ? '+' : '−'}
+                        {fmtHours(Math.abs(todayHours(e)))}h
+                      </span>
+                    </button>
+                  </EntryEditor>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="px-2 pt-1.5 pb-1 text-[11px] text-ink-3">Click an entry to change its time or delete it.</p>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
@@ -102,7 +137,7 @@ function FinishButton({ item, onDone }) {
   const main = set >= 0 ? set : columns.length - 1;
   const current = columnIndex(columns, item, types);
   const label = main === columns.length - 1 ? 'Mark done' : `Move to ${columns[main]?.name}`;
-  const base = 'inline-flex h-11 items-center border border-hero-ink/30 text-[14px] font-medium transition-colors hover:bg-hero-ink/10';
+  const base = 'glass inline-flex h-11 items-center border border-hero-ink/30 text-[14px] font-medium transition-colors';
   return (
     <div className="flex">
       <button type="button" onClick={() => onDone(main)} className={cx(base, 'gap-2 rounded-l-xl border-r-0 px-4')}>
@@ -141,7 +176,41 @@ function FinishButton({ item, onDone }) {
   );
 }
 
-function NowCard({ item, path, group, weekHours, onDone, onShowLog }) {
+const TITLE_MAX = 34;
+const TITLE_MIN = 24;
+const TITLE_TWO_LINES = 28;
+
+/**
+ * Sizes the Now title to fit on one line: full size when it fits, smaller (down to TITLE_MIN) only as much as needed,
+ * and two lines when even that would cut it off. measureRef is a hidden copy of the title at TITLE_MAX.
+ */
+function useFitTitle(title) {
+  const boxRef = useRef(null);
+  const measureRef = useRef(null);
+  const [fit, setFit] = useState({ size: TITLE_MAX, lines: undefined });
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const measure = measureRef.current;
+    if (!box || !measure) return;
+    const update = () => {
+      const icon = box.querySelector('button')?.firstElementChild;
+      const avail = box.clientWidth - (icon && icon !== box.querySelector('.truncate, .line-clamp-2') ? icon.offsetWidth + 12 : 0);
+      const natural = measure.offsetWidth;
+      const size = natural <= avail ? TITLE_MAX : Math.floor((TITLE_MAX * avail) / natural);
+      const next = size >= TITLE_MIN ? { size, lines: undefined } : { size: TITLE_TWO_LINES, lines: 2 };
+      setFit((cur) => (cur.size === next.size && cur.lines === next.lines ? cur : next));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(box);
+    document.fonts?.ready.then(update);
+    return () => ro.disconnect();
+  }, [title]);
+  return [boxRef, measureRef, fit];
+}
+
+function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal }) {
+  const [titleBox, titleMeasure, titleFit] = useFitTitle(item.title);
   const { types } = useApp();
   const timer = useTimerControl();
   const key = itemKey(item.id);
@@ -153,9 +222,11 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog }) {
   const st = stateInfo(types, item);
 
   return (
+    <motion.div layoutId={`now-${item.id}`} transition={MORPH} style={{ borderRadius: 24 }} className="relative z-10 overflow-hidden shadow-card">
     <ItemContextMenu item={item}>
-    <section {...dragProps(item.id, 'now')} className="relative overflow-hidden rounded-3xl border border-accent-text/25 bg-hero p-7 text-hero-ink shadow-card">
+    <section {...dragProps(item.id, 'now')} className="relative overflow-hidden rounded-3xl border border-accent-text/25 bg-hero p-7 text-hero-ink">
       <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-[44px] border-spot/15" />
+      <motion.div layout="position" transition={MORPH} initial={reveal ? { opacity: 0.4 } : false} animate={{ opacity: 1 }}>
       <div className="relative flex min-w-0 items-center gap-3 text-[12.5px]">
         <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-spot px-2.5 py-0.5 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot-ink uppercase">
           <span className="size-1.5 rounded-full bg-current" /> Now
@@ -169,7 +240,12 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog }) {
           ))}
         </span>
       </div>
-      <ItemLink item={item} iconSize={16} className="relative mt-4 gap-3 font-display text-[34px] leading-tight font-medium" />
+      <div ref={titleBox} className="relative mt-4 min-w-0">
+        <span ref={titleMeasure} aria-hidden className="pointer-events-none invisible absolute top-0 left-0 font-display font-medium whitespace-nowrap" style={{ fontSize: TITLE_MAX }}>
+          {item.title}
+        </span>
+        <ItemLink item={item} iconSize={16} lines={titleFit.lines} className="gap-3 font-display leading-tight font-medium" style={{ fontSize: titleFit.size }} />
+      </div>
       <div className="relative mt-4 flex flex-wrap gap-2 text-[12px]">
         <span className="inline-flex items-center gap-1.5 rounded-md bg-hero-ink/10 px-2 py-1">
           <Dot color={st.color} className="size-1.5" /> {item.state}
@@ -183,14 +259,17 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog }) {
           </span>
         )}
       </div>
-      <div className="relative mt-6 flex flex-wrap items-end gap-4 border-t border-hero-ink/15 pt-5">
+      <div className="relative mt-6 flex flex-wrap items-end gap-x-4 gap-y-4 border-t border-hero-ink/15 pt-5">
         <div className="mr-auto">
           <div className={cx('font-mono text-[52px] leading-none tracking-tight tabular-nums', !running && 'opacity-80')}>{clock}</div>
-          <button type="button" onClick={onShowLog} className="mt-2 text-[12px] opacity-70 hover:underline hover:opacity-100">
-            {fmtHours(weekHours)}h logged this week
-          </button>
-          <TodayEntries itemId={item.id} />
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <button type="button" onClick={onShowLog} className="text-[12px] opacity-70 hover:underline hover:opacity-100">
+              {fmtHours(weekHours)}h logged this week
+            </button>
+            <TodayEntries itemId={item.id} />
+          </div>
         </div>
+        <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={() => timer?.toggle(key, rowMeta(item))}
@@ -200,14 +279,187 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog }) {
           {running ? 'Stop clock' : 'Start clock'}
         </button>
         <LogHours targets={[{ key, label: item.title, title: item.title, meta: rowMeta(item) }]} weekHours={weekHours}>
-          <button type="button" className="h-11 rounded-xl border border-hero-ink/30 px-4 text-[14px] font-medium transition-colors hover:bg-hero-ink/10">
+          <button type="button" className="glass h-11 rounded-xl border border-hero-ink/30 px-4 text-[14px] font-medium transition-colors">
             Log time
           </button>
         </LogHours>
         <FinishButton item={item} onDone={onDone} />
+        </div>
       </div>
+      </motion.div>
     </section>
     </ItemContextMenu>
+    </motion.div>
+  );
+}
+
+const MORPH = { type: 'spring', stiffness: 380, damping: 34 };
+const PEEK = 12;
+
+/**
+ * The focused Now item, with the other Now items as blank cards stacked behind it. With one other item, clicking the
+ * stack swaps the two; with more, it spreads every Now item into a grid in the same space and the one picked grows back
+ * into the main card.
+ */
+function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext }) {
+  const [choosing, setChoosing] = useState(false);
+  const [peek, setPeek] = useState(false);
+  // A card that becomes the main one after the first render morphs in from elsewhere, so its content brightens in.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+  }, []);
+  const [primary, ...rest] = items;
+  const behind = rest.slice(0, 2);
+  const open = choosing && items.length > 1;
+
+  useEffect(() => {
+    if (!open) return;
+    const key = (e) => {
+      if (e.key === 'Escape') return setChoosing(false);
+      const n = Number(e.key);
+      if (n >= 1 && n <= items.length && !e.target.closest?.('input, textarea, [contenteditable]')) pick(items[n - 1].id);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
+  const pick = (id) => {
+    setChoosing(false);
+    setPeek(false);
+    if (id !== primary.id) onChoose(id);
+  };
+
+  return (
+    <LayoutGroup id="now-stack">
+      {open ? (
+        <section aria-label="Choose what to focus on" className="rounded-3xl border border-dashed border-accent-text/30 p-4">
+          <div className="mb-3 flex items-center gap-3 px-1">
+            <span className="font-display text-[20px] font-medium text-ink">Which one has your focus?</span>
+            <span className="text-[12px] text-ink-3">
+              Click a card or press {items.map((_, i) => i + 1).join(', ')}, or drag one to Up next
+            </span>
+            <button type="button" onClick={() => setChoosing(false)} aria-label="Close" className="ml-auto flex size-8 items-center justify-center rounded-lg text-ink-3 hover:bg-hover hover:text-ink">
+              <X size={16} />
+            </button>
+          </div>
+          <div className={cx('grid gap-3', items.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
+            {items.map((item, i) => (
+              <ChoiceCard key={item.id} item={item} group={groupFor(item)} index={i} focused={item.id === primary.id} weekHours={weekTotals.get(itemKey(item.id)) || 0} onPick={() => pick(item.id)} onToNext={() => onToNext(item.id)} />
+            ))}
+          </div>
+        </section>
+      ) : (
+        <div className="relative" style={{ paddingBottom: behind.length * PEEK }}>
+          <Fragment key={primary.id}>{renderCard(primary, mounted.current)}</Fragment>
+          {behind.length > 0 && (
+            <Tip content={rest.length === 1 ? `Switch to ${rest[0].title}` : `${rest.length} more in Now. Click to switch focus.`}>
+              <button
+                type="button"
+                onClick={() => (rest.length === 1 ? pick(rest[0].id) : setChoosing(true))}
+                onMouseEnter={() => setPeek(true)}
+                onMouseLeave={() => setPeek(false)}
+                aria-label={rest.length === 1 ? `Switch focus to #${rest[0].id}` : `${rest.length} more in Now. Switch focus`}
+                className="absolute inset-x-6 bottom-0 z-20 cursor-pointer rounded-b-3xl"
+                style={{ height: behind.length * PEEK + 14 }}
+              />
+            </Tip>
+          )}
+          {behind.map((item, k) => (
+            <motion.div
+              key={item.id}
+              layoutId={`now-${item.id}`}
+              transition={MORPH}
+              aria-hidden
+              className={cx('pointer-events-none absolute border border-accent-text/25 bg-hero shadow-card transition-[translate] duration-200', peek && 'translate-y-1.5')}
+              style={{
+                borderRadius: 24,
+                left: (k + 1) * 18,
+                right: (k + 1) * 18,
+                top: (k + 1) * PEEK,
+                bottom: (behind.length - k - 1) * PEEK,
+                zIndex: behind.length - k,
+                filter: `brightness(${1 - 0.06 * (k + 1)})`,
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </LayoutGroup>
+  );
+}
+
+/** One Now item in the focus chooser. */
+function ChoiceCard({ item, group, index, focused, weekHours, onPick, onToNext }) {
+  const { types } = useApp();
+  const timer = useTimerControl();
+  const key = itemKey(item.id);
+  const running = timer?.isRunning(key);
+  const now = useNow(running);
+  const st = stateInfo(types, item);
+  return (
+    <motion.div
+      layoutId={`now-${item.id}`}
+      transition={MORPH}
+      style={{ borderRadius: 16 }}
+      role="button"
+      tabIndex={0}
+      onClick={onPick}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onPick())}
+      className={cx(
+        'group/choice relative flex min-h-[176px] cursor-pointer flex-col overflow-hidden border bg-hero text-left text-hero-ink shadow-card outline-none transition-[translate,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-xl focus-visible:ring-2 focus-visible:ring-accent',
+        focused ? 'border-accent-text/60' : 'border-accent-text/25',
+      )}
+    >
+      <div {...dragProps(item.id, 'now')} className="flex flex-1 flex-col p-5">
+      <motion.div layout="position" transition={MORPH} initial={{ opacity: 0.4 }} animate={{ opacity: 1 }} className="flex flex-1 flex-col">
+        <div className="flex h-7 items-center gap-2 text-[11.5px]">
+          <kbd className="opacity-70">{index + 1}</kbd>
+          <span className="inline-flex min-w-0 items-center gap-1.5 opacity-80">
+            <TypeIcon type={item.type} size={11} />
+            <Truncate>{item.type}</Truncate>
+          </span>
+          {focused ? (
+            <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full bg-spot px-2 py-px font-mono text-[10px] font-semibold tracking-[0.12em] text-spot-ink uppercase">
+              <span className="size-1.5 rounded-full bg-current" /> Focus
+            </span>
+          ) : (
+            <Tip content="Move to Up next" icon>
+              <button
+                type="button"
+                onClick={(e) => (e.stopPropagation(), onToNext())}
+                aria-label={`Move #${item.id} to Up next`}
+                className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-lg opacity-0 group-hover/choice:opacity-70 hover:bg-hero-ink/10 hover:!opacity-100 focus-visible:opacity-100"
+              >
+                <Hourglass size={13} />
+              </button>
+            </Tip>
+          )}
+        </div>
+        <div className="mt-2.5 line-clamp-3 font-display text-[19px] leading-snug font-medium">{item.title}</div>
+        {group && (
+          <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[12px] opacity-70">
+            <TypeIcon type={group.type} size={9} />
+            <Truncate>{group.title}</Truncate>
+          </div>
+        )}
+        <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 text-[11.5px] opacity-80">
+          <span className="inline-flex items-center gap-1.5">
+            <Dot color={st.color} className="size-1.5" /> {item.state}
+          </span>
+          <span className="font-mono">#{item.id}</span>
+          {running ? (
+            <span className="inline-flex items-center gap-1.5 font-mono font-medium text-accent-text">
+              <span className="size-1.5 animate-pulse rounded-full bg-current" />
+              {fmtElapsed(now - new Date(timer.timer.start).getTime())}
+            </span>
+          ) : weekHours ? (
+            <span>{fmtHours(weekHours)}h this week</span>
+          ) : null}
+        </div>
+      </motion.div>
+      </div>
+    </motion.div>
   );
 }
 
@@ -505,7 +757,8 @@ function SprintRing({ iteration, columns, counts, loading }) {
       )}
       <div className="mt-4 grid grid-cols-2 gap-2">
         {columns.map((col, i) => (
-          <div key={col.name + i} className="paper rounded-xl bg-sunken px-3 py-2.5">
+          <ColumnMenu key={col.name + i} index={i} name={col.name} mine>
+          <div className="paper-soft rounded-xl bg-sunken px-3 py-2.5">
             <div className="flex items-center gap-1.5 text-[11.5px] text-ink-3">
               <Dot color={columnColor(col, types)} className="size-1.5" />
               <Truncate className="">{col.name}</Truncate>
@@ -516,16 +769,73 @@ function SprintRing({ iteration, columns, counts, loading }) {
               <div className="mt-0.5 font-display text-[24px] leading-tight font-medium text-ink">{counts[i]}</div>
             )}
           </div>
+          </ColumnMenu>
         ))}
       </div>
     </section>
   );
 }
 
+const STREAM_FILTERS = [
+  ['push', 'Pushes', GitCommitHorizontal],
+  ['added', 'Added', ListPlus],
+  ['comment', 'Comments', MessageSquare],
+  ['attachment', 'Files', Paperclip],
+];
+const STREAM_ON = { push: true, added: true, comment: true, attachment: true };
+const STREAM_KIND = { added: 'added', mention: 'comment', comment: 'comment', attachment: 'attachment' };
+
+/** A sprint addition, comment or attachment from the bell's feed, in the team stream. */
+function UpdateRow({ event: e }) {
+  const kind = kindOf(e);
+  const Icon = KIND[kind].icon;
+  const label = kind === 'added' ? (e.how === 'created' ? 'Created' : 'Added') : kind === 'mention' ? 'Mentioned you on' : kind === 'comment' ? 'Commented on' : 'Attached to';
+  return (
+    <li className="flex gap-3 py-3">
+      <Avatar person={e.by} size={30} ring={false} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <Truncate className="text-[13px] font-medium text-ink">{displayName(e.by.displayName)}</Truncate>
+          <span className="ml-auto shrink-0 text-[11.5px] text-ink-3">{timeAgo(e.at)}</span>
+        </div>
+        <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
+          <Icon size={13} className={cx('shrink-0', kind === 'mention' ? 'text-accent-text' : 'text-ink-3')} />
+          <span className="shrink-0 text-ink-3">{label}</span>
+          <ItemLink item={e.item} iconSize={9} className="min-w-0 text-ink-2 hover:text-ink" />
+        </div>
+        {(kind === 'comment' || kind === 'mention') && <CommentText text={e.text} lines={2} className="mt-0.5 text-[12px] text-ink-3" />}
+        {kind === 'attachment' && (
+          <Truncate
+            as="a"
+            href={attachmentUrl(e.attachment.url, e.attachment.name)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block font-mono text-[11px] text-ink-3 hover:text-accent-text hover:underline"
+          >
+            {e.attachment.name}
+          </Truncate>
+        )}
+        {kind === 'added' && (
+          <Truncate as="div" className="text-[11px] text-ink-3">
+            to {e.iteration.name}
+          </Truncate>
+        )}
+      </div>
+    </li>
+  );
+}
+
 function TeamFeed({ repo }) {
   const { openItem } = useApp();
   const q = usePushes(repo);
-  const pushes = (q.data?.pushes || []).filter((p) => !p.refs.every((r) => r.deleted)).slice(0, 5);
+  const [shown, setShown] = useState(() => ({ ...STREAM_ON, ...load('teamFeedKinds', {}) }));
+  const toggle = (k) => setShown((s) => (save('teamFeedKinds', { ...s, [k]: !s[k] }), { ...s, [k]: !s[k] }));
+  const pushes = shown.push ? (q.data?.pushes || []).filter((p) => !p.refs.every((r) => r.deleted)).slice(0, 8) : [];
+  // Sprint additions, comments and attachments from the bell's feed share the stream with pushes, newest first.
+  const updates = (useFeed(true).data?.events || []).filter((e) => shown[STREAM_KIND[kindOf(e)]]);
+  const stream = [...pushes.map((p) => ({ kind: 'push', at: p.date, p })), ...updates.map((e) => ({ kind: 'update', at: e.at, e }))]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 8);
   return (
     <section className="shadow-card rounded-3xl border border-line bg-raised p-5">
       <div className="flex items-baseline gap-2">
@@ -541,8 +851,27 @@ function TeamFeed({ repo }) {
       ) : (
         <Truncate as="div" className="text-[11.5px] text-ink-3">{q.data?.repo?.name}</Truncate>
       )}
-      <ul className="mt-3 divide-y divide-line">
-        {pushes.map((p, i) => (
+      <div role="group" aria-label="Show" className="mt-3 flex flex-wrap gap-1.5">
+        {STREAM_FILTERS.map(([k, label, Icon]) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={!!shown[k]}
+            onClick={() => toggle(k)}
+            className={cx(
+              'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11.5px] transition-colors',
+              shown[k] ? 'border-accent-text/40 bg-accent-soft text-accent-text' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink',
+            )}
+          >
+            <Icon size={11} /> {label}
+          </button>
+        ))}
+      </div>
+      <ul className="mt-2 divide-y divide-line">
+        {stream.map(({ kind, p, e }, i) =>
+          kind === 'update' ? (
+            <UpdateRow key={e.id} event={e} />
+          ) : (
           <li key={i} className="flex gap-3 py-3">
             <Avatar person={p.pushedBy} size={30} />
             <div className="min-w-0 flex-1">
@@ -555,7 +884,7 @@ function TeamFeed({ repo }) {
                   <a href={p.commits[0].url} target="_blank" rel="noopener noreferrer" className="shrink-0 font-mono text-[11px] text-ink-3 hover:text-accent-text">
                     {p.commits[0].id.slice(0, 7)}
                   </a>
-                  <Tip content={p.commits[0].message} side="left">
+                  <Tip content={<RefText text={p.commits[0].message} onOpen={openItem} />} side="left">
                     <CommitMessage message={p.commits[0].message} onOpen={openItem} />
                   </Tip>
                 </div>
@@ -584,8 +913,9 @@ function TeamFeed({ repo }) {
               </div>
             </div>
           </li>
-        ))}
-        {!pushes.length && <li className="py-3 text-[12.5px] text-ink-3">{q.isLoading ? 'Loading pushes...' : 'No recent pushes.'}</li>}
+          ),
+        )}
+        {!stream.length && <li className="py-3 text-[12.5px] text-ink-3">{shown.push && q.isLoading ? 'Loading...' : 'Nothing to show.'}</li>}
       </ul>
     </section>
   );
@@ -610,7 +940,6 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
     if (timer?.isRunning(itemKey(item.id))) timer.stopTimer();
     markDone(item, colIdx);
   };
-  const [moreNext, setMoreNext] = useState(false);
   const columns = workflowColumns(config, types);
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const mine = useMemo(() => (me ? buildCards(items, { mode: 'tasks', types, scope: ME(me), filters: NO_FILTERS }) : []), [items, types, me]);
@@ -642,7 +971,8 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
   const nowEntry = focus.now[0];
   const nowItem = nowEntry ? lookupItem(nowEntry.id).item : null;
   // Pinned items outside the sprint load separately, so wait for them too before showing an empty state.
-  const loading = dataLoading || (nowEntry && !nowItem) || focus.next.some((e) => !lookupItem(e.id).item);
+  const nowItems = focus.now.map((e) => lookupItem(e.id).item).filter(Boolean);
+  const loading = dataLoading || focus.now.some((e) => !lookupItem(e.id).item) || focus.next.some((e) => !lookupItem(e.id).item);
   const pathOf = (item) => {
     const out = [];
     for (let p = byId.get(item.parentId); p; p = byId.get(p.parentId)) out.unshift(p);
@@ -650,7 +980,6 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
   };
 
   const upNext = useMemo(() => focus.next.map((e) => lookupItem(e.id).item).filter(Boolean), [focus, lookupItem]);
-  const shownNext = moreNext ? upNext : upNext.slice(0, 3);
 
   // Where the item being dragged came from (now, next, focus, tree, board), or null when nothing is dragged.
   const [dragging, setDragging] = useState(null);
@@ -706,7 +1035,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
   const toggleAll = () => setOpenGroups(allOpen ? new Set() : new Set(groups.map(([g]) => g)));
 
   return (
-    <div className="mx-auto grid max-w-[1320px] gap-8 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="mx-auto grid max-w-[1360px] gap-8 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="min-w-0 space-y-8">
         <header>
           <h1 className="font-display text-[46px] leading-[1.05] font-medium tracking-[-0.02em] text-ink">
@@ -728,7 +1057,16 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
         ) : (
            <DropZone onDrop={(id) => onFocus(id)} accept={(e) => !isDragFrom(e, 'now')} active={!!dragging && dragging !== 'now'} hint={nowItem ? 'Drop here to work on it now' : 'Drop here to start on it'} label={nowItem ? 'Drop to work on this now' : 'Drop to start on this'}>
         {nowItem ? (
-          <NowCard item={nowItem} path={pathOf(nowItem)} group={groupFor(nowItem)} weekHours={weekTotals.get(itemKey(nowItem.id)) || 0} onDone={(colIdx) => onDone(nowItem, colIdx)} onShowLog={onShowLog} />
+          <NowStack
+            items={nowItems}
+            weekTotals={weekTotals}
+            groupFor={groupFor}
+            onChoose={onFocus}
+            onToNext={(id) => pin(id, 'next', focus.next[0]?.id ?? null)}
+            renderCard={(item, reveal) => (
+              <NowCard item={item} path={pathOf(item)} group={groupFor(item)} weekHours={weekTotals.get(itemKey(item.id)) || 0} onDone={(colIdx) => onDone(item, colIdx)} onShowLog={onShowLog} reveal={reveal} />
+            )}
+          />
         ) : upNext.length ? (
           <ReadyHero next={upNext} groupFor={groupFor} weekTotal={weekTotal} onStart={startNow} onRemove={unpin} />
         ) : (
@@ -744,16 +1082,9 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
           </section>
         ) : (nowItem || !upNext.length) && (
           <section>
-            <div className="mb-3 flex items-baseline gap-3">
-              <h2 className="font-display text-[24px] font-medium text-ink">Up next</h2>
-              {upNext.length > 3 && (
-                <button type="button" onClick={() => setMoreNext((v) => !v)} className="text-[12.5px] text-ink-3 hover:text-ink">
-                  {moreNext ? 'Show fewer' : `${upNext.length - 3} more after these`}
-                </button>
-              )}
-            </div>
+            <h2 className="mb-3 font-display text-[24px] font-medium text-ink">Up next</h2>
             <DropZone onDrop={(id) => pin(id, 'next')} accept={(e) => !isDragFrom(e, 'next')} active={!!dragging && dragging !== 'next'} hint="Drop here to add to Up next" label="Drop to add to Up next" radius="rounded-2xl">
-            {shownNext.length ? (
+            {upNext.length ? (
               <ol
                 className="shadow-card divide-y divide-line overflow-hidden rounded-2xl border border-line bg-raised"
                 onDragOver={(e) => {
@@ -773,11 +1104,11 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
                   if (d && before !== d.id) pin(d.id, 'next', before);
                 }}
               >
-                {shownNext.map((item, i) => (
+                {upNext.map((item, i) => (
                   <ItemContextMenu key={item.id} item={item}>
                   <li {...dragProps(item.id, 'next')} data-next-id={item.id} className="relative flex cursor-grab items-center gap-4 px-5 py-3.5 active:cursor-grabbing">
                     {reorderBefore === item.id && <span className="absolute -top-px right-3 left-3 h-0.5 rounded-full bg-accent" />}
-                    {reorderBefore === null && i === shownNext.length - 1 && <span className="absolute right-3 -bottom-px left-3 h-0.5 rounded-full bg-accent" />}
+                    {reorderBefore === null && i === upNext.length - 1 && <span className="absolute right-3 -bottom-px left-3 h-0.5 rounded-full bg-accent" />}
                     <span className="w-6 shrink-0 text-center font-display text-[26px] text-accent-text italic">{i + 1}</span>
                     <div className="min-w-0 flex-1">
                       <ItemLink item={item} className="text-[14.5px] font-medium text-ink" />

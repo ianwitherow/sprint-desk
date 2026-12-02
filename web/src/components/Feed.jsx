@@ -1,0 +1,417 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as Popover from '@radix-ui/react-popover';
+import { useQueryClient } from '@tanstack/react-query';
+import { AtSign, Bell, BellOff, CircleCheck, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { attachmentUrl, useFeed, useFeedActions, useSaveConfig } from '../lib/api.js';
+import { TAB_ID, announceNew, askOnFirstClick, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
+import { cx, dayLabel, displayName } from '../lib/util.js';
+import { isMine } from '../lib/workitems.js';
+import { Avatar, Button, CopyId, IconButton, ItemLink, StateLabel, Tip, Truncate, useApp } from './ui.jsx';
+
+const clock = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const when = (iso) => `${dayLabel(iso)} ${clock(iso)}`;
+const featureOf = (item) => [...(item.path || [])].reverse().find((p) => p.type === 'Feature') || item.path?.at(-1);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Checks the team's sprint on the configured interval while any tab is open, and shows notifications. */
+export function useFeedWatcher({ config, team, onNotificationClick }) {
+  const qc = useQueryClient();
+  const { check } = useFeedActions();
+  const feedQ = useFeed(!!config);
+  const enabled = !!config?.notifySprintAdds;
+  const myTeam = config?.team || team;
+  const every = (config?.notifyMinutes || 30) * 60000;
+  const latest = useRef();
+  latest.current = { feed: feedQ.data, me: config?.me, onNotificationClick, check };
+  const attempted = useRef(0);
+
+  useEffect(trackTab, []);
+  useEffect(() => (enabled ? askOnFirstClick() : undefined), [enabled]);
+  useEffect(
+    () =>
+      onFeedMessage((msg, shouldNotify) => {
+        if (msg.from !== TAB_ID) qc.invalidateQueries({ queryKey: ['feed'] });
+        if (shouldNotify) notifyEvents(msg.events, latest.current.me, (id) => latest.current.onNotificationClick(id));
+      }),
+    [qc],
+  );
+
+  const loaded = !!feedQ.data;
+  useEffect(() => {
+    if (!enabled || !myTeam || !loaded) return;
+    const tick = () => {
+      const { feed, check } = latest.current;
+      const last = feed?.checked?.[myTeam]?.at;
+      if (last && Date.now() - new Date(last).getTime() < every) return;
+      // A failing check (expired token, ADO down) waits before trying again rather than retrying every minute.
+      if (check.isPending || Date.now() - attempted.current < Math.min(every, 5 * 60000)) return;
+      attempted.current = Date.now();
+      check.mutate({ team: myTeam }, { onSuccess: (r) => r.events?.length && announceNew(r.events, false) });
+    };
+    tick();
+    const id = setInterval(tick, 60000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [enabled, myTeam, every, loaded]);
+
+  return feedQ.data;
+}
+
+/** Runs a check right away. From Settings in another tab, the notification shows in the tab you used before it. */
+export function useCheckNow() {
+  const { check } = useFeedActions();
+  const { config, team } = useApp();
+  const [result, setResult] = useState(null);
+  const run = () =>
+    check.mutate(
+      { team: config.team || team, force: true },
+      {
+        onSuccess: (r) => {
+          if (r.events.length) announceNew(r.events, true);
+          setResult(
+            r.baseline
+              ? `Started watching ${r.iteration.name}. Items others add from now on will show up.`
+              : r.events.length
+                ? `Found ${plural(r.events.length, 'new update')}.`
+                : `Nothing new in ${r.iteration.name}.`,
+          );
+        },
+        onError: (e) => setResult(`Couldn't check: ${e.message}`),
+      },
+    );
+  return { run, pending: check.isPending, result };
+}
+
+export const KIND = {
+  added: { icon: ListPlus, verb: (n) => `added ${n === 1 ? 'an item' : plural(n, 'item')}` },
+  mention: { icon: AtSign, verb: () => 'mentioned you' },
+  comment: { icon: MessageSquare, verb: () => 'commented' },
+  attachment: { icon: Paperclip, verb: () => 'attached a file' },
+};
+export const kindOf = (e) => e.kind || 'added';
+const REASON = { assigned: 'on your item', sprint: 'in the sprint' };
+
+/** Sprint additions from one check by one person share a group; each comment or attachment is its own. */
+function groupEvents(events) {
+  const groups = [];
+  for (const e of [...events].sort((a, b) => b.at.localeCompare(a.at))) {
+    const kind = kindOf(e);
+    const g = kind === 'added' && groups.find((x) => x.kind === 'added' && x.batch === e.batch && x.by.id === e.by.id);
+    g ? g.events.push(e) : groups.push({ key: kind === 'added' ? `${e.batch}|${e.by.id}` : e.id, kind, batch: e.batch, by: e.by, events: [e] });
+  }
+  return groups;
+}
+
+/** A comment's text, with @mentions of you highlighted. */
+export function CommentText({ text: raw, lines = 4, className }) {
+  const { me } = useApp();
+  const text = (raw || '').replace(/\n\s*\n+/g, '\n').trim();
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const names = me ? ['you', me.displayName, displayName(me.displayName)].filter(Boolean).map(esc) : [];
+  const mine = names.length ? new RegExp(`(@(?:${names.join('|')}))`, 'i') : null;
+  return (
+    <Truncate as="div" lines={lines} tip={text} className={cx('text-[12.5px] leading-relaxed whitespace-pre-line text-ink-2', className)}>
+      {mine ? text.split(mine).map((part, i) => (i % 2 ? <span key={i} className="mention">{part}</span> : part)) : text}
+    </Truncate>
+  );
+}
+
+function FeedRow({ event, lookup, onDismiss }) {
+  const { me, focusLane, pin, unpin } = useApp();
+  const item = lookup(event.itemId) || event.item;
+  const feature = featureOf(event.item);
+  const lane = focusLane?.get(item.id);
+  const kind = kindOf(event);
+  const togglePin = () => {
+    if (lane) {
+      unpin(item.id);
+      toast(`Unpinned #${item.id}`, { action: { label: 'Undo', onClick: () => pin(item.id, lane) } });
+    } else {
+      pin(item.id, 'next');
+      toast(`#${item.id} added to Up next`, { action: { label: 'Undo', onClick: () => unpin(item.id) } });
+    }
+  };
+  return (
+    <li className="group/row flex gap-2 py-2.5">
+      <div className="min-w-0 flex-1">
+        {(kind === 'comment' || kind === 'mention') && (
+          <div className="mb-1.5 rounded-lg border-l-2 border-line-strong bg-sunken/60 px-2.5 py-1.5">
+            <CommentText text={event.text} />
+          </div>
+        )}
+        {kind === 'attachment' && (
+          <a
+            href={attachmentUrl(event.attachment.url, event.attachment.name)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mb-1.5 flex min-w-0 items-center gap-2 rounded-lg bg-sunken/60 px-2.5 py-1.5 text-[12.5px] text-ink-2 hover:text-ink hover:underline"
+          >
+            <Paperclip size={13} className="shrink-0 text-ink-3" />
+            <Truncate className="min-w-0">{event.attachment.name}</Truncate>
+          </a>
+        )}
+        <ItemLink item={item} lines={kind === 'added' ? 2 : 1} className={cx('leading-snug font-medium text-ink', kind === 'added' ? 'text-[13px]' : 'text-[12.5px]')} />
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 pl-[26px] text-[11.5px] text-ink-3">
+          <CopyId id={item.id} />
+          <StateLabel item={item} className="text-[11.5px] text-ink-3" />
+          {kind === 'added' &&
+            (isMine(me, item.assignedTo) ? (
+              <span className="rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-semibold text-accent-text">You</span>
+            ) : (
+              <span className="inline-flex items-center gap-1">
+                <Avatar person={item.assignedTo} size={15} />
+                {item.assignedTo && <Truncate className="max-w-[110px]">{displayName(item.assignedTo.displayName)}</Truncate>}
+              </span>
+            ))}
+          {feature && <ItemLink item={feature} iconSize={9} className="max-w-[170px] text-ink-3 hover:text-ink" />}
+        </div>
+      </div>
+      <div className="flex shrink-0 items-start gap-0.5">
+        <IconButton label={lane ? `Unpin from ${lane === 'now' ? 'Now' : 'Up next'}` : 'Add to Up next'} active={!!lane} onClick={togglePin} className="size-7">
+          {lane ? <PinOff size={14} /> : <Pin size={14} />}
+        </IconButton>
+        <IconButton label="Dismiss" onClick={() => onDismiss([event])} className="size-7">
+          <X size={14} />
+        </IconButton>
+      </div>
+    </li>
+  );
+}
+
+export function FeedButton({ feed, open, onOpenChange, lookup }) {
+  const { config, team } = useApp();
+  const { seen, dismiss } = useFeedActions();
+  const saveConfig = useSaveConfig();
+  const checkNow = useCheckNow();
+  const events = feed?.events || [];
+  const unseen = feed?.unseen || 0;
+  const groups = useMemo(() => groupEvents(events), [events]);
+  const myTeam = config.team || team;
+  const checked = feed?.checked?.[myTeam];
+  const off = !config.notifySprintAdds;
+  const blocked = permission() === 'denied';
+
+  useEffect(() => {
+    if (open && unseen) seen.mutate();
+  }, [open, unseen]);
+
+  const dismissEvents = (list) => {
+    const ids = list.map((e) => e.id);
+    dismiss.mutate({ ids });
+    toast(list.length === 1 ? 'Dismissed 1 update' : `Dismissed ${list.length} updates`, {
+      action: { label: 'Undo', onClick: () => dismiss.mutate({ ids, undo: true }) },
+    });
+  };
+
+  return (
+    <Popover.Root open={open} onOpenChange={onOpenChange}>
+      <Tip content={unseen ? plural(unseen, 'new update') : 'Updates'} icon>
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            aria-label="Updates"
+            className={cx(
+              'relative flex size-9 shrink-0 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-hover hover:text-ink',
+              open && 'bg-hover text-ink',
+            )}
+          >
+            {off ? <BellOff size={17} /> : <Bell size={17} />}
+            {unseen > 0 && (
+              <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] leading-none font-semibold text-accent-ink ring-2 ring-panel">
+                {unseen > 9 ? '9+' : unseen}
+              </span>
+            )}
+            {!unseen && events.length > 0 && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-ink-3 ring-2 ring-panel" />}
+          </button>
+        </Popover.Trigger>
+      </Tip>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={8}
+          collisionPadding={16}
+          onClickCapture={(e) => e.target.closest?.('[class*="group/link"]') && setTimeout(() => onOpenChange(false))}
+          // Opening an item closes this panel (after the item's own click has run); handing focus back to the
+          // trigger would then close the item panel again.
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          className="paper z-[60] flex max-h-[min(640px,calc(100vh-90px))] w-[min(420px,calc(100vw-32px))] flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl shadow-black/25 data-[state=open]:animate-rise"
+        >
+          <div className="flex items-baseline gap-2 border-b border-line px-4 pt-3.5 pb-3">
+            <h2 className="font-display text-[18px] font-medium text-ink">Updates</h2>
+            {checked?.iteration && <Truncate className="min-w-0 text-[12px] text-ink-3">{checked.iteration}</Truncate>}
+            {events.length > 1 && (
+              <button type="button" onClick={() => dismissEvents(events)} className="ml-auto shrink-0 text-[12px] text-ink-3 hover:text-ink hover:underline">
+                Dismiss all
+              </button>
+            )}
+          </div>
+          <div className="paper-soft min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
+            {groups.length === 0 ? (
+              <div className="flex flex-col items-center px-6 py-10 text-center">
+                <CircleCheck size={22} className="text-ink-3" />
+                <div className="mt-2 text-[13.5px] font-medium text-ink-2">Nothing new</div>
+                <p className="mt-1 text-[12px] leading-relaxed text-ink-3">
+                  When others add to the sprint, mention you, or comment on your items, it shows up here.
+                </p>
+              </div>
+            ) : (
+              groups.map((g) => (
+                <section key={g.key} className="border-b border-line py-3 last:border-b-0">
+                  <div className="group/head flex items-center gap-2">
+                    <Avatar person={g.by} size={22} ring={false} />
+                    <Truncate className="min-w-0 text-[12.5px] text-ink-2">
+                      <span className="font-medium text-ink">{displayName(g.by.displayName)}</span> {KIND[g.kind].verb(g.events.length)}
+                      {REASON[g.events[0].reason] && g.kind !== 'mention' && <span className="text-ink-3"> {REASON[g.events[0].reason]}</span>}
+                    </Truncate>
+                    <Tip content={`${when(g.events[0].at)}${g.events[0].how === 'created' ? ' (created in the sprint)' : ''}`}>
+                      <span className="ml-auto shrink-0 text-[11.5px] text-ink-3">{when(g.events[0].at)}</span>
+                    </Tip>
+                    {g.events.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => dismissEvents(g.events)}
+                        className="shrink-0 text-[11.5px] text-ink-3 opacity-0 transition-opacity group-hover/head:opacity-100 hover:text-ink hover:underline focus-visible:opacity-100"
+                      >
+                        Dismiss
+                      </button>
+                    )}
+                  </div>
+                  <ul className="mt-0.5 divide-y divide-line/60">
+                    {g.events.map((e) => (
+                      <FeedRow key={e.id} event={e} lookup={lookup} onDismiss={dismissEvents} />
+                    ))}
+                  </ul>
+                </section>
+              ))
+            )}
+          </div>
+          <div className="flex items-center gap-2 border-t border-line px-4 py-2.5 text-[11.5px] text-ink-3">
+            {off ? (
+              <>
+                <span>Checks are off.</span>
+                <button type="button" onClick={() => saveConfig.mutate({ notifySprintAdds: true })} className="text-accent-text hover:underline">
+                  Turn on
+                </button>
+              </>
+            ) : (
+              <Truncate className="min-w-0">
+                {checkNow.result || (checked?.at ? `Checked ${clock(checked.at)} · every ${config.notifyMinutes || 30} min` : 'Not checked yet')}
+                {blocked && ' · notifications blocked in the browser'}
+              </Truncate>
+            )}
+            <Button size="sm" variant="ghost" className="ml-auto shrink-0" disabled={checkNow.pending} onClick={checkNow.run}>
+              <RefreshCw size={13} className={cx(checkNow.pending && 'animate-spin')} /> Check now
+            </Button>
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+const INTERVALS = [
+  [15, '15 minutes'],
+  [30, '30 minutes'],
+  [60, '1 hour'],
+  [120, '2 hours'],
+];
+
+const KIND_OPTIONS = [
+  ['added', 'Items others add to the sprint'],
+  ['mention', 'Comments that mention you'],
+  ['commentMine', 'Comments on items assigned to you'],
+  ['commentSprint', 'Comments on other items in the sprint'],
+  ['attachment', 'Attachments added to items assigned to you'],
+];
+
+export function FeedSettings() {
+  const { config, team } = useApp();
+  const qc = useQueryClient();
+  const saveConfig = useSaveConfig();
+  const checkNow = useCheckNow();
+  const [perm, setPerm] = useState(permission);
+  const myTeam = config.team || team;
+  const allow = async () => setPerm(await Notification.requestPermission());
+  const kinds = config.notifyKinds || {};
+  return (
+    <div className="space-y-5 text-[13px]">
+      <p className="text-[12.5px] leading-relaxed text-ink-3">
+        Sprint Desk can tell you when others change things you care about in {myTeam ? <span className="text-ink-2">{myTeam}</span> : 'your team'}'s current sprint. The notification
+        stays up until you close it, and clicking it opens the list under the bell, where updates stay until you dismiss them. Checks run while any Sprint Desk tab is open, and
+        catch up on whatever happened while it was closed (up to two weeks; mentions up to 30 days).
+      </p>
+      <label className="flex cursor-pointer items-center gap-3">
+        <input type="checkbox" checked={!!config.notifySprintAdds} onChange={(e) => saveConfig.mutate({ notifySprintAdds: e.target.checked })} className="accent-[var(--accent)]" />
+        <span className="text-ink-2">Check for updates and notify me</span>
+      </label>
+      <fieldset disabled={!config.notifySprintAdds} className="space-y-2 pl-7 disabled:opacity-50">
+        {KIND_OPTIONS.map(([k, label]) => (
+          <label key={k} className="flex cursor-pointer items-center gap-3">
+            <input
+              type="checkbox"
+              checked={k === 'commentSprint' ? kinds[k] === true : kinds[k] !== false}
+              onChange={(e) => saveConfig.mutate({ notifyKinds: { ...kinds, [k]: e.target.checked } }, { onSuccess: () => qc.invalidateQueries({ queryKey: ['feed'] }) })}
+              className="accent-[var(--accent)]"
+            />
+            <span className="text-ink-2">{label}</span>
+          </label>
+        ))}
+      </fieldset>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="w-[160px] text-ink-2">Check every</span>
+        <select
+          value={config.notifyMinutes || 30}
+          disabled={!config.notifySprintAdds}
+          onChange={(e) => saveConfig.mutate({ notifyMinutes: Number(e.target.value) })}
+          className="h-8 rounded-lg border border-line-strong bg-panel px-2 outline-none focus:border-accent-text disabled:opacity-50"
+        >
+          {INTERVALS.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+        <Button size="sm" disabled={checkNow.pending} onClick={checkNow.run}>
+          <RefreshCw size={13} className={cx(checkNow.pending && 'animate-spin')} /> Check now
+        </Button>
+      </div>
+      {checkNow.result && <p className="-mt-2 text-[12px] text-ink-2">{checkNow.result}</p>}
+      <p className="text-[12px] leading-relaxed text-ink-3">
+        With several tabs open, only the one you used last shows the notification. Check now skips the tab you're in, so you can check from Settings here and see it arrive in
+        another tab.
+      </p>
+      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+        <span className="w-[160px] text-ink-2">Browser notifications</span>
+        {perm === 'granted' ? (
+          <span className="inline-flex items-center gap-1.5 text-ink-2">
+            <CircleCheck size={14} className="text-ok" /> Allowed
+          </span>
+        ) : perm === 'denied' ? (
+          <span className="text-[12px] leading-relaxed text-ink-3">Blocked. Click the icon left of the address bar, set Notifications to Allow, then reload.</span>
+        ) : perm === 'unsupported' ? (
+          <span className="text-[12px] text-ink-3">This browser doesn't support them.</span>
+        ) : (
+          <Button size="sm" onClick={allow}>
+            <Bell size={13} /> Allow notifications
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Marks an item someone else added to the sprint, until it's dismissed from the bell. */
+export function NewMark({ id }) {
+  const { feedNew } = useApp();
+  const e = feedNew?.get(id);
+  if (!e) return null;
+  return (
+    <Tip content={`Added by ${displayName(e.by.displayName)} · ${when(e.at)}`}>
+      <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10px] leading-tight font-semibold tracking-wide text-accent-text uppercase">New</span>
+    </Tip>
+  );
+}

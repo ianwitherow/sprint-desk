@@ -6,6 +6,7 @@ web/dist/
 web.config
 focus.json
 timesheet.json
+feed.json
 notes.json
 sessions/
 /textures/

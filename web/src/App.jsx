@@ -10,6 +10,7 @@ import { childrenMap, isFiltering, isMine, sprintStats, visibleRows } from './li
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
 import { AppContext, Button, Empty } from './components/ui.jsx';
 import { TopBar } from './components/TopBar.jsx';
+import { FeedButton, useFeedWatcher } from './components/Feed.jsx';
 import { SprintHeader, SprintHeaderSkeleton } from './components/SprintHeader.jsx';
 import { SprintToolbar, SprintTree } from './components/SprintTree.jsx';
 import { PushFeed, PushRail } from './components/PushFeed.jsx';
@@ -28,8 +29,25 @@ import { ReleaseNoteDialog } from './components/ReleaseNote.jsx';
 import { sessionsByItem, useSessions } from './components/Sessions.jsx';
 
 const EMPTY_FOCUS = { now: [], next: [], log: [] };
+// Now holds the focused item plus up to two more; anything past that moves to the top of Up next.
+const NOW_LIMIT = 3;
+function capNow(lanes, keepId) {
+  const over = [];
+  while (lanes.now.length > NOW_LIMIT) over.unshift(...lanes.now.splice(lanes.now.findLastIndex((x) => x !== keepId), 1));
+  lanes.next = [...over, ...lanes.next.filter((x) => !over.includes(x))];
+  return over;
+}
 const EMPTY_PEOPLE = [];
 const hashId = () => Number(location.hash.match(/^#item=(\d+)$/)?.[1]) || null;
+// The URL holds what you're looking at, so Back/Forward work and a copied link opens the same place:
+// ?view=focus|board|tree|week[-full] &team= &sprint=<name, when not the current one> &column=<workflow column> #item=<id>
+const VIEW_PARAM = { sprint: 'tree', board: 'board', focus: 'focus', week: 'week' };
+const parseView = (v) => (v === 'tree' || v === 'sprint' ? 'sprint' : v?.startsWith('week') ? 'week' : ['board', 'focus'].includes(v) ? v : null);
+function readUrl() {
+  const q = new URLSearchParams(location.search);
+  const col = q.get('column');
+  return { view: parseView(q.get('view')), item: hashId(), column: col !== null && col !== '' && !isNaN(col) ? Number(col) : null, sprint: q.get('sprint'), team: q.get('team') };
+}
 
 function isTyping(e) {
   return e.target.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"]:not(aside)');
@@ -55,7 +73,9 @@ export function App() {
   const reposQ = useRepos(ready);
   const [repo, setRepo] = useState('');
 
-  const [filters, setFilters] = useState(() => ({ hideDone: load('hideDone', false), needsDrive: load('needsDrive', false), group: load('group', null), text: '' }));
+  const [filters, setFilters] = useState(() => ({ hideDone: load('hideDone', false), needsDrive: load('needsDrive', false), group: load('group', null), text: '', column: readUrl().column }));
+  // A team or sprint named in the URL, applied once the team's iterations load.
+  const urlPlace = useRef({ team: readUrl().team, sprint: readUrl().sprint });
   // Whose work the sprint view shows: 'me' (default), 'all', 'unassigned', or a teammate's identity id.
   const [scopeKey, setScopeKey] = useState(() => load('scope', 'me'));
   const [savedCollapsed, setSavedCollapsed] = useState(() => new Set(load('collapsed', [])));
@@ -88,6 +108,10 @@ export function App() {
   // Team: saved choice, else the first team that owns a dated current sprint.
   useEffect(() => {
     if (!config || !teams.length || team) return;
+    if (urlPlace.current.team && teams.some((t) => t.name === urlPlace.current.team)) {
+      setTeam(urlPlace.current.team);
+      return;
+    }
     if (teams.some((t) => t.name === config.team)) {
       setTeam(config.team);
       return;
@@ -107,6 +131,9 @@ export function App() {
 
   useEffect(() => {
     if (!iterations.length || iterations.some((i) => i.id === iterationId)) return;
+    const wanted = urlPlace.current.sprint && iterations.find((i) => i.name === urlPlace.current.sprint || i.id === urlPlace.current.sprint);
+    urlPlace.current.sprint = null;
+    if (wanted) return setIterationId(wanted.id);
     const current = iterations.find((i) => i.timeFrame === 'current') || iterations.filter((i) => i.startDate).pop() || iterations[0];
     setIterationId(current.id);
   }, [iterations, iterationId]);
@@ -132,7 +159,7 @@ export function App() {
 
   const setFilter = useCallback((k, v) => {
     setFilters((f) => ({ ...f, [k]: v }));
-    if (k !== 'text') save(k, v);
+    if (k !== 'text' && k !== 'column') save(k, v);
   }, []);
 
   const me = config?.me;
@@ -148,7 +175,7 @@ export function App() {
     setScopeKey(k);
     save('scope', k);
   }, []);
-  const rows = useMemo(() => visibleRows(items, { types, scope, filters, collapsed }), [items, types, scope, filters, collapsed]);
+  const rows = useMemo(() => visibleRows(items, { types, scope, filters, collapsed, columns: workflowColumns(config, types) }), [items, types, scope, filters, collapsed, config]);
   const stats = useMemo(() => sprintStats(items, types, scope, workflowColumns(config, types)), [items, types, scope, config]);
   // Everyone assigned to something in the loaded sprint, offered as teammates in Settings.
   const sprintPeople = useMemo(() => {
@@ -171,12 +198,10 @@ export function App() {
   const openItem = useCallback((id) => {
     setSelectedId(id);
     setDrawerId(id);
-    if (hashId() !== id) history.replaceState(null, '', `#item=${id}`);
   }, []);
   const closeItem = useCallback(() => {
     setDrawerId(null);
     setFull(false);
-    history.replaceState(null, '', location.pathname + location.search);
   }, []);
 
   useEffect(() => {
@@ -185,14 +210,6 @@ export function App() {
     return () => window.removeEventListener('ado:auth', onAuth);
   }, []);
 
-  useEffect(() => {
-    const onHash = () => {
-      const id = hashId();
-      id ? openItem(id) : setDrawerId(null);
-    };
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, [openItem]);
 
   // A few real sprint items, with parents, for the branch name preview in Settings.
   const branchSamples = useMemo(() => {
@@ -260,6 +277,18 @@ export function App() {
     },
     [items],
   );
+  // Says which items left Now for Up next to make room, with Undo.
+  const bumpedToast = useCallback(
+    (bumped) => {
+      if (!bumped.length) return;
+      const before = { now: focus.now.map((e) => e.id), next: focus.next.map((e) => e.id) };
+      toast(`Moved ${bumped.map((x) => `#${x}`).join(', ')} to Up next`, {
+        description: `Now holds up to ${NOW_LIMIT} items.`,
+        action: { label: 'Undo', onClick: () => saveFocus.mutate(before) },
+      });
+    },
+    [focus, saveFocus],
+  );
   /** Puts id in a lane (moving it if it is already pinned), before beforeId or at the end. */
   const pin = useCallback(
     (id, lane, beforeId = null) => {
@@ -277,16 +306,18 @@ export function App() {
       const target = lanes[lane];
       const at = beforeId == null ? -1 : target.indexOf(beforeId);
       at >= 0 ? target.splice(at, 0, id) : target.push(id);
+      const bumped = capNow(lanes, id);
       saveFocus.mutate(lanes);
       if (merged.length) toast(`Folded ${merged.join(', ')} into #${id}`, { description: 'They are covered by the parent now.' });
+      bumpedToast(bumped);
     },
-    [focus, focusLane, focusInherited, descendantsOf, saveFocus],
+    [focus, focusLane, focusInherited, descendantsOf, saveFocus, bumpedToast],
   );
   const unpin = useCallback(
     (id) => saveFocus.mutate({ now: focus.now.map((e) => e.id).filter((x) => x !== id), next: focus.next.map((e) => e.id).filter((x) => x !== id) }),
     [focus, saveFocus],
   );
-  // Focus view: make an item the one thing in Now, moving the current one to the top of Next.
+  // Focus view: make an item the focus (first in Now). The previous focus stays in Now behind it.
   const focusOn = useCallback(
     (requested) => {
       let id = requested;
@@ -296,14 +327,13 @@ export function App() {
         id = cover.root;
       }
       const absorbed = descendantsOf(id);
-      const current = focus.now[0]?.id;
       const keep = (x) => x !== id && !absorbed.has(x);
-      const now = focus.now.map((e) => e.id).filter((x) => keep(x) && x !== current);
-      const next = focus.next.map((e) => e.id).filter((x) => keep(x) && x !== current);
-      if (current != null && keep(current)) next.unshift(current);
-      saveFocus.mutate({ now: [id, ...now], next });
+      const lanes = { now: [id, ...focus.now.map((e) => e.id).filter(keep)], next: focus.next.map((e) => e.id).filter(keep) };
+      const bumped = capNow(lanes, id);
+      saveFocus.mutate(lanes);
+      bumpedToast(bumped);
     },
-    [focus, focusLane, focusInherited, descendantsOf, saveFocus],
+    [focus, focusLane, focusInherited, descendantsOf, saveFocus, bumpedToast],
   );
   const setItemState = useSetState();
   // Moves the Now item to a workflow column (by default the Focus finish column) and takes it out of Now.
@@ -422,7 +452,7 @@ export function App() {
   const sessions = useSessions(ready).data;
   const sessionsIdx = useMemo(() => sessionsByItem(sessions), [sessions]);
   const [releaseOpen, setReleaseOpen] = useState(() => new URLSearchParams(location.search).has('release-note'));
-  const [view, setView] = useState(() => (urlView?.startsWith('week') ? 'week' : ['board', 'focus'].includes(urlView) ? urlView : load('view', 'sprint')));
+  const [view, setView] = useState(() => parseView(urlView) || load('view', 'sprint'));
   const [headerCompact, setHeaderCompact] = useState(() => load('headerCompact', false));
   const [pushesCollapsed, setPushesCollapsed] = useState(() => load('pushesCollapsed', false));
   const togglePushes = () => {
@@ -442,6 +472,49 @@ export function App() {
   }, []);
 
   const stepTimer = useRef(null);
+  const historyMode = useRef('replace');
+
+  // State -> URL. The first write replaces the entry the page loaded with; later changes add entries.
+  useEffect(() => {
+    if (!config || !team || !iterationId || !iterations.length) return;
+    const q = new URLSearchParams(location.search);
+    q.set('view', view === 'week' && weekFull ? 'week-full' : VIEW_PARAM[view]);
+    filters.column != null ? q.set('column', filters.column) : q.delete('column');
+    const it = iterations.find((i) => i.id === iterationId);
+    it && it.timeFrame !== 'current' ? q.set('sprint', it.name) : q.delete('sprint');
+    team !== config.team ? q.set('team', team) : q.delete('team');
+    const url = `${location.pathname}?${q}${drawerId ? `#item=${drawerId}` : ''}`;
+    const mode = historyMode.current;
+    historyMode.current = 'push';
+    if (url === location.pathname + location.search + location.hash) return;
+    mode === 'push' ? history.pushState(null, '', url) : history.replaceState(null, '', url);
+  }, [view, weekFull, filters.column, iterationId, iterations, team, drawerId, config]);
+
+  // URL -> state, for Back/Forward and links pasted or edited in the address bar.
+  useEffect(() => {
+    const onPop = () => {
+      const u = readUrl();
+      historyMode.current = 'replace';
+      if (u.view) setView(u.view);
+      setWeekFull(new URLSearchParams(location.search).get('view') === 'week-full');
+      setFilters((f) => ({ ...f, column: u.column }));
+      if (u.item) {
+        setSelectedId(u.item);
+        setDrawerId(u.item);
+      } else setDrawerId(null);
+      const t = u.team || config?.team;
+      if (t && t !== team) {
+        urlPlace.current.sprint = u.sprint;
+        setTeam(t);
+        setIterationId('');
+      } else {
+        const it = u.sprint ? iterations.find((i) => i.name === u.sprint || i.id === u.sprint) : iterations.find((i) => i.timeFrame === 'current');
+        if (it) setIterationId(it.id);
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [config, team, iterations]);
   const step = useCallback(
     (delta) => {
       if (!rows.length) return;
@@ -450,7 +523,11 @@ export function App() {
       setSelectedId(next);
       if (drawerId) {
         clearTimeout(stepTimer.current);
-        stepTimer.current = setTimeout(() => openItem(next), 140);
+        stepTimer.current = setTimeout(() => {
+          // Stepping through items replaces the history entry rather than adding one per item.
+          historyMode.current = 'replace';
+          openItem(next);
+        }, 140);
       }
     },
     [rows, selectedId, drawerId, openItem],
@@ -538,9 +615,23 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull]);
 
+  // From a column count (Focus tiles, header legends): show that column's items in the Board or Tree.
+  const viewColumn = useCallback(
+    (index, v, mine) => {
+      setFilters((f) => ({ ...f, column: index, group: null, text: '', hideDone: false }));
+      if (mine) changeScope('me');
+      switchView(v);
+    },
+    [config, types, changeScope, switchView],
+  );
+  const [feedOpen, setFeedOpen] = useState(false);
+  // A notification for one item opens that item; for several, the list under the bell.
+  const feed = useFeedWatcher({ config, team, onNotificationClick: (id) => (id ? openItem(id) : setFeedOpen(true)) });
+  const feedNew = useMemo(() => new Map((feed?.events || []).filter((e) => (e.kind || 'added') === 'added').map((e) => [e.itemId, e])), [feed]);
+
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem }),
-    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn }),
+    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
@@ -621,7 +712,8 @@ export function App() {
       <div className="relative z-[1] flex h-full flex-col">
         <TopBar
           viewToggle={viewToggle}
-          timerPill={view === 'focus' ? null : <TimerPill titleFor={titleFor} onOpen={openItem} />}
+          feedButton={config && <FeedButton feed={feed} open={feedOpen} onOpenChange={setFeedOpen} lookup={lookupWeekItem} />}
+          timerPill={<TimerPill titleFor={titleFor} />}
           onReleaseNote={() => setReleaseOpen(true)}
           personPicker={
             config && <PersonPicker me={me} people={people} value={scopeKey} onChange={changeScope} onManage={() => setSettingsOpen(true)} />
@@ -693,7 +785,7 @@ export function App() {
                 />
               )}
               <SprintToolbar
-                filters={filters}
+                filters={{ ...filters, columnName: workflowColumns(config, types)[filters.column]?.name || 'Column' }}
                 setFilter={setFilter}
                 stats={stats}
                 onExpandAll={view === 'board' ? null : expandAll}

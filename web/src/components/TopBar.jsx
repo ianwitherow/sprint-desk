@@ -19,7 +19,7 @@ export function Brand() {
   );
 }
 
-export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, timerPill, personPicker, onReleaseNote, viewToggle }) {
+export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, timerPill, personPicker, onReleaseNote, viewToggle, feedButton }) {
   const dated = iterations.filter((i) => i.startDate);
   const undated = iterations.filter((i) => !i.startDate);
   const current = iterations.find((i) => i.id === iterationId);
@@ -97,6 +97,7 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
       </button>
       </Tip>
       {viewToggle}
+      {feedButton}
       <IconButton label="Production release note" onClick={onReleaseNote}>
         <Rocket size={17} />
       </IconButton>

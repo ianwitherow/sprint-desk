@@ -1,5 +1,5 @@
 import * as CM from '@radix-ui/react-context-menu';
-import { CalendarCheck, Check, ChevronRight, Copy, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pin, PinOff, Play, Square } from 'lucide-react';
+import { CalendarCheck, Check, ChevronRight, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pin, PinOff, Play, Square } from 'lucide-react';
 import { toast } from 'sonner';
 import { useIterations, useSetIteration, useSetState } from '../lib/api.js';
 import { itemKey } from '../lib/time.js';
@@ -55,6 +55,27 @@ async function copy(text, label) {
  * Right-click menu for any work item: open it, pin it, time it, change its state or sprint, copy references.
  * Wraps a single element (passed through as the trigger).
  */
+/** Right-click menu for a count of items in a workflow column: open the Board or Tree filtered to that column. */
+export function ColumnMenu({ index, name, mine = false, children }) {
+  const { viewColumn } = useApp();
+  return (
+    <CM.Root>
+      <CM.Trigger asChild>{children}</CM.Trigger>
+      <CM.Portal>
+        <CM.Content className={PANEL}>
+          <CM.Label className="px-2.5 pt-1 pb-1.5 text-[11.5px] text-ink-3">{mine ? `Your work in ${name}` : name}</CM.Label>
+          <Item icon={Columns3} onSelect={() => viewColumn(index, 'board', mine)}>
+            View in Board
+          </Item>
+          <Item icon={ListTree} onSelect={() => viewColumn(index, 'sprint', mine)}>
+            View in Tree
+          </Item>
+        </CM.Content>
+      </CM.Portal>
+    </CM.Root>
+  );
+}
+
 export function ItemContextMenu({ item, children }) {
   const app = useApp();
   if (!item?.id) return children;

@@ -1,0 +1,148 @@
+import { displayName } from './util.js';
+import { isMine } from './workitems.js';
+
+// Each open Sprint Desk tab records when it was last alive and last focused, so tabs can agree on which
+// one shows a system notification without talking to each other first.
+export const TAB_ID = Math.random().toString(36).slice(2, 10);
+const TABS_KEY = 'sd-tabs';
+const ALIVE_MS = 3 * 60 * 1000;
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('sprint-desk-feed') : null;
+const listeners = new Set();
+
+function readTabs() {
+  try {
+    return JSON.parse(localStorage.getItem(TABS_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function writeTabs(tabs) {
+  try {
+    localStorage.setItem(TABS_KEY, JSON.stringify(tabs));
+  } catch {}
+}
+
+function touch(focused) {
+  const tabs = readTabs();
+  const now = Date.now();
+  for (const [id, t] of Object.entries(tabs)) if (now - t.alive > ALIVE_MS) delete tabs[id];
+  tabs[TAB_ID] = { alive: now, focus: focused ? now : tabs[TAB_ID]?.focus || 0 };
+  writeTabs(tabs);
+}
+
+let tracking = false;
+export function trackTab() {
+  if (tracking) return;
+  tracking = true;
+  touch(document.hasFocus());
+  window.addEventListener('focus', () => touch(true));
+  window.addEventListener('pageshow', () => touch(document.hasFocus()));
+  document.addEventListener('visibilitychange', () => !document.hidden && touch(true));
+  window.addEventListener('pagehide', () => {
+    const tabs = readTabs();
+    delete tabs[TAB_ID];
+    writeTabs(tabs);
+  });
+  // Background tabs' timers can be slowed to once a minute, well inside ALIVE_MS.
+  setInterval(() => touch(false), 30000);
+}
+
+/**
+ * The tab that shows the notification: the most recently used one. For "Check now" it skips the tab that asked,
+ * so checking from Settings in one tab notifies the tab you're demoing in.
+ */
+function notifierTab(sender, manual) {
+  const tabs = readTabs();
+  const now = Date.now();
+  let ids = Object.keys(tabs).filter((id) => now - tabs[id].alive < ALIVE_MS);
+  if (!ids.includes(sender)) ids.push(sender);
+  if (manual && ids.length > 1) ids = ids.filter((id) => id !== sender);
+  ids.sort((a, b) => (tabs[b]?.focus || 0) - (tabs[a]?.focus || 0) || a.localeCompare(b));
+  return ids[0];
+}
+
+function deliver(msg) {
+  for (const fn of listeners) fn(msg, msg.type === 'new' && notifierTab(msg.from, msg.manual) === TAB_ID);
+}
+if (channel) channel.onmessage = (e) => deliver(e.data);
+
+/** fn(message, shouldNotify) runs for messages from every tab, this one included. */
+export function onFeedMessage(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function announceNew(events, manual) {
+  const msg = { type: 'new', events, from: TAB_ID, manual: !!manual };
+  channel?.postMessage(msg);
+  deliver(msg);
+}
+
+export function announceChange() {
+  const msg = { type: 'changed', from: TAB_ID };
+  channel?.postMessage(msg);
+  deliver(msg);
+}
+
+export const canNotify = () => typeof Notification === 'function';
+export const permission = () => (canNotify() ? Notification.permission : 'unsupported');
+
+/** Browsers only show the permission prompt reliably in response to a click, so ask on the first one. */
+export function askOnFirstClick() {
+  if (permission() !== 'default') return () => {};
+  const ask = () => {
+    window.removeEventListener('click', ask, true);
+    Notification.requestPermission().catch(() => {});
+  };
+  window.addEventListener('click', ask, true);
+  return () => window.removeEventListener('click', ask, true);
+}
+
+const article = (word) => (/^[aeiou]/i.test(word) ? 'an' : 'a');
+const featureOf = (item) => [...(item.path || [])].reverse().find((p) => p.type === 'Feature') || item.path?.[item.path.length - 1];
+
+const snippet = (text, n = 140) => {
+  const t = (text || '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** What one event says, as a notification title and body. */
+function describe(e, me) {
+  const who = displayName(e.by.displayName);
+  const { item } = e;
+  if (e.kind === 'mention') return [`${who} mentioned you on #${item.id}`, `${item.title}\n${snippet(e.text)}`];
+  if (e.kind === 'comment') return [`${who} commented on #${item.id}`, `${item.title}\n${snippet(e.text)}`];
+  if (e.kind === 'attachment') return [`${who} attached ${e.attachment.name}`, `#${item.id} ${item.title}`];
+  const meta = [featureOf(item)?.title, isMine(me, item.assignedTo) ? 'assigned to you' : item.assignedTo ? `for ${displayName(item.assignedTo.displayName)}` : 'unassigned'];
+  return [`${who} added ${article(item.type)} ${item.type} to ${e.iteration.name}`, `#${item.id} ${item.title}\n${meta.filter(Boolean).join(' · ')}`];
+}
+
+/** One notification for a check's new events. It stays up until dismissed; clicking brings this tab forward. */
+export function notifyEvents(events, me, onClick) {
+  if (permission() !== 'granted' || !events.length) return;
+  let title;
+  let body;
+  if (events.length === 1) {
+    [title, body] = describe(events[0], me);
+  } else {
+    const count = (k) => events.filter((e) => (e.kind || 'added') === k).length;
+    const parts = [
+      [count('mention'), 'mention'],
+      [count('comment'), 'comment'],
+      [count('attachment'), 'attachment'],
+      [count('added'), 'item added'],
+    ].filter(([n]) => n);
+    title = parts.length === 1 && count('added') ? `${events.length} items added to ${events[0].iteration.name}` : `${events.length} updates: ${parts.map(([n, w]) => plural(n, w)).join(', ')}`;
+    const people = [...new Set(events.map((e) => displayName(e.by.displayName)))];
+    const titles = [...new Set(events.map((e) => e.item.title))];
+    body = `From ${people.slice(0, 3).join(', ')}${people.length > 3 ? ` and ${people.length - 3} more` : ''}\n${titles.slice(0, 2).join(', ')}${titles.length > 2 ? `, +${titles.length - 2} more` : ''}`;
+  }
+  const n = new Notification(title, { body, tag: 'sprint-desk-feed', renotify: true, requireInteraction: true });
+  n.onclick = () => {
+    window.focus();
+    n.close();
+    onClick(events.length === 1 ? events[0].itemId : null);
+  };
+}

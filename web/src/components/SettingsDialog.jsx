@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, X } from 'lucide-react';
+import { Bell, Check, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
@@ -10,6 +10,7 @@ import { Avatar, Button, IconButton, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 import { BranchSettings } from './BranchSettings.jsx';
 import { WorkflowSettings } from './WorkflowSettings.jsx';
+import { FeedSettings } from './Feed.jsx';
 
 const TABS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -17,6 +18,7 @@ const TABS = [
   { id: 'workflow', label: 'Workflow', icon: Columns3 },
   { id: 'branches', label: 'Branch names', icon: GitBranch },
   { id: 'time', label: 'Time tracking', icon: Timer },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'connection', label: 'Azure DevOps', icon: KeyRound },
 ];
 const MODES = [
@@ -343,6 +345,33 @@ function TokenScopes() {
   );
 }
 
+/** Asks what to do with unsaved edits before leaving a tab or closing Settings. */
+function UnsavedDialog({ open, section, onCancel, onDiscard, onSave }) {
+  return (
+    <Dialog.Root open={open} onOpenChange={(o) => !o && onCancel()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/30" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed top-1/2 left-1/2 z-[91] w-[min(400px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise"
+        >
+          <Dialog.Title className="font-display text-[21px] font-medium">Save your changes?</Dialog.Title>
+          <p className="mt-2 text-[13px] leading-relaxed text-ink-2">You changed {section} settings without saving them.</p>
+          <div className="mt-5 flex items-center gap-2">
+            <Button variant="ghost" onClick={onCancel} className="mr-auto">
+              Keep editing
+            </Button>
+            <Button onClick={onDiscard}>Discard</Button>
+            <Button variant="primary" autoFocus onClick={onSave}>
+              Save
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat, team, sprintPeople = [], sampleItems = [] }) {
   const [tab, setTab] = useState(() => load('settingsTab', 'appearance'));
   const [texturesOpen, setTexturesOpen] = useState(false);
@@ -356,12 +385,21 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
     })),
     ...customTextures.map((c) => ({ id: `custom:${c.id}`, name: c.name, url: c.url, image: `url("${c.url}")`, custom: c })),
   ];
-  const chooseTab = (t) => (setTab(t), save('settingsTab', t));
+  // Tabs with typed settings (Workflow, Branch names) keep a draft; this holds how to save or discard it.
+  const [dirty, setDirty] = useState(null);
+  const [pending, setPending] = useState(null);
+  const guard = (action) => (dirty ? setPending(() => action) : action());
+  const chooseTab = (t) => t !== tab && guard(() => (setTab(t), save('settingsTab', t)));
+  const close = () => guard(() => onOpenChange(false));
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  const tabLabel = TABS.find((t) => t.id === tab)?.label;
   return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={onOpenChange}
-    >
+    <Dialog.Root open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px]" />
         <Dialog.Content
@@ -374,11 +412,9 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
         >
           <div className="flex shrink-0 items-center px-6 pt-6 pb-2">
             <Dialog.Title className="font-display text-[24px] font-medium">Settings</Dialog.Title>
-            <Dialog.Close asChild>
-              <IconButton label="Close" className="ml-auto">
-                <X size={17} />
-              </IconButton>
-            </Dialog.Close>
+            <IconButton label="Close" className="ml-auto" onClick={close}>
+              <X size={17} />
+            </IconButton>
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
@@ -514,15 +550,16 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
               )}
               {tab === 'workflow' && (
                 <>
-          <WorkflowSettings config={config} />
+          <WorkflowSettings config={config} onDirty={setDirty} />
                 </>
               )}
               {tab === 'branches' && (
                 <>
-          <BranchSettings config={config} sampleItems={sampleItems} />
+          <BranchSettings config={config} sampleItems={sampleItems} onDirty={setDirty} />
                 </>
               )}
               {tab === 'time' && <TimeSettings config={config} />}
+              {tab === 'notifications' && <FeedSettings />}
               {tab === 'connection' && (
                 <>
           <div className="flex items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3">
@@ -550,13 +587,46 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
             </div>
           </div>
 
-          <div className="flex shrink-0 justify-end border-t border-line px-6 py-4">
-            <Dialog.Close asChild>
-              <Button variant="primary">Done</Button>
-            </Dialog.Close>
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-6 py-4">
+            {dirty ? (
+              <>
+                <span className="mr-auto flex items-center gap-2 text-[12.5px] text-ink-2">
+                  <span className="size-2 rounded-full bg-warn" /> Unsaved changes to {tabLabel}
+                </span>
+                <Button variant="ghost" onClick={dirty.discard}>
+                  Discard
+                </Button>
+                <Button variant="primary" onClick={dirty.save}>
+                  Save
+                </Button>
+              </>
+            ) : (
+              <Button variant="primary" onClick={close}>
+                Done
+              </Button>
+            )}
           </div>
         </Dialog.Content>
       </Dialog.Portal>
+      <UnsavedDialog
+        open={!!pending}
+        section={tabLabel}
+        onCancel={() => setPending(null)}
+        onDiscard={() => {
+          dirty?.discard();
+          setDirty(null);
+          const then = pending;
+          setPending(null);
+          then?.();
+        }}
+        onSave={() => {
+          dirty?.save();
+          setDirty(null);
+          const then = pending;
+          setPending(null);
+          then?.();
+        }}
+      />
     </Dialog.Root>
   );
 }

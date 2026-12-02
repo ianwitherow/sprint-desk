@@ -66,7 +66,7 @@ Keep the server running for the API, then `npm run dev` serves the UI with hot r
 
 ### Security
 
-The server binds to 127.0.0.1 only and rejects requests whose Host or Origin isn't localhost, since it holds your token. Everything personal stays in this folder and is gitignored: `.env`, `config.json` (team, repo and branch settings), `focus.json`, `timesheet.json`, `notes.json` and `sessions/`.
+The server binds to 127.0.0.1 only and rejects requests whose Host or Origin isn't localhost, since it holds your token. Everything personal stays in this folder and is gitignored: `.env`, `config.json` (team, repo and branch settings), `focus.json`, `timesheet.json`, `feed.json`, `notes.json` and `sessions/`.
 
 Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next, `t` timer, `w` My week, `Ctrl+Z` undo the last action that offered Undo, `Esc` close.
 
@@ -127,7 +127,9 @@ Settings → Branch names controls the name Sprint Desk copies and suggests to C
 
 A private tray above the sprint tree. Drag rows into **Now** or **Next**, or select a row and press `n` (Now) / `Shift+N` (Next); the item panel has a "Work on this" toggle too. Pinning a parent covers its whole family: rows under it show a rail on the left and can't be pinned separately, and children you had pinned fold into the parent. Now rows show family progress, hours this week, a timer and state; click a row to expand its children. Drag to reorder, drop a row on the tree to unpin. Stored in `focus.json` (gitignored), never in Azure DevOps.
 
-**Adding work from outside the sprint:** "+ Add" in the tray header searches sprint items first, then the whole project (Enter adds to Now, the hourglass adds to Next). Ctrl+K also lists project-wide matches under "Outside this sprint". Desk items outside the sprint show a ⊘ marker; the tree stays sprint-only.
+**Several things in Now:** Now holds up to three items, and the first one is your focus. On Focus it's the big card and the others stack behind it; click the stack to swap them (with two), or to see them all side by side and pick one (or press 1-3). A running clock moves to the item you pick. Starting something from Up next makes it the focus and keeps the previous one in Now; if that makes four, the last one moves to the top of Up next (with Undo).
+
+**Adding work from outside the sprint:** "+ Add" in the tray header searches sprint items first, then the whole project (each result has Now and Up next buttons; Enter adds to Now, Shift+Enter to Up next). Ctrl+K also lists project-wide matches under "Outside this sprint". Desk items outside the sprint show a ⊘ marker; the tree stays sprint-only.
 
 ## Time tracking (My week)
 
@@ -142,6 +144,8 @@ A private tray above the sprint tree. Drag rows into **Now** or **Next**, or sel
   ```
 - **Check-ins**: a running timer asks "Still working on this?" after an interval (Settings → Time tracking, 2 hours by default) and at the end of the day. Keep going, stop it at a time (when the prompt appeared, a suggested moment from your last push, Claude session activity or ADO update on the item, or any time), log a set amount, switch to a Now/Next item, or discard it. Esc or the X keeps it running and asks again later. Check-ins are stored with the timer, so they survive refreshes and closed tabs. If the computer sleeps while timing, it asks whether to count that time. Optional browser notifications for when the tab is in the background.
 - **History**: every past week with totals; click to open it. `?view=week` or `?view=week-full` opens the timesheet directly.
+
+The top bar's timer lists items you've timed recently: start any of them (which stops and logs the running one), or remove them. Items drop off after a week unused.
 
 Hours live in `timesheet.json` (gitignored). Set `SPRINT_DESK_DATA=<dir>` to keep focus/timesheet data elsewhere (handy for a test instance).
 
@@ -158,6 +162,23 @@ Each Claude Code session's `ado` MCP knows its session id, project folder and Wi
 - **Resume** copies `cd '<dir>' && claude --resume <id>`; the menu also copies a `wt.exe` command that resumes in a new tab, or forgets the session.
 
 Sessions started before this existed register once their MCP restarts (new session, or `/mcp` reconnect).
+
+## Updates (notifications)
+
+The bell collects what others do that concerns you, and Sprint Desk shows a browser notification for each check that finds something (it stays up until you close it; clicking opens the item, or the list for several):
+
+- **Items added** to your team's current sprint (moved in, created there, or moved into the team's area). They're marked **New** on the Board and Tree.
+- **Comments that mention you**, on any item (Azure DevOps keeps 30 days of these).
+- **Comments on items assigned to you**, and optionally on every item in the sprint (off by default).
+- **Attachments** added to items assigned to you.
+
+Your own changes are ignored. Updates stay under the bell until you dismiss them (with Undo / Ctrl+Z) and also appear in Focus's "On the team", which has toggles for pushes, additions, comments and files. Choose what to watch in Settings → Notifications.
+
+Checks run every 30 minutes while any Sprint Desk tab is open. Comments and attachments are read back from Azure DevOps since the last check (up to two weeks), so nothing is missed while the app is closed; the very first check quietly fills in the last three days. With several tabs open, only the one you used last shows the notification; **Check now** skips the tab you clicked it in, so you can demo it from Settings in a second tab. The browser asks for permission on your first click in the app.
+
+## Links and Back/Forward
+
+The address bar tracks the view, the open item, a non-current sprint or team, and a column filter (`?view=board&sprint=Sprint%202026-23&column=1#item=12345`), so Back/Forward work and a copied URL opens the same place.
 
 ## Push feed
 

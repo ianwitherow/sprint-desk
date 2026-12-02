@@ -252,7 +252,7 @@ function OffSprint({ item }) {
 }
 
 /** A pinned item as a chip: always for Next, and for Now when the tray is compact (lane="now"). */
-function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine, lane = 'next' }) {
+function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine, lane = 'next', primary = false }) {
   const { sprintIds } = useApp();
   return (
     <ItemContextMenu item={item}>
@@ -265,6 +265,7 @@ function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine, lane = 'next'
         className={cx(
           'group flex h-7 max-w-[260px] cursor-pointer items-center gap-1.5 rounded-full border bg-raised pr-1 pl-1.5 text-[12px]',
           lane === 'now' ? 'border-accent-text/50 hover:border-accent-text' : 'border-line hover:border-line-strong',
+          primary && 'bg-accent-soft font-medium',
         )}
       >
         {item ? <TypeIcon type={item.type} size={9} /> : null}
@@ -299,10 +300,11 @@ export function FocusTray({ focus, lookupItem, selectedId, weekTotals, weekTotal
   };
 
   const chips = (lane, zone) =>
-    focus[lane].map((entry) => (
+    focus[lane].map((entry, i) => (
       <NextChip
         key={entry.id}
         lane={lane}
+        primary={lane === 'now' && i === 0 && focus.now.length > 1}
         entry={entry}
         item={lookupItem(entry.id).item}
         dropLine={zone.over && zone.before === entry.id}
@@ -312,24 +314,28 @@ export function FocusTray({ focus, lookupItem, selectedId, weekTotals, weekTotal
       />
     ));
 
-  // Compact: Now and Next as chips on the same line as the label.
+  // Compact: Now and Next as chips beside their labels. Each lane wraps as a unit, so a label never sits on one
+  // line with its chips on the next.
   if (compact) {
+    const lane = (key, zone, icon, label) => (
+      <div className="flex min-w-0 max-w-full items-center gap-2">
+        <span className="flex shrink-0 items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">
+          {icon} {label}
+        </span>
+        <div
+          {...zone.handlers}
+          className={cx('flex min-h-8 min-w-0 flex-wrap items-center gap-1.5 rounded-full border border-dashed px-1 transition-colors', zone.over ? 'border-accent-text bg-accent-soft/40' : 'border-transparent')}
+        >
+          {focus[key].length ? chips(key, zone) : <span className="px-1 text-[12px] text-ink-3">Drop here</span>}
+        </div>
+      </div>
+    );
     return (
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-        <span className="flex items-center gap-2 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">
-          <Crosshair size={12} /> Now
-        </span>
-        <div {...now.handlers} className={cx('flex min-h-8 flex-wrap items-center gap-1.5 rounded-full border border-dashed px-1 transition-colors', now.over ? 'border-accent-text bg-accent-soft/40' : 'border-transparent')}>
-          {focus.now.length ? chips('now', now) : <span className="px-1 text-[12px] text-ink-3">Drop here</span>}
-        </div>
-        <span className="ml-1 flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">
-          <Hourglass size={11} /> Next
-        </span>
-        <div {...next.handlers} className={cx('flex min-h-8 flex-wrap items-center gap-1.5 rounded-full border border-dashed px-1 transition-colors', next.over ? 'border-accent-text bg-accent-soft/40' : 'border-transparent')}>
-          {focus.next.length ? chips('next', next) : <span className="px-1 text-[12px] text-ink-3">Drop here</span>}
-        </div>
-        <span className="ml-auto text-[12px] text-ink-3">{weekTotal ? `${fmtHours(weekTotal)}h this week` : ''}</span>
-        <AddToDesk sprintItems={sprintItems} pinnedIds={[...focus.now, ...focus.next].map((e) => e.id)} onPin={onPin} />
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+        {lane('now', now, <Crosshair size={12} />, 'Now')}
+        {lane('next', next, <Hourglass size={11} />, 'Next')}
+        <AddToDesk sprintItems={sprintItems} pinnedIds={[...focus.now, ...focus.next].map((e) => e.id)} onPin={onPin} label="Pin an item" />
+        {weekTotal ? <span className="ml-auto text-[12px] text-ink-3">{fmtHours(weekTotal)}h logged this week</span> : null}
       </div>
     );
   }

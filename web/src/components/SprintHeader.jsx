@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { cx, fmtDate, sprintUrl } from '../lib/util.js';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { IconButton, Skeleton, Tip, useApp } from './ui.jsx';
+import { ColumnMenu } from './ItemContextMenu.jsx';
 import { columnColor, workflowColumns } from '../lib/workflow.js';
 
 const DAY = 86400000;
@@ -100,11 +101,15 @@ function Timeline({ iteration, stats, scopeLabel, compact }) {
         {scopeLabel && <span className="font-medium text-ink">{scopeLabel}:</span>}
         {columns.map((c, i) =>
           stats.byColumn[i] ? (
-            <Tip key={c.name + i} content={Object.entries(stats.columnStates?.[i] || {}).map(([st, n]) => `${st}: ${n}`).join('\n')}>
+            <ColumnMenu key={c.name + i} index={i} name={c.name}>
               <span>
-                <Legend color={columnColor(c, types)} n={stats.byColumn[i]} label={c.name.toLowerCase()} />
+                <Tip content={Object.entries(stats.columnStates?.[i] || {}).map(([st, n]) => `${st}: ${n}`).join('\n')}>
+                  <span>
+                    <Legend color={columnColor(c, types)} n={stats.byColumn[i]} label={c.name.toLowerCase()} />
+                  </span>
+                </Tip>
               </span>
-            </Tip>
+            </ColumnMenu>
           ) : null,
         )}
         {Object.entries(stats.other || {}).map(([state, n]) => (

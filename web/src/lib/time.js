@@ -66,8 +66,10 @@ const post = (path, body, method = 'POST') =>
 
 export const useWeek = (week) => useQuery({ queryKey: ['timesheet', week], queryFn: () => api(`/api/timesheet?week=${week}`) });
 export const useWeeks = () => useQuery({ queryKey: ['weeks'], queryFn: () => api('/api/timesheet/weeks') });
-export const useTimer = (enabled = true) =>
-  useQuery({ queryKey: ['timer'], queryFn: () => api('/api/timer').then((r) => r.timer), refetchInterval: 30000, enabled });
+const timerQuery = (enabled) => ({ queryKey: ['timer'], queryFn: () => api('/api/timer'), refetchInterval: 30000, enabled });
+export const useTimer = (enabled = true) => useQuery({ ...timerQuery(enabled), select: (r) => r?.timer || null });
+/** Items recently timed, newest first, including the running one. */
+export const useTimerList = (enabled = true) => useQuery({ ...timerQuery(enabled), select: (r) => r?.timers || [] });
 
 /** Recent signs of work on an item since `since` (pushes, Claude sessions, ADO updates), for the check-in prompt. */
 export const useTimerActivity = (id, since, enabled) =>
@@ -147,18 +149,28 @@ export function useTimerActions() {
   const invalidate = useInvalidateTime();
   const start = useMutation({
     mutationFn: (b) => post('/api/timer/start', b),
-    onMutate: ({ key }) => qc.setQueryData(['timer'], { key, start: new Date().toISOString() }),
+    onMutate: ({ key, meta }) =>
+      qc.setQueryData(['timer'], (old) => ({
+        timer: { key, start: new Date().toISOString() },
+        timers: [{ key, at: new Date().toISOString(), meta: meta || old?.timers?.find((t) => t.key === key)?.meta || null }, ...(old?.timers || []).filter((t) => t.key !== key)],
+      })),
     onSettled: invalidate,
   });
   const stop = useMutation({
     mutationFn: (b = {}) => post('/api/timer/stop', b),
-    onMutate: () => qc.setQueryData(['timer'], null),
+    onMutate: () => qc.setQueryData(['timer'], (old) => ({ ...old, timer: null })),
+    onSettled: invalidate,
+  });
+  const remove = useMutation({
+    mutationFn: (key) => api(`/api/timer/list/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+    onMutate: (key) =>
+      qc.setQueryData(['timer'], (old) => old && { timer: old.timer?.key === key ? null : old.timer, timers: (old.timers || []).filter((t) => t.key !== key) }),
     onSettled: invalidate,
   });
   const discard = useMutation({ mutationFn: () => post('/api/timer/discard', {}), onSettled: invalidate });
   const snooze = useMutation({ mutationFn: () => post('/api/timer/snooze', {}), onSettled: invalidate });
   const shift = useMutation({ mutationFn: (ms) => post('/api/timer/shift', { ms }), onSettled: invalidate });
-  return { start, stop, discard, snooze, shift };
+  return { start, stop, discard, snooze, shift, remove };
 }
 
 /** Hours logged this week per row key, for chips on the tray. */

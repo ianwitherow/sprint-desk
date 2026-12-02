@@ -4,6 +4,7 @@ import { dragItem } from './FocusTray.jsx';
 import { SessionBadge } from './Sessions.jsx';
 import { cx } from '../lib/util.js';
 import { isDone, isMine } from '../lib/workitems.js';
+import { NewMark } from './Feed.jsx';
 import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { StateMenu } from './StateMenu.jsx';
@@ -35,6 +36,11 @@ export function SprintToolbar({ filters, setFilter, stats, onExpandAll, onCollap
       <Chip on={filters.hideDone} onClick={() => setFilter('hideDone', !filters.hideDone)}>
         Hide done
       </Chip>
+      {filters.column != null && (
+        <Chip on onClick={() => setFilter('column', null)}>
+          {filters.columnName} <X size={12} />
+        </Chip>
+      )}
       {stats.unattached > 0 && (
         <Chip tone="warn" on={filters.needsDrive} onClick={() => setFilter('needsDrive', !filters.needsDrive)} count={stats.unattached}>
           <Paperclip size={13} /> Drive files to attach
@@ -145,6 +151,7 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
             <Pin size={12} className={cx('shrink-0 -rotate-45', lane === 'now' ? 'fill-accent-text text-accent-text' : 'text-ink-3')} />
           </Tip>
         )}
+        <NewMark id={item.id} />
         <Truncate
           className={cx(
             'min-w-0',

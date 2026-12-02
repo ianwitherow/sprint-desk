@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { announceChange } from './notify.js';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export const ALL_REPOS = '*';
@@ -190,4 +191,31 @@ export function useSaveFocus() {
     onError: (_e, _l, ctx) => ctx?.prev && qc.setQueryData(['focus'], ctx.prev),
     onSuccess: (data) => qc.setQueryData(['focus'], data),
   });
+}
+
+/** Items other people added to your team's sprint, until you dismiss them. Other tabs' changes arrive by broadcast. */
+export const useFeed = (enabled) => useQuery({ queryKey: ['feed'], queryFn: () => api('/api/feed'), enabled, refetchInterval: 5 * MIN });
+
+export function useFeedActions() {
+  const qc = useQueryClient();
+  const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const settle = (view) => {
+    qc.setQueryData(['feed'], view);
+    announceChange();
+  };
+  const check = useMutation({
+    mutationFn: ({ team, force }) => post('/api/feed/check', { team, force }),
+    onSuccess: (r) => qc.setQueryData(['feed'], r.feed),
+  });
+  const seen = useMutation({ mutationFn: () => post('/api/feed/seen'), onSuccess: settle });
+  const dismiss = useMutation({
+    mutationFn: ({ ids, undo }) => post('/api/feed/dismiss', { ids, undo }),
+    onMutate: ({ ids, undo }) => {
+      if (undo) return;
+      const prev = qc.getQueryData(['feed']);
+      if (prev) qc.setQueryData(['feed'], { ...prev, events: prev.events.filter((e) => !ids.includes(e.id)) });
+    },
+    onSuccess: settle,
+  });
+  return { check, seen, dismiss };
 }

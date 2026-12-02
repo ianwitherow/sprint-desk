@@ -196,27 +196,32 @@ function WikiPicker({ value, onChange }) {
   );
 }
 
-export function BranchSettings({ config, sampleItems = [] }) {
-  const [b, setB] = useState(() => pick(config));
+const normalize = (b) => ({ ...b, branchFormat: b.branchFormat.trim() || PRESETS[0], branchFolder: b.branchFolder.trim(), branchRules: b.branchRules.filter((r) => r.pattern.trim()) });
+
+/** Edits are a draft until Save in the Settings footer; `onDirty` tells the dialog how to save or discard them. */
+export function BranchSettings({ config, sampleItems = [], onDirty }) {
+  const [saved, setSaved] = useState(() => pick(config));
+  const [b, setB] = useState(saved);
   const save = useSaveConfig();
+  const dirty = JSON.stringify(normalize(b)) !== JSON.stringify(normalize(saved));
   const latest = useRef(b);
   latest.current = b;
-  const saved = useRef(JSON.stringify(pick(config)));
-
-  const flush = () => {
-    const next = { ...latest.current, branchFormat: latest.current.branchFormat.trim() || PRESETS[0], branchFolder: latest.current.branchFolder.trim() };
-    next.branchRules = next.branchRules.filter((r) => r.pattern.trim());
-    const json = JSON.stringify(next);
-    if (json === saved.current) return;
-    saved.current = json;
-    save.mutate(next);
-  };
-  // Save shortly after edits stop, and once more when Settings closes.
   useEffect(() => {
-    const t = setTimeout(flush, 600);
-    return () => clearTimeout(t);
-  }, [b]);
-  useEffect(() => flush, []);
+    onDirty?.(
+      dirty
+        ? {
+            save: () => {
+              const next = normalize(latest.current);
+              save.mutate(next, { onSuccess: () => toast.success('Branch name settings saved') });
+              setSaved(next);
+              setB(next);
+            },
+            discard: () => setB(saved),
+          }
+        : null,
+    );
+  }, [dirty, b, saved]);
+  useEffect(() => () => onDirty?.(null), []);
 
   const set = (patch) => setB((cur) => ({ ...cur, ...patch }));
   const setRule = (i, patch) => set({ branchRules: b.branchRules.map((r, j) => (j === i ? { ...r, ...patch } : r)) });

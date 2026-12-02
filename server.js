@@ -6,6 +6,8 @@ import { loadFocus, saveFocus } from "./lib/focus.js";
 import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
 import { forgetSession, listSessions, pingSession } from "./lib/sessions.js";
+import { activitySince, feedView, knownIds, lastChecked, markSeen, recordCheck, setDismissed } from "./lib/feed.js";
+import { decodeEntities } from "./lib/links.js";
 import { TEXTURES_DIR, addTexture, extractUrl, listTextures, nameFromFile, removeTexture } from "./lib/textures.js";
 import { Ado, AdoError } from "./lib/ado.js";
 
@@ -145,7 +147,7 @@ async function rowMeta(key, meta) {
   };
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /**
@@ -163,6 +165,151 @@ function checkInFrom(from) {
     times.push(eod.getTime());
   }
   return times.length ? new Date(Math.min(...times)).toISOString() : null;
+}
+
+// Sprint checks run one at a time, so several open tabs asking together share one look at Azure DevOps.
+let feedChain = Promise.resolve();
+function checkSprint(team, force) {
+  const run = feedChain.then(() => runSprintCheck(team, force));
+  feedChain = run.catch(() => {});
+  return run;
+}
+
+async function runSprintCheck(team, force) {
+  const c = loadConfig();
+  team = team || c.team;
+  if (!team) throw new AdoError(400, "Choose your team first.");
+  const last = lastChecked(team);
+  const every = (c.notifyMinutes || 30) * 60000;
+  // A minute's slack so a tab whose timer fires slightly early isn't turned away.
+  if (!force && last && Date.now() - new Date(last).getTime() < every - 60000) return { skipped: true, events: [], feed: feedView() };
+  const a = ado();
+  const [me, sprint] = await Promise.all([a.me(), a.sprint(team, "current")]);
+  const { iteration } = sprint;
+  const byId = new Map(sprint.items.map((i) => [i.id, i]));
+  const inSprint = sprint.items.filter((i) => i.inSprint && i.iterationPath?.toLowerCase() === iteration.path.toLowerCase());
+  const known = knownIds(team, iteration.id);
+  const fresh = known ? inSprint.filter((i) => !known.has(i.id)) : [];
+  const checkedAt = new Date().toISOString();
+  const added = (
+    await Promise.all(
+      fresh.map(async (item) => {
+        const updates = await a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/updates?$top=200&api-version=7.1`).catch(() => null);
+        // The change that brought it in: a move into this sprint, or a move into the team's area.
+        const arrival = [...(updates?.value || [])]
+          .reverse()
+          .find((u) => u.fields?.["System.IterationPath"]?.newValue?.toLowerCase() === iteration.path.toLowerCase() || u.fields?.["System.AreaPath"]);
+        const by = arrival?.revisedBy;
+        if (!by || by.id === me.id) return null;
+        const path = [];
+        for (let p = byId.get(item.parentId); p && path.length < 8; p = byId.get(p.parentId)) path.unshift({ id: p.id, type: p.type, title: p.title });
+        return {
+          id: `${iteration.id}:${item.id}:${arrival.rev}`,
+          kind: "added",
+          itemId: item.id,
+          item: { id: item.id, type: item.type, title: item.title, state: item.state, assignedTo: item.assignedTo, path },
+          team,
+          iteration: { id: iteration.id, name: iteration.name, path: iteration.path },
+          by: { id: by.id, displayName: by.displayName, uniqueName: by.uniqueName || "", imageUrl: by.imageUrl || "" },
+          how: arrival.rev === 1 ? "created" : "moved",
+          at: arrival.fields?.["System.ChangedDate"]?.newValue || checkedAt,
+          batch: checkedAt,
+          seen: false,
+          dismissed: null,
+        };
+      }),
+    )
+  ).filter(Boolean);
+  const kinds = { ...DEFAULT_KINDS, ...c.notifyKinds };
+  // Comments and attachments are read back from Azure DevOps since the last look, so days with the app closed
+  // still show up. The first look goes back a few days, quietly.
+  const prevActivity = activitySince(team);
+  const activityFrom = prevActivity ? new Date(Math.max(new Date(prevActivity).getTime(), Date.now() - 14 * 86400000)) : new Date(Date.now() - 3 * 86400000);
+  const activity = await recentActivity(a, me, iteration, activityFrom, kinds, checkedAt).catch((e) => {
+    console.error("Activity check failed:", e.message);
+    return null;
+  });
+  const quiet = (e) => ({ ...e, seen: true });
+  const { baseline, events } = recordCheck(
+    team,
+    iteration,
+    inSprint,
+    [...(kinds.added ? added : []), ...(activity || []).map((e) => (prevActivity ? e : quiet(e)))],
+    // A failed read leaves the old time, so the next check covers the gap.
+    { activityAt: activity ? checkedAt : null },
+  );
+  return { baseline, iteration: { id: iteration.id, name: iteration.name }, events: events.filter((e) => !e.seen), feed: feedView() };
+}
+
+const DEFAULT_KINDS = { added: true, mention: true, commentMine: true, commentSprint: false, attachment: true };
+
+/** Comment HTML as plain text, with mentions as @Name. */
+function commentText(html, me) {
+  return decodeEntities(
+    String(html || "")
+      .replace(/<a [^>]*data-vss-mention[^>]*>(.*?)<\/a>/gi, "$1")
+      .replace(/@<([0-9a-f-]{36})>/gi, (_, id) => (id.toLowerCase() === me.id.toLowerCase() ? "@you" : "@someone"))
+      .replace(/<br\s*\/?>|<\/(div|p|li)>/gi, "\n")
+      .replace(/<[^>]+>/g, ""),
+  )
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Comments and attachments others added since `from` to items assigned to you, in the sprint, or mentioning you
+ * (@RecentMentions covers the last 30 days, whatever the item).
+ */
+async function recentActivity(a, me, iteration, from, kinds, batch) {
+  const path = iteration.path.toLowerCase();
+  const scope = [];
+  if (kinds.commentMine || kinds.attachment) scope.push("[System.AssignedTo] = @Me");
+  if (kinds.commentSprint) scope.push(`[System.IterationPath] = '${iteration.path.replace(/'/g, "''")}'`);
+  if (kinds.mention) scope.push("[System.Id] IN (@RecentMentions)");
+  if (!scope.length) return [];
+  // WIQL compares whole days; exact times are checked per comment below.
+  const day = new Date(from.getTime() - 86400000).toISOString().slice(0, 10);
+  const res = await a.wiql(`SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.ChangedDate] >= '${day}' AND (${scope.join(" OR ")})`, 200);
+  const ids = (res.workItems || []).map((w) => w.id);
+  if (!ids.length) return [];
+  const items = await a.summaries(ids);
+  const since = from.toISOString();
+  const mine = (p) => p && (p.id === me.id || (p.uniqueName && p.uniqueName.toLowerCase() === me.uniqueName?.toLowerCase()));
+  const person = (p) => ({ id: p?.id || "", displayName: p?.displayName || "Someone", uniqueName: p?.uniqueName || "", imageUrl: p?.imageUrl || "" });
+  const out = [];
+  const queue = [...items];
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      for (let item; (item = queue.shift()); ) {
+        const assigned = mine(item.assignedTo);
+        const inSprint = item.iterationPath?.toLowerCase() === path;
+        const snap = { id: item.id, type: item.type, title: item.title, state: item.state, assignedTo: item.assignedTo, path: item.path };
+        const base = { itemId: item.id, item: snap, iteration: { id: iteration.id, name: iteration.name, path: iteration.path }, batch, seen: false, dismissed: null };
+        const [comments, updates] = await Promise.all([
+          a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/comments?$top=50&api-version=7.1-preview.4`).catch(() => null),
+          kinds.attachment && assigned ? a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/updates?$top=200&api-version=7.1`).catch(() => null) : null,
+        ]);
+        for (const cm of comments?.comments || []) {
+          if (cm.createdDate <= since || mine(cm.createdBy) || cm.isDeleted) continue;
+          const mention = (cm.text || "").toLowerCase().includes(me.id.toLowerCase());
+          const reason = mention && kinds.mention ? "mention" : assigned && kinds.commentMine ? "assigned" : inSprint && kinds.commentSprint ? "sprint" : null;
+          if (!reason) continue;
+          out.push({ ...base, id: `c:${item.id}:${cm.id}`, kind: reason === "mention" ? "mention" : "comment", reason, by: person(cm.createdBy), at: cm.createdDate, text: commentText(cm.text, me).slice(0, 600) });
+        }
+        for (const u of updates?.value || []) {
+          if (mine(u.revisedBy)) continue;
+          for (const rel of u.relations?.added || []) {
+            if (rel.rel !== "AttachedFile") continue;
+            const at = rel.attributes?.authorizedDate || u.fields?.["System.ChangedDate"]?.newValue;
+            if (!at || at <= since) continue;
+            const name = rel.attributes?.name || decodeURIComponent((rel.url.split("fileName=")[1] || "attachment").split("&")[0]);
+            out.push({ ...base, id: `a:${item.id}:${u.rev}:${name}`, kind: "attachment", reason: "assigned", by: person(u.revisedBy), at, attachment: { name, url: rel.url } });
+          }
+        }
+      }
+    }),
+  );
+  return out;
 }
 
 const routes = [
@@ -288,6 +435,24 @@ const routes = [
       });
     },
   ],
+  ["GET", /^\/api\/feed$/, () => feedView()],
+  [
+    "POST",
+    /^\/api\/feed\/check$/,
+    async (req) => {
+      const { team, force } = await json(req);
+      return checkSprint(typeof team === "string" ? team : "", !!force);
+    },
+  ],
+  ["POST", /^\/api\/feed\/seen$/, () => markSeen()],
+  [
+    "POST",
+    /^\/api\/feed\/dismiss$/,
+    async (req) => {
+      const { ids, undo } = await json(req);
+      return setDismissed(Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : [], !undo);
+    },
+  ],
   ["GET", /^\/api\/token\/scopes$/, () => ado().tokenScopes()],
   ["GET", /^\/api\/textures$/, () => listTextures()],
   [
@@ -336,8 +501,9 @@ const routes = [
   ["GET", /^\/api\/timer$/, () => {
     const timer = timesheet.getTimer();
     // Timers started before check-ins existed get one counted from their start.
-    return { timer: timer && timer.checkInAt === undefined ? { ...timer, checkInAt: checkInFrom(new Date(timer.start)) } : timer };
+    return { timer: timer && timer.checkInAt === undefined ? { ...timer, checkInAt: checkInFrom(new Date(timer.start)) } : timer, timers: timesheet.getTimers() };
   }],
+  ["DELETE", /^\/api\/timer\/list\/([^/]+)$/, (req, url, m) => timesheet.removeFromTimers(decodeURIComponent(m[1]))],
   [
     // Signs you were working on an item since `since`, newest first, to help pick when a timer really stopped.
     "GET",

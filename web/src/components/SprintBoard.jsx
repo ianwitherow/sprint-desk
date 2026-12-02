@@ -6,6 +6,7 @@ import { cx, load, save } from '../lib/util.js';
 import { childrenMap, groupKey, groupNodeOf, inScope, isDone } from '../lib/workitems.js';
 import { columnColor, columnIndex, targetState, workflowColumns } from '../lib/workflow.js';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
+import { NewMark } from './Feed.jsx';
 import { Avatar, CopyId, ItemLink, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 
@@ -83,6 +84,7 @@ function Card({ card, columns, col, onOpen, onMove, showOwner }) {
       <div className="flex items-center gap-1.5 text-[11.5px] text-ink-3">
         <span className="size-1.5 shrink-0 rounded-full" style={{ background: hashColor(card.group) }} />
         <span className="min-w-0 flex-1">{card.groupNode ? <ItemLink item={card.groupNode} iconSize={8} className="hover:text-ink" /> : card.group}</span>
+        <NewMark id={item.id} />
         <CopyId id={item.id} className="text-[11px]" />
       </div>
       <Truncate as="div" lines={3} className="mt-1.5 text-[13.5px] leading-snug font-medium text-ink">{item.title}</Truncate>
@@ -211,7 +213,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
 
   const cards = useMemo(() => buildCards(items, { mode, types, scope, filters }), [items, mode, types, scope, filters]);
   const group = filters.group && cards.some((c) => c.groupKey === filters.group) ? filters.group : null;
-  const shown = group ? cards.filter((c) => c.groupKey === group) : cards;
+  const shown = cards.filter((c) => (!group || c.groupKey === group) && (filters.column == null || columnIndex(columns, c.item, types) === filters.column));
   const byColumn = columns.map(() => []);
   for (const c of shown) {
     const i = columnIndex(columns, c.item, types);

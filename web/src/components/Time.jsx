@@ -1,12 +1,12 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
-import { Play, Square, Timer as TimerIcon } from 'lucide-react';
+import { ChevronDown, Play, Square, Timer as TimerIcon, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { DAY_LABELS, DAYS, fmtElapsed, fmtHours, slotOf, useAdjust, useNow, useTimer, useTimerActions, weekOf } from '../lib/time.js';
+import { DAY_LABELS, DAYS, fmtElapsed, fmtHours, slotOf, useAdjust, useEntries, useNow, useTimer, useTimerActions, useTimerList, weekOf } from '../lib/time.js';
 import { cx, load } from '../lib/util.js';
 import { TimerCheckIn } from './TimerCheckIn.jsx';
-import { Button, Tip } from './ui.jsx';
+import { Button, IconButton, ItemLink, Tip, Truncate } from './ui.jsx';
 
 const LONG_TIMER_HOURS = 10;
 const TimerCtx = createContext(null);
@@ -15,7 +15,7 @@ export const useTimerControl = () => useContext(TimerCtx);
 /** Owns the single running timer: start/stop, undo toasts, and the "left it running?" check. */
 export function TimerProvider({ enabled, titleFor, switchTargets = [], children }) {
   const timer = useTimer(enabled).data || null;
-  const { start, stop, discard, snooze, shift } = useTimerActions();
+  const { start, stop, discard, snooze, shift, remove } = useTimerActions();
   const tick = useNow(!!timer, 15000);
   // Hides a check-in right away once answered, before the server's new check-in time arrives.
   const [answered, setAnswered] = useState(null);
@@ -114,6 +114,11 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
     startTimer,
     stopTimer,
     toggle: (key, meta) => (timer?.key === key ? stopTimer() : startTimer(key, meta)),
+    removeTimer: (key) =>
+      remove.mutate(key, {
+        onSuccess: (r) => reportStopped(r.stopped),
+        onError: (e) => toast.error("Couldn't remove the timer", { description: e.message }),
+      }),
   };
 
   return (
@@ -236,32 +241,125 @@ export function TimerButton({ rowKey, meta, compact = false, className }) {
   );
 }
 
-/** Running timer readout for the top bar. */
-export function TimerPill({ titleFor, onOpen }) {
+/** Today's logged hours per row key, from this week's entries. */
+function useTodayHours() {
+  const week = weekOf();
+  const today = slotOf();
+  const entries = useEntries(week).data?.entries || [];
+  const m = new Map();
+  for (const e of entries) for (const c of e.changes || []) if (c.week === week && c.slot === today) m.set(e.key, (m.get(e.key) || 0) + c.delta);
+  return m;
+}
+
+const asItem = (t) => (t.key.startsWith('wi:') ? { id: Number(t.key.slice(3)), title: t.meta?.title || t.key, type: t.meta?.type } : null);
+
+function TimerRow({ t, running, now, todayHours, titleFor }) {
   const ctl = useTimerControl();
+  const item = asItem(t);
+  const logged = todayHours.get(t.key) || 0;
+  return (
+    <li className={cx('group/timer flex items-center gap-2.5 rounded-xl px-2 py-2', running && 'bg-accent-soft')}>
+      <Tip content={running ? 'Stop and log' : 'Start (stops the running one)'} icon>
+        <button
+          type="button"
+          onClick={() => ctl.toggle(t.key, t.meta)}
+          aria-label={running ? 'Stop timer' : 'Start timer'}
+          className={cx(
+            'flex size-8 shrink-0 items-center justify-center rounded-full transition-colors',
+            running ? 'bg-accent text-accent-ink hover:brightness-105' : 'border border-line-strong text-ink-2 hover:border-accent-text hover:text-accent-text',
+          )}
+        >
+          {running ? <Square size={11} className="fill-current" /> : <Play size={12} className="ml-px fill-current" />}
+        </button>
+      </Tip>
+      <div className="min-w-0 flex-1">
+        {item ? <ItemLink item={item} iconSize={9} className="text-[13px] font-medium text-ink" /> : <Truncate as="div" className="text-[13px] font-medium text-ink">{t.meta?.label || titleFor(t.key)}</Truncate>}
+        <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-ink-3 tabular-nums">
+          {running && <span className="text-accent-text">{fmtElapsed(now - new Date(ctl.timer.start).getTime())}</span>}
+          <span>{logged ? `${fmtHours(logged)}h logged today` : 'nothing logged today'}</span>
+        </div>
+      </div>
+      <IconButton
+        label={running ? 'Stop, log and remove from the list' : 'Remove from the list'}
+        onClick={() => ctl.removeTimer(t.key)}
+        className="size-7 opacity-0 transition-opacity group-hover/timer:opacity-100 focus-visible:opacity-100"
+      >
+        <X size={14} />
+      </IconButton>
+    </li>
+  );
+}
+
+/**
+ * The top bar's timer: the running one's clock and a stop button, or a resume button for the last one. Opens a
+ * list of recently timed items, each with its own start/stop; only one runs at a time.
+ */
+export function TimerPill({ titleFor }) {
+  const ctl = useTimerControl();
+  const list = useTimerList().data || [];
   const timer = ctl?.timer;
   const now = useNow(!!timer);
-  if (!timer) return null;
-  const id = timer.key.startsWith('wi:') ? Number(timer.key.slice(3)) : null;
+  const todayHours = useTodayHours();
+  const [open, setOpen] = useState(false);
+  if (!ctl || (!timer && !list.length)) return null;
+  const last = list[0];
+  const total = [...todayHours.values()].reduce((a, b) => a + b, 0) + (timer ? (now - new Date(timer.start).getTime()) / 3600000 : 0);
   return (
-    <div
-      className={cx(
-        'flex h-9 shrink-0 items-center gap-1 rounded-lg border pr-1 pl-2.5 text-[12.5px]',
-        ctl.due ? 'border-warn/50 bg-warn-soft' : 'border-accent-text/40 bg-accent-soft',
-      )}
-    >
-      <Tip content={`Timing ${titleFor(timer.key)}`}>
-        <button type="button" onClick={() => id && onOpen(id)} className="flex items-center gap-2 rounded-md px-0.5 font-mono tabular-nums text-ink">
-          <span className="live-dot size-2 rounded-full bg-accent" />
-          {fmtElapsed(now - new Date(timer.start).getTime())}
-        </button>
-      </Tip>
-      <Tip content="Stop and log" icon>
-        <button type="button" onClick={ctl.stopTimer} aria-label="Stop timer" className="flex size-7 items-center justify-center rounded-md text-ink hover:bg-raised">
-          <Square size={11} className="fill-current" />
-        </button>
-      </Tip>
-    </div>
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <div
+        className={cx(
+          'flex h-9 shrink-0 items-center gap-0.5 rounded-lg border px-1 text-[12.5px]',
+          !timer ? 'border-line bg-raised/70' : ctl.due ? 'border-warn/50 bg-warn-soft' : 'border-accent-text/40 bg-accent-soft',
+        )}
+      >
+        {!timer && (
+          <Tip content={`Resume ${titleFor(last.key)}`} icon>
+            <button type="button" onClick={() => ctl.startTimer(last.key, last.meta)} aria-label="Resume timer" className="flex size-7 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink">
+              <Play size={12} className="fill-current" />
+            </button>
+          </Tip>
+        )}
+        <Tip content={timer ? `Timing ${titleFor(timer.key)}` : 'Timers'}>
+          <Popover.Trigger asChild>
+            <button type="button" aria-label="Timers" className={cx('flex h-7 items-center gap-1.5 rounded-md px-1.5 tabular-nums hover:bg-raised/70', timer ? 'font-mono text-ink' : 'text-ink-3 hover:text-ink')}>
+              {timer ? <span className="live-dot size-2 rounded-full bg-accent" /> : <TimerIcon size={14} />}
+              {timer ? fmtElapsed(now - new Date(timer.start).getTime()) : list.length > 1 ? `${list.length} timers` : 'Timer'}
+              {timer && list.length > 1 && <span className="rounded-full bg-raised/80 px-1.5 font-sans text-[10.5px] font-semibold text-ink-2">{list.length}</span>}
+              <ChevronDown size={13} className={cx('text-ink-3 transition-transform', open && 'rotate-180')} />
+            </button>
+          </Popover.Trigger>
+        </Tip>
+        {timer && (
+          <Tip content="Stop and log" icon>
+            <button type="button" onClick={ctl.stopTimer} aria-label="Stop timer" className="flex size-7 items-center justify-center rounded-md text-ink hover:bg-raised">
+              <Square size={11} className="fill-current" />
+            </button>
+          </Tip>
+        )}
+      </div>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={8}
+          collisionPadding={16}
+          onClickCapture={(e) => e.target.closest?.('[class*="group/link"]') && setTimeout(() => setOpen(false))}
+          // Opening an item closes this panel; handing focus back to the trigger would close the item panel again.
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          className="z-[60] w-[min(380px,calc(100vw-32px))] rounded-2xl border border-line-strong bg-raised p-2 shadow-2xl shadow-black/25 data-[state=open]:animate-rise"
+        >
+          <div className="flex items-baseline gap-2 px-2 pt-1.5 pb-2">
+            <h2 className="font-display text-[17px] font-medium text-ink">Timers</h2>
+            <span className="ml-auto font-mono text-[11.5px] text-ink-3 tabular-nums">{fmtHours(Math.round(total * 100) / 100)}h today</span>
+          </div>
+          <ul className="space-y-0.5">
+            {list.map((t) => (
+              <TimerRow key={t.key} t={t} running={timer?.key === t.key} now={now} todayHours={todayHours} titleFor={titleFor} />
+            ))}
+          </ul>
+          <p className="px-2 pt-2 pb-1 text-[11.5px] leading-relaxed text-ink-3">Starting one stops the one running and logs it. Items drop off after a week unused.</p>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

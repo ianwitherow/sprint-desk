@@ -210,10 +210,9 @@ function summaryText(rows, { groupBy, exact, sprint, week, notes }) {
   }
   const order = groupBy === 'day' ? (a, b) => [...DAYS, 'any'].indexOf(a[0]) - [...DAYS, 'any'].indexOf(b[0]) : (a, b) => b[1].hours - a[1].hours;
   const out = [...lines].sort(order).map(([key, t]) => ({ ...t, key, hours: round(t.hours) })).filter((t) => t.hours > 0);
-  const total = out.reduce((a, t) => a + t.hours, 0);
   const head = [sprint?.name, `${fmtDay(dayDate(week, 'mon'))} - ${fmtDay(dayDate(week, 'fri'))}`].filter(Boolean).join(' · ');
   const noteLines = (t) => (groupBy === 'item' && notes?.get(t.key) ? notes.get(t.key).map((n) => `  - ${n}`) : []);
-  return [head, ...out.flatMap((t) => [`${hoursWord(t.hours)}: ${t.label}`, ...noteLines(t)]), out.length ? `Total: ${hoursWord(Math.round(total * 100) / 100)}` : ''].filter(Boolean).join('\n');
+  return [head, ...out.flatMap((t) => [`${hoursWord(t.hours)}: ${t.label}`, ...noteLines(t)])].filter(Boolean).join('\n');
 }
 
 function SummaryCard({ rows, sprint, week }) {
@@ -228,11 +227,12 @@ function SummaryCard({ rows, sprint, week }) {
   if (withNotes) for (const e of entries) if (e.note?.trim()) notes.set(e.key, [...(notes.get(e.key) || []), e.note.trim()]);
   const text = summaryText(rows, { groupBy, exact, sprint, week, notes });
   const empty = !rows.some((r) => r.total);
+  const linked = withLinks && groupBy !== 'day' && !!config?.org;
+  const base = config?.org ? `https://dev.azure.com/${encodeURIComponent(config.org)}/${encodeURIComponent(config.project)}/_workitems/edit/` : '';
   const copy = async () => {
     try {
-      if (withLinks && config?.org && 'ClipboardItem' in window) {
+      if (linked && 'ClipboardItem' in window) {
         // Rich text for Google Docs: each #id links to its work item; plain text goes along for other apps.
-        const base = `https://dev.azure.com/${encodeURIComponent(config.org)}/${encodeURIComponent(config.project)}/_workitems/edit/`;
         const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const html = text
           .split('\n')
@@ -292,7 +292,22 @@ function SummaryCard({ rows, sprint, week }) {
         )}
       </div>
       <pre className="mt-3 max-h-[260px] overflow-auto rounded-xl bg-panel px-3 py-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-ink">
-        {empty ? <span className="text-ink-3">Log some hours and the summary writes itself.</span> : text}
+        {empty ? (
+          <span className="text-ink-3">Log some hours and the summary writes itself.</span>
+        ) : linked ? (
+          // Shows the links the copy will carry.
+          text.split(/(#\d{3,7}\b)/).map((part, i) =>
+            i % 2 ? (
+              <a key={i} href={`${base}${part.slice(1)}`} target="_blank" rel="noopener noreferrer" className="text-accent-text underline decoration-accent-text/40 underline-offset-2 hover:decoration-accent-text">
+                {part}
+              </a>
+            ) : (
+              part
+            ),
+          )
+        ) : (
+          text
+        )}
       </pre>
     </section>
   );
@@ -372,7 +387,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
     );
   };
 
-  const cols = `minmax(260px,1fr) repeat(${slots.length}, minmax(64px,104px)) 84px 76px`;
+  const cols = `minmax(260px,1fr) repeat(${slots.length}, minmax(64px,104px)) 84px 116px`;
 
   return (
     <div className="grid gap-5 px-6 py-6 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -437,11 +452,24 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
             <div className="min-w-fit">
               <div className="grid items-center border-b border-line px-3 py-2.5 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase" style={{ gridTemplateColumns: cols }}>
                 <span>Work item</span>
-                {slots.map((s) => (
-                  <span key={s} className={cx('text-center normal-case tracking-normal text-[12px]', s === todaySlot ? 'text-accent-text' : 'text-ink-2')}>
-                    {s === 'any' ? 'Week' : `${DAY_LABELS[s]} ${dayDate(week, s).getDate()}`}
-                  </span>
-                ))}
+                {slots.map((s) =>
+                  s === 'any' ? (
+                    <span key={s} className="text-center">Week</span>
+                  ) : (
+                    <span key={s} className="flex flex-col items-center gap-0.5">
+                      <span className={cx(s === todaySlot && 'text-accent-text')}>{DAY_LABELS[s]}</span>
+                      <span
+                        className={cx(
+                          'flex size-8 items-center justify-center rounded-full font-display text-[19px] font-medium tracking-normal normal-case tabular-nums',
+                          s === todaySlot ? 'bg-accent text-accent-ink' : 'text-ink',
+                        )}
+                      >
+                        {dayDate(week, s).getDate()}
+                      </span>
+                      <span className="text-[9.5px]">{dayDate(week, s).toLocaleDateString([], { month: 'short' })}</span>
+                    </span>
+                  ),
+                )}
                 <span className="text-right">Total</span>
                 <span />
               </div>

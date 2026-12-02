@@ -1,15 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Command } from 'cmdk';
-import { Hourglass, Loader2, Plus } from 'lucide-react';
+import { Loader2, Plus } from 'lucide-react';
 import { useDebounced, useFind } from '../lib/api.js';
 import { cx } from '../lib/util.js';
-import { Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Truncate, TypeIcon, useApp } from './ui.jsx';
 
 const iterName = (p) => (p || '').split('\\').pop();
 
-/** Search sprint items first, then the whole project, and pin the pick to Now (Enter) or Next. */
-export function AddToDesk({ sprintItems, pinnedIds, onPin }) {
+/** Search sprint items first, then the whole project, and pin the pick to Now (Enter) or Up next (Shift+Enter). */
+export function AddToDesk({ sprintItems, pinnedIds, onPin, label = 'Add' }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim(), 250);
@@ -17,6 +17,8 @@ export function AddToDesk({ sprintItems, pinnedIds, onPin }) {
   const remote = useFind(q, team);
   const needle = search.trim().toLowerCase().replace(/^#/, '');
   const pinned = new Set(pinnedIds);
+  // cmdk's onSelect has no event, so the last key or pointer press records whether Shift was held.
+  const shift = useRef(false);
 
   const sprintHits = useMemo(() => {
     if (!needle) return sprintItems.slice(0, 12);
@@ -37,7 +39,7 @@ export function AddToDesk({ sprintItems, pinnedIds, onPin }) {
     <Command.Item
       value={`${offSprint ? 'o' : 's'}-${i.id}`}
       keywords={[String(i.id), i.title]}
-      onSelect={() => pick(i.id, 'now')}
+      onSelect={() => pick(i.id, shift.current ? 'next' : 'now')}
       className="group/row flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px]"
     >
       <TypeIcon type={i.type} size={10} />
@@ -54,20 +56,29 @@ export function AddToDesk({ sprintItems, pinnedIds, onPin }) {
       {pinned.has(i.id) ? (
         <span className="shrink-0 text-[11px] text-ink-3">on Desk</span>
       ) : (
-        <Tip content="Add to Next instead" icon>
-          <button
-            type="button"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.stopPropagation();
-              pick(i.id, 'next');
-            }}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-3 opacity-0 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100 hover:bg-line hover:text-ink"
-            aria-label={`Add #${i.id} to Next`}
-          >
-            <Hourglass size={12} />
-          </button>
-        </Tip>
+        <span className="flex shrink-0 overflow-hidden rounded-md border border-line text-[11.5px] font-medium group-data-[selected=true]/row:border-line-strong">
+          {[
+            ['now', 'Now'],
+            ['next', 'Up next'],
+          ].map(([lane, text], k) => (
+            <button
+              key={lane}
+              type="button"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                pick(i.id, lane);
+              }}
+              className={cx(
+                'px-2 py-0.5 text-ink-3 hover:bg-accent-soft hover:text-accent-text',
+                k === 0 && 'border-r border-line group-data-[selected=true]/row:text-ink',
+              )}
+              aria-label={`Add #${i.id} to ${text}`}
+            >
+              {text}
+            </button>
+          ))}
+        </span>
       )}
     </Command.Item>
   );
@@ -76,12 +87,21 @@ export function AddToDesk({ sprintItems, pinnedIds, onPin }) {
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button type="button" className="flex items-center gap-1 rounded-md px-1.5 py-0.5 font-normal normal-case tracking-normal text-ink-3 hover:bg-hover hover:text-ink">
-          <Plus size={12} /> Add
+          <Plus size={12} /> {label}
         </button>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="start" sideOffset={6} className="z-[80] w-[480px] overflow-hidden rounded-xl border border-line-strong bg-raised shadow-2xl shadow-black/25 data-[state=open]:animate-rise">
-          <Command loop shouldFilter={false}>
+          <Command
+            loop
+            shouldFilter={false}
+            onKeyDownCapture={(e) => {
+              shift.current = e.shiftKey;
+            }}
+            onPointerDownCapture={(e) => {
+              shift.current = e.shiftKey;
+            }}
+          >
             <div className="flex items-center border-b border-line pr-3">
               <Command.Input
                 autoFocus
@@ -114,7 +134,7 @@ export function AddToDesk({ sprintItems, pinnedIds, onPin }) {
               )}
             </Command.List>
             <div className="border-t border-line px-3 py-2 text-[11px] text-ink-3">
-              <kbd>Enter</kbd> adds to Now · the <Hourglass size={10} className="inline" /> button adds to Next
+              <kbd>Enter</kbd> adds to Now · <kbd>Shift</kbd>+<kbd>Enter</kbd> adds to Up next
             </div>
           </Command>
         </Popover.Content>

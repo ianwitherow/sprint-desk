@@ -82,11 +82,14 @@ export function inScope(scope, item) {
 }
 
 /** Flattens the tree into visible rows; ancestors of matching items stay visible for context. */
-export function visibleRows(items, { types, scope, filters, collapsed }) {
+export function visibleRows(items, { types, scope, filters, collapsed, columns = [] }) {
   const text = filters.text.trim().toLowerCase().replace(/^#(?=\d+$)/, '');
   const byId = new Map(items.map((i) => [i.id, i]));
+  const sprintParents = new Set(items.filter((i) => i.inSprint && i.parentId).map((i) => i.parentId));
   const selfMatches = (item) => {
     if (!item.inSprint) return false;
+    // A column filter matches what the counts count: the work itself, not its Epics, Features or parent stories.
+    if (filters.column != null && (CONTAINER_TYPES.has(item.type) || sprintParents.has(item.id) || columnIndex(columns, item, types) !== filters.column)) return false;
     if (filters.group && groupKey(groupNodeOf(item, byId)) !== filters.group) return false;
     if (!inScope(scope, item)) return false;
     if (filters.hideDone && isDone(types, item)) return false;
@@ -119,7 +122,7 @@ export function visibleRows(items, { types, scope, filters, collapsed }) {
 }
 
 export function isFiltering(filters) {
-  return filters.hideDone || filters.needsDrive || !!filters.group || !!filters.text.trim();
+  return filters.hideDone || filters.needsDrive || !!filters.group || filters.column != null || !!filters.text.trim();
 }
 
 const CONTAINER_TYPES = new Set(['Epic', 'Feature']);

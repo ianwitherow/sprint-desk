@@ -6,6 +6,20 @@ import { Toaster } from 'sonner';
 import { App } from './App.jsx';
 import './index.css';
 
+// Ctrl+Z (Cmd+Z) runs the Undo on the newest toast that offers one, unless focus is in a text field.
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+  const el = document.activeElement;
+  if (el?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  const undo = [...document.querySelectorAll('[data-sonner-toast]')]
+    .sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index))
+    .map((t) => [...t.querySelectorAll('[data-button]')].find((btn) => btn.textContent.trim() === 'Undo'))
+    .find(Boolean);
+  if (!undo) return;
+  e.preventDefault();
+  undo.click();
+});
+
 // Any request the server answers with 401 means the PAT is missing or was rejected; App shows the token prompt.
 const onError = (err) => err?.status === 401 && window.dispatchEvent(new CustomEvent('ado:auth', { detail: err.code }));
 

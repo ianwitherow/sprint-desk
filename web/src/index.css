@@ -36,6 +36,8 @@
   --color-hover: var(--hover);
   --color-select: var(--select);
   --color-spot: var(--spot);
+  --color-hero: var(--hero);
+  --color-hero-ink: var(--hero-ink);
   --color-spot-ink: var(--spot-ink);
 
   --animate-rise: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -48,7 +50,9 @@
 :root {
   /* Type-colored text is nudged toward this so badges stay readable on either background. */
   --type-ink-mix: black;
-  /* Highlight on the inverted Now card in Focus; Graphite's accent is the ink color, so it uses paper instead. */
+  /* The Focus feature cards: the theme's card color with a touch of the accent. */
+  --hero: color-mix(in srgb, var(--accent) 7%, var(--raised));
+  --hero-ink: var(--ink);
   --spot: var(--accent);
   --spot-ink: var(--accent-ink);
   --bg: #f3efe6;
@@ -146,7 +150,6 @@
   --accent: #ff6fb5; --accent-ink: #22030f; --accent-text: #ff8cc4; --accent-soft: #33142a;
   --hover: #241823; --select: #2e1426; --glow: rgba(255, 111, 181, 0.08);
 }
-:root[data-scheme="graphite"] { --spot: var(--bg); --spot-ink: var(--ink); }
 :root[data-scheme="graphite"] {
   --bg: #f2f2f1; --panel: #fafafa; --raised: #ffffff; --sunken: #e9e9e8; --line: #e1e1e0; --line-strong: #cbcbca;
   --ink: #111111; --ink-2: #3f3f3f; --ink-3: #666666;
@@ -182,9 +185,6 @@
 /* @mentions in work item text. */
 .mention { color: var(--accent-text); font-weight: 500; }
 
-/* Inverted cards (the Focus Now card) flip the tint used for type icons. */
-.inverted { --type-ink-mix: white; }
-.dark .inverted { --type-ink-mix: black; }
 
 /* Texture picked in Settings → Appearance. It replaces the fixed grain overlay. */
 :root[data-texture="fibers"] { --paper-tex: var(--paper-tex-fibers); --grain-opacity: 0; }
@@ -194,6 +194,7 @@
 :root[data-texture="brushed-alum"] { --paper-tex: url("/textures/brushed-alum.png"); --grain-opacity: 0; }
 :root[data-texture="brushed-alum-dark"] { --paper-tex: url("/textures/brushed-alum-dark.png"); --grain-opacity: 0; }
 :root[data-texture="dark-stripes-light"] { --paper-tex: url("/textures/dark-stripes-light.png"); --grain-opacity: 0; }
+:root[data-texture="ag-square"] { --paper-tex: url("/textures/ag-square.png"); --grain-opacity: 0; }
 
 @layer base {
 html, body, #root { height: 100%; }

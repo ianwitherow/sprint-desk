@@ -2,17 +2,19 @@ import { createContext, forwardRef, useContext, useRef, useState } from 'react';
 import * as RTooltip from '@radix-ui/react-tooltip';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
+import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { cx, displayName, hue, initials } from '../lib/util.js';
 import { isMine, stateInfo, typeColor, typeIcon } from '../lib/workitems.js';
 
 export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
 
-/** A work item reference anywhere in the app: type icon and title, opening the item when clicked. */
-export function ItemLink({ item, className, iconSize = 10, children }) {
+/** A work item reference anywhere in the app: type icon and title; click opens it, right-click shows the item menu. */
+export function ItemLink({ item, className, iconSize = 10, lines, children }) {
   const app = useApp();
   if (!item) return null;
   return (
+    <ItemContextMenu item={item}>
     <button
       type="button"
       onClick={(e) => {
@@ -21,14 +23,17 @@ export function ItemLink({ item, className, iconSize = 10, children }) {
       }}
       className={cx('group/link inline-flex max-w-full min-w-0 items-center gap-1.5 text-left', className)}
     >
-      {item.type && <TypeIcon type={item.type} size={iconSize} />}
-      <Truncate className="min-w-0 decoration-1 underline-offset-2 group-hover/link:underline">{children ?? item.title}</Truncate>
+      {item.type && <TypeIcon type={item.type} size={iconSize} className={lines ? 'self-start' : ''} />}
+      <Truncate lines={lines} className="min-w-0 decoration-1 underline-offset-2 group-hover/link:underline">
+        {children ?? item.title}
+      </Truncate>
     </button>
+    </ItemContextMenu>
   );
 }
 
 /** "#123456" that copies itself, with the same tooltip everywhere. */
-export function CopyId({ id, className, inverted = false }) {
+export function CopyId({ id, className }) {
   const copy = async (e) => {
     e.stopPropagation();
     try {
@@ -40,7 +45,7 @@ export function CopyId({ id, className, inverted = false }) {
   };
   return (
     <Tip content={`Copy #${id}`}>
-      <button type="button" onClick={copy} className={cx('-mx-1 rounded px-1 font-mono', inverted ? 'hover:bg-bg/15' : 'hover:bg-hover hover:text-ink', className)}>
+      <button type="button" onClick={copy} className={cx('-mx-1 rounded px-1 font-mono hover:bg-hover hover:text-ink', className)}>
         #{id}
       </button>
     </Tip>

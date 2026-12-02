@@ -306,12 +306,15 @@ export function App() {
     [focus, focusLane, focusInherited, descendantsOf, saveFocus],
   );
   const setItemState = useSetState();
+  // Moves the Now item to a workflow column (by default the Focus finish column) and takes it out of Now.
   const markDone = useCallback(
-    (item) => {
+    (item, colIdx) => {
       const cols = workflowColumns(config, types);
-      const state = cols.length ? targetState(cols[cols.length - 1], item, types) : null;
+      const fallback = cols.findIndex((c) => c.name === config?.focusFinishColumn);
+      const col = cols[colIdx ?? (fallback >= 0 ? fallback : cols.length - 1)];
+      const state = col ? targetState(col, item, types) : null;
       if (!state) {
-        toast.error(`No done state for a ${item.type}`, { description: 'Check the last column in Settings → Workflow.' });
+        toast.error(`"${col?.name || 'That column'}" has no state for a ${item.type}`, { description: 'Check Settings → Workflow.' });
         return;
       }
       const before = { state: item.state, now: focus.now.map((e) => e.id), next: focus.next.map((e) => e.id) };
@@ -320,7 +323,7 @@ export function App() {
         {
           onSuccess: () => {
             saveFocus.mutate({ now: before.now.filter((x) => x !== item.id), next: before.next });
-            toast.success(`#${item.id} marked ${state}`, {
+            toast.success(`#${item.id} moved to ${state}`, {
               description: item.title,
               action: {
                 label: 'Undo',

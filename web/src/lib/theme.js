@@ -19,6 +19,7 @@ export const TEXTURES = [
   { id: 'brushed-alum', name: 'Brushed' },
   { id: 'brushed-alum-dark', name: 'Brushed, dark' },
   { id: 'dark-stripes-light', name: 'Stripes' },
+  { id: 'ag-square', name: 'Ag square' },
 ];
 
 const MODES = ['system', 'light', 'dark'];
@@ -57,12 +58,16 @@ function initialPrefs() {
   const legacy = read('sd:theme');
   const mode = read('sd:mode') || (legacy === 'dark' || legacy === 'light' ? legacy : 'system');
   const scheme = read('sd:scheme');
-  const texture = read('sd:texture');
+  // Textures promoted from "added" to built-in keep the user's choice and strengths.
+  const PROMOTED = { 'custom:ag-square': 'ag-square' };
+  let texture = read('sd:texture');
+  if (PROMOTED[texture]) texture = PROMOTED[texture];
   const textureUrl = read('sd:textureUrl');
   let strengths = {};
   try {
     strengths = JSON.parse(read('sd:textureStrengths') || '{}') || {};
   } catch {}
+  for (const [from, to] of Object.entries(PROMOTED)) if (strengths[from] && !strengths[to]) strengths[to] = strengths[from];
   return {
     textureStrengths: strengths,
     texture: TEXTURES.some((t) => t.id === texture) || (texture?.startsWith('custom:') && textureUrl) ? texture : 'none',

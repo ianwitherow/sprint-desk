@@ -155,6 +155,21 @@ export function WorkflowSettings({ config }) {
           <RotateCcw size={13} /> Reset to defaults
         </Button>
       </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
+        <span>The Now card's main button moves items to</span>
+        <select
+          value={cols.some((c) => c.name === config.focusFinishColumn) ? config.focusFinishColumn : cols[cols.length - 1]?.name || ''}
+          onChange={(e) => save.mutate({ focusFinishColumn: e.target.value })}
+          className="h-8 rounded-lg border border-line-strong bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text"
+        >
+          {cols.map((c, i) => (
+            <option key={c.name + i} value={c.name}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <span className="text-ink-3">(its menu offers the others)</span>
+      </div>
     </div>
   );
 }

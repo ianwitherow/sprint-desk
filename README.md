@@ -68,7 +68,7 @@ Keep the server running for the API, then `npm run dev` serves the UI with hot r
 
 The server binds to 127.0.0.1 only and rejects requests whose Host or Origin isn't localhost, since it holds your token. Everything personal stays in this folder and is gitignored: `.env`, `config.json` (team, repo and branch settings), `focus.json`, `timesheet.json`, `notes.json` and `sessions/`.
 
-Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next, `t` timer, `w` My week, `Esc` close.
+Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next, `t` timer, `w` My week, `Ctrl+Z` undo the last action that offered Undo, `Esc` close.
 
 ## Sprint view
 

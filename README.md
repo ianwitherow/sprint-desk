@@ -223,6 +223,11 @@ Tools:
 | `link_session` / `unlink_session` | Show (or stop showing) this Claude session on work items in the dashboard |
 | `pin_item` / `unpin_item` | Add or remove an item on your Desk (any sprint; refuses items already covered by a pinned parent) |
 | `create_work_items` | Create Epic/Feature/Story/Task/Bug under existing parents. Always previews first (tree, fields, validation, similar existing items) and only creates with the preview's confirmToken. Defaults: team backlog, assigned to you, pinned to Now; Tasks get Original Estimate 0 and a Task Category |
+| `update_work_items` | Change one or more items' title, description, state, assignee, parent or hours (remaining, completed, original estimate), or add a comment. Previews a before/after table first and only applies with the preview's confirmToken |
+| `attach_file` | Attach a local file (a screenshot, say) to an item. Previews first |
+| `log_time` | Log hours on your Desk timesheet against an item or a label. Stays local, never sent to Azure DevOps |
+| `pull_request` | Read-only PR review help: list pull requests, show one's reviewers, linked items, changed files and comment threads, and diff its files |
+| `wiki` | Search the project wiki by title and content, and read a page's markdown |
 | `move_to_sprint` | Move items to current/next sprint or back to the backlog |
 | `work_status` | "Where are we with X": full hierarchy, progress, outstanding work by person/sprint, PRs, Drive files, recent discussion |
 

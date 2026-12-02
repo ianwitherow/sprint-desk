@@ -7,6 +7,7 @@ import { CACHE_DIR, loadConfig } from './lib/config.js';
 import { Ado, branchName } from './lib/ado.js';
 import { htmlToText } from './lib/links.js';
 import { randomBytes } from 'node:crypto';
+import { registerExtraTools } from './lib/mcp-extra.js';
 import { loadFocus, pinItem, unpinItem } from './lib/focus.js';
 import * as timesheet from './lib/timesheet.js';
 import { currentLinks, linkItems, sessionAvailable, unlinkItems } from './lib/session-agent.js';
@@ -31,6 +32,10 @@ const INSTRUCTIONS = `Azure DevOps work tracking for org ${CFG.org || '(not set 
 - When this session starts working on specific work items, including planning, reviewing requirements or investigating as well as implementing, fixing or reviewing code ("start planning #1234"), call link_session once with those ids and a short note of what the session is doing. The dashboard then shows this session on those items so the user can find and resume it. Looking items up records a weaker link on its own; only call link_session for actual work, and again if the focus moves to different items.
 - The user's Desk is their Now/Next lanes in the dashboard. pin_item adds an item (it may be outside the sprint). For requests like "add the most recent relevant checkout item to my Desk", use find_work, pick the best open item (prefer the most recently changed), pin it, and say which one you picked and why so the user can correct you.
 - Never create work items unless the user explicitly asked you to create them. If they describe work that might already exist, search with find_work first and ask whether to use an existing item. create_work_items always returns a preview first: show that preview to the user exactly as returned, and only call it again with the confirmToken after the user confirms. ${CATEGORY ? `Pick taskCategory deliberately (${CATEGORY.values.slice(0, 3).join('; ')}...). ` : ''}New items default to the team backlog; after creating, offer to move them into the current sprint with move_to_sprint.
+- To change existing items (title, description, state, assignee, parent, hours, or add a comment), use update_work_items only when the user asked for that change; several items can go in one call. attach_file adds a local file (e.g. a pasted screenshot) to an item. Both preview first: show the preview as returned and confirm before applying. When the user shares screenshots for a new or existing item, offer to attach them.
+- log_time logs hours on the user's private Desk timesheet when they ask ("log 2h on the scaffold review").
+- For code reviews, pull_request lists pull requests, shows one's details, files and comment threads, and returns file diffs. It is read-only: the user posts review comments themselves.
+- wiki searches and reads the project's Azure DevOps wiki, e.g. team how-to pages and standards.
 - sprint_items shows the current sprint; recent_pushes shows who pushed what recently.`;
 
 const server = new McpServer({ name: 'sprint-desk', version: '1.1.0' }, { instructions: INSTRUCTIONS });
@@ -948,5 +953,7 @@ server.registerTool(
       ];
     }),
 );
+
+registerExtraTools(server, { run, TYPE_ICON, DASH });
 
 await server.connect(new StdioServerTransport());

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { LayoutGroup, MotionConfig, motion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
 import { toast } from 'sonner';
-import { ArrowLeftRight, ArrowRight, Check, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, GitCommitHorizontal, Hourglass, MessageSquare, Paperclip, Pin, Play, Square, X } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Check, ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Columns2, Columns3, GitCommitHorizontal, Hourglass, MessageSquare, Paperclip, Pin, Play, Square, X } from 'lucide-react';
 import { attachmentUrl, useFeed, usePushes } from '../lib/api.js';
 import { CommentText, KIND, kindOf, whoName } from './Feed.jsx';
 import { fmtElapsed, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
@@ -297,15 +297,27 @@ const MORPH = { type: 'spring', stiffness: 380, damping: 34 };
 // Swapping two cards is the whole show, so it runs slower with a slight settle.
 const SWAP = { type: 'spring', stiffness: 170, damping: 22, mass: 1.1 };
 const PEEK = 12;
+// How far the next card slides out from under the main one while the stack is hovered.
+const REVEAL = 34;
 
 /**
- * The focused Now item, with the other Now items as blank cards stacked behind it. With one other item, clicking the
- * stack swaps the two; with more, it spreads every Now item into a grid in the same space and the one picked grows back
- * into the main card.
+ * The focused Now item, with the other Now items as cards stacked behind it. Hovering the stack slides the next card
+ * out far enough to read its title. With one other item, clicking it swaps the two and its split button (or V) lays both
+ * out side by side without committing; with more, clicking spreads every Now item into a grid in the same space and the
+ * one picked grows back into the main card.
  */
-function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext }) {
+function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext, added }) {
   const [choosing, setChoosing] = useState(false);
+  // An item just added to the back of the pile slides its card out for a moment, to show where it went.
+  const [announce, setAnnounce] = useState(null);
+  useEffect(() => {
+    if (!added || Date.now() - added.at > 5000) return;
+    setAnnounce(added.id);
+    const t = setTimeout(() => setAnnounce(null), 2400);
+    return () => clearTimeout(t);
+  }, [added]);
   const [peek, setPeek] = useState(false);
+  const [hot, setHot] = useState(null);
   const [swapping, setSwapping] = useState(false);
   // A card that becomes the main one after the first render morphs in from elsewhere, so its content brightens in.
   const mounted = useRef(false);
@@ -315,6 +327,9 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext 
   const [primary, ...rest] = items;
   const behind = rest.slice(0, 2);
   const open = choosing && items.length > 1;
+  const shown = peek ? null : behind.find((i) => i.id === announce);
+  // Hovering fans every card behind out, one strip each, so any of them can be picked directly.
+  const fan = behind.length * REVEAL;
 
   useEffect(() => {
     if (!open) return;
@@ -327,16 +342,31 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext 
     return () => window.removeEventListener('keydown', key);
   });
 
+  useEffect(() => {
+    if (open || !rest.length) return;
+    const key = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      const k = e.key.toLowerCase();
+      if (k === 's' && rest.length === 1) swap();
+      else if (k === 'v') setChoosing(true);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
   const pick = (id) => {
     setChoosing(false);
     setPeek(false);
     if (id !== primary.id) onChoose(id);
   };
-  const swap = () => {
+  const swapTo = (id) => {
     setSwapping(true);
-    pick(rest[0].id);
+    setHot(null);
+    pick(id);
     setTimeout(() => setSwapping(false), 900);
   };
+  const swap = () => swapTo(rest[0].id);
 
   return (
     <MotionConfig transition={swapping ? SWAP : MORPH}>
@@ -362,25 +392,55 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext 
         <div className="relative" style={{ paddingBottom: behind.length * PEEK }}>
           <Fragment key={primary.id}>{renderCard(primary, mounted.current)}</Fragment>
           {behind.length > 0 && (
-            <Tip content={rest.length === 1 ? `Switch to ${rest[0].title}` : `${rest.length} more in Now. Click to switch focus.`}>
-              <button
-                type="button"
-                onClick={() => (rest.length === 1 ? swap() : setChoosing(true))}
-                onMouseEnter={() => setPeek(true)}
-                onMouseLeave={() => setPeek(false)}
-                aria-label={rest.length === 1 ? `Switch focus to #${rest[0].id}` : `${rest.length} more in Now. Switch focus`}
-                className="absolute inset-x-6 bottom-0 z-20 cursor-pointer rounded-b-3xl"
-                style={{ height: behind.length * PEEK + 14 }}
-              />
-            </Tip>
+            <div
+              onMouseEnter={() => setPeek(true)}
+              onMouseLeave={() => (setPeek(false), setHot(null))}
+              className="absolute inset-x-6 z-20"
+              style={{ bottom: peek ? -fan : 0, height: behind.length * PEEK + 14 + (peek ? fan : 0) }}
+            >
+              {behind.map((item, k) => {
+                // Each slid-out card gets its own click target over its strip; the nearest one also covers the stack's edge.
+                const bottom = peek ? (behind.length - 1 - k) * (REVEAL + PEEK) : 0;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => swapTo(item.id)}
+                    onMouseEnter={() => setHot(item.id)}
+                    onFocus={() => (setPeek(true), setHot(item.id))}
+                    onBlur={() => (setPeek(false), setHot(null))}
+                    aria-label={`Switch focus to #${item.id} ${item.title}`}
+                    className="absolute inset-x-0 cursor-pointer rounded-b-3xl outline-none"
+                    style={{ bottom, top: k === 0 ? 0 : 'auto', height: k === 0 ? undefined : REVEAL + PEEK, display: !peek && k > 0 ? 'none' : undefined }}
+                  />
+                );
+              })}
+              <Tip content={rest.length === 1 ? 'See both side by side (V)' : 'See all side by side (V)'}>
+                <button
+                  type="button"
+                  onClick={() => setChoosing(true)}
+                  onFocus={() => setPeek(true)}
+                  onBlur={() => setPeek(false)}
+                  aria-label="See the Now items side by side"
+                  className={cx(
+                    'absolute right-3 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-lg text-hero-ink/70 transition-opacity duration-150 hover:bg-hero-ink/10 hover:text-hero-ink focus-visible:opacity-100',
+                    peek ? 'opacity-100' : 'pointer-events-none opacity-0',
+                  )}
+                >
+                  {rest.length === 1 ? <Columns2 size={15} /> : <Columns3 size={15} />}
+                </button>
+              </Tip>
+            </div>
           )}
-          {behind.map((item, k) => (
+          {behind.map((item, k) => {
+            const out = peek || shown?.id === item.id;
+            const lift = peek ? (k + 1) * REVEAL : REVEAL;
+            return (
             <motion.div
               key={item.id}
               layoutId={`now-${item.id}`}
-             
               aria-hidden
-              className={cx('pointer-events-none absolute border border-accent-text/25 bg-hero shadow-card transition-[translate] duration-200', peek && 'translate-y-1.5')}
+              className="pointer-events-none absolute overflow-hidden border border-accent-text/25 bg-hero text-hero-ink shadow-card transition-[translate,filter] duration-300 ease-out"
               style={{
                 borderRadius: 24,
                 left: (k + 1) * 18,
@@ -388,10 +448,24 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext 
                 top: (k + 1) * PEEK,
                 bottom: (behind.length - k - 1) * PEEK,
                 zIndex: behind.length - k,
-                filter: `brightness(${1 - 0.06 * (k + 1)})`,
+                filter: `brightness(${hot === item.id ? 1.02 : 1 - 0.06 * (k + 1)})`,
+                translate: out ? `0 ${lift}px` : '0 0',
               }}
-            />
-          ))}
+            >
+              <div
+                className={cx('absolute inset-x-0 bottom-0 flex items-center gap-2 px-5 transition-opacity duration-200', k === behind.length - 1 && 'pr-14', out ? 'opacity-100 delay-75' : 'opacity-0')}
+                style={{ height: REVEAL + PEEK - 2 }}
+              >
+                {shown?.id === item.id && (
+                  <span className="shrink-0 rounded-full bg-spot px-1.5 py-px font-mono text-[9.5px] font-semibold tracking-[0.12em] text-spot-ink uppercase">Added</span>
+                )}
+                <TypeIcon type={item.type} size={11} />
+                <span className="shrink-0 font-mono text-[11px] opacity-70">#{item.id}</span>
+                <span className="min-w-0 truncate text-[13px] font-medium">{item.title}</span>
+              </div>
+            </motion.div>
+            );
+          })}
         </div>
       )}
     </LayoutGroup>
@@ -828,7 +902,7 @@ function UpdateRow({ event: e }) {
         )}
         {kind === 'added' && (
           <Truncate as="div" className="text-[11px] text-ink-3">
-            to {e.iteration.name}
+            {e.how === 'created' ? 'in' : 'to'} {e.iteration.name}
           </Truncate>
         )}
         {kind === 'removed' && (
@@ -938,7 +1012,7 @@ function TeamFeed({ repo }) {
   );
 }
 
-export function FocusView({ items, iteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, repo, onOpen, onFocus: swapIn, onDone: markDone }) {
+export function FocusView({ items, iteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, repo, onOpen, onFocus: swapIn, nowAdded, onDone: markDone }) {
   const { types, config, me, unpin, pin } = useApp();
   const timer = useTimerControl();
   // Starting something swaps it into Now; a running clock moves with it, logging the time so far to the old item.
@@ -1072,13 +1146,14 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
         {loading ? (
           <HeroSkeleton />
         ) : (
-           <DropZone onDrop={(id) => onFocus(id)} accept={(e) => !isDragFrom(e, 'now')} active={!!dragging && dragging !== 'now'} hint={nowItem ? 'Drop here to work on it now' : 'Drop here to start on it'} label={nowItem ? 'Drop to work on this now' : 'Drop to start on this'}>
+           <DropZone onDrop={(id) => (nowItem ? pin(id, 'now') : onFocus(id))} accept={(e) => !isDragFrom(e, 'now')} active={!!dragging && dragging !== 'now'} hint={nowItem ? 'Drop here to add it to Now' : 'Drop here to start on it'} label={nowItem ? 'Drop to add this to Now' : 'Drop to start on this'}>
         {nowItem ? (
           <NowStack
             items={nowItems}
             weekTotals={weekTotals}
             groupFor={groupFor}
             onChoose={onFocus}
+            added={nowAdded}
             onToNext={(id) => pin(id, 'next', focus.next[0]?.id ?? null)}
             renderCard={(item, reveal) => (
               <NowCard item={item} path={pathOf(item)} group={groupFor(item)} weekHours={weekTotals.get(itemKey(item.id)) || 0} onDone={(colIdx) => onDone(item, colIdx)} onShowLog={onShowLog} reveal={reveal} />

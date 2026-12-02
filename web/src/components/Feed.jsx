@@ -245,14 +245,23 @@ export function FeedButton({ feed, open, onOpenChange, lookup }) {
           onCloseAutoFocus={(e) => e.preventDefault()}
           className="paper z-[60] flex max-h-[min(640px,calc(100vh-90px))] w-[min(420px,calc(100vw-32px))] flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl shadow-black/25 data-[state=open]:animate-rise"
         >
-          <div className="flex items-baseline gap-2 border-b border-line px-4 pt-3.5 pb-3">
-            <h2 className="font-display text-[18px] font-medium text-ink">Updates</h2>
-            {checked?.iteration && <Truncate className="min-w-0 text-[12px] text-ink-3">{checked.iteration}</Truncate>}
-            {events.length > 1 && (
-              <button type="button" onClick={() => dismissEvents(events)} className="ml-auto shrink-0 text-[12px] text-ink-3 hover:text-ink hover:underline">
-                Dismiss all
-              </button>
-            )}
+          <div className="flex items-center gap-2 border-b border-line py-2.5 pr-2.5 pl-4">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <h2 className="font-display text-[18px] font-medium text-ink">Updates</h2>
+              {checked?.iteration && <Truncate className="min-w-0 text-[12px] text-ink-3">{checked.iteration}</Truncate>}
+            </div>
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
+              {events.length > 1 && (
+                <button type="button" onClick={() => dismissEvents(events)} className="text-[12px] text-ink-3 hover:text-ink hover:underline">
+                  Dismiss all
+                </button>
+              )}
+              <Popover.Close asChild>
+                <IconButton label="Close" className="size-7 text-ink-3">
+                  <X size={15} />
+                </IconButton>
+              </Popover.Close>
+            </div>
           </div>
           <div className="paper-soft min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
             {groups.length === 0 ? (

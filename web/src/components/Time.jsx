@@ -356,7 +356,7 @@ export function TimerPill({ titleFor }) {
               <TimerRow key={t.key} t={t} running={timer?.key === t.key} now={now} todayHours={todayHours} titleFor={titleFor} />
             ))}
           </ul>
-          <p className="px-2 pt-2 pb-1 text-[11.5px] leading-relaxed text-ink-3">Starting one stops the one running and logs it. Items drop off after a week unused.</p>
+          <p className="px-2 pt-2 pb-1 text-[11.5px] leading-relaxed text-ink-3">Starting one stops the one running and logs it.</p>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

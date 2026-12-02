@@ -289,6 +289,8 @@ export function App() {
     },
     [focus, saveFocus],
   );
+  // The item just added to Now behind the current focus, so the Focus view can offer the switch instead of making it.
+  const [nowAdded, setNowAdded] = useState(null);
   /** Puts id in a lane (moving it if it is already pinned), before beforeId or at the end. */
   const pin = useCallback(
     (id, lane, beforeId = null) => {
@@ -308,6 +310,7 @@ export function App() {
       at >= 0 ? target.splice(at, 0, id) : target.push(id);
       const bumped = capNow(lanes, id);
       saveFocus.mutate(lanes);
+      if (lane === 'now' && focus.now.length && !focus.now.some((e) => e.id === id)) setNowAdded({ id, at: Date.now() });
       if (merged.length) toast(`Folded ${merged.join(', ')} into #${id}`, { description: 'They are covered by the parent now.' });
       bumpedToast(bumped);
     },
@@ -742,6 +745,7 @@ export function App() {
               repo={repo}
               onOpen={openItem}
               onFocus={focusOn}
+              nowAdded={nowAdded}
               onDone={markDone}
               onShowLog={() => {
                 save('weekMode', 'log');

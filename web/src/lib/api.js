@@ -30,7 +30,11 @@ export const useSprint = (team, iterationId) =>
     queryKey: ['sprint', team, iterationId],
     queryFn: () => api(`/api/sprint?team=${enc(team)}&iteration=${enc(iterationId)}`),
     enabled: !!team && !!iterationId,
-    refetchInterval: 5 * MIN,
+    // Changes made elsewhere (Azure DevOps, Claude through the MCP) show up within a minute while the tab is
+    // visible, and right away when you come back to the tab.
+    refetchInterval: MIN,
+    refetchOnWindowFocus: true,
+    staleTime: 15 * 1000,
   });
 
 export const useRepos = (enabled) => useQuery({ queryKey: ['repos'], queryFn: () => api('/api/repos'), staleTime: 10 * MIN, enabled });
@@ -44,7 +48,7 @@ export const usePushes = (repo, favKey) =>
   });
 
 export const useWorkItem = (id) =>
-  useQuery({ queryKey: ['workitem', id], queryFn: () => api(`/api/workitem/${id}`), enabled: !!id, staleTime: MIN });
+  useQuery({ queryKey: ['workitem', id], queryFn: () => api(`/api/workitem/${id}`), enabled: !!id, staleTime: MIN, refetchOnWindowFocus: true });
 
 export function useSaveConfig() {
   const qc = useQueryClient();
@@ -172,7 +176,8 @@ export const useItems = (ids) =>
     queryKey: ['items', [...ids].sort((a, b) => a - b).join(',')],
     queryFn: () => api(`/api/items?ids=${ids.join(',')}`),
     enabled: ids.length > 0,
-    staleTime: 5 * MIN,
+    staleTime: MIN,
+    refetchOnWindowFocus: true,
   });
 
 /** Saves the Now/Next lanes ({ now: [ids], next: [ids] }), showing the change immediately. */

@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { CACHE_DIR, loadConfig } from './lib/config.js';
-import { Ado, branchName } from './lib/ado.js';
+import { Ado, PRIORITY, branchName } from './lib/ado.js';
 import { htmlToText } from './lib/links.js';
 import { randomBytes } from 'node:crypto';
 import { registerExtraTools } from './lib/mcp-extra.js';
@@ -142,6 +142,7 @@ server.registerTool(
           `Assigned: ${d.assignedTo?.displayName || 'Unassigned'}`,
           `Iteration: ${d.iterationPath}`,
           `Area: ${d.areaPath}`,
+          d.priority != null ? `Priority: ${d.priority}` : null,
           d.tags.length ? `Tags: ${d.tags.join(', ')}` : null,
           d.effort != null ? `Effort: ${d.effort}` : null,
           d.remainingWork != null ? `Remaining: ${d.remainingWork}h` : null,
@@ -806,12 +807,13 @@ function renderPlan(plan) {
   while (lines.at(-1) === '') lines.pop();
   const out = ['### New work items (preview, nothing created yet)', '', '```', ...lines, '```', ''];
   out.push(`**All new items:** assigned to ${plan.assigneeLabel} · ${plan.iteration.label} · area ${plan.area} · state New`, '');
-  const detail = plan.nodes.filter((n) => n.type === 'Task' || n.description);
+  const detail = plan.nodes.filter((n) => n.type === 'Task' || n.description || n.priority !== undefined);
   if (detail.length) {
     out.push('| | New item | Details |', '|---|---|---|');
     for (const n of plan.nodes) {
       const bits = [];
       if (n.type === 'Task') bits.push(`Estimate ${n.estimate}h`, ...(n.category ? [`Category: ${n.category}`] : []));
+      if (n.priority !== undefined) bits.push(`Priority ${n.priority}`);
       if (n.description) bits.push(`"${n.description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)}"`);
       out.push(`| ${TYPE_ICON[n.type] || '•'} | ${n.title.replace(/\|/g, '/')} | ${bits.join(' · ').replace(/\|/g, '/') || 'n/a'} |`);
     }
@@ -840,6 +842,7 @@ server.registerTool(
             title: z.string(),
             description: z.string().optional().describe('What the item is about, plain text or simple HTML'),
             parent: z.union([z.number().int(), z.string()]).optional().describe('Existing work item id, or the key of another new item in this request'),
+            priority: z.number().int().min(1).max(4).optional().describe('1 (most urgent) to 4 (nice to have). Only when the user gives or asks for a priority; otherwise the process default applies'),
             ...(CATEGORY ? { taskCategory: z.enum(CATEGORY.values).optional().describe(`Tasks only. Required by the process (${CATEGORY.field})`) } : {}),
             estimateHours: z.number().optional().describe('Tasks only, Original Estimate. Default 0'),
           }),
@@ -913,6 +916,7 @@ server.registerTool(
         if (parentType && !PARENT_OK[it.type]?.includes(parentType)) warnings.push(`A ${it.type} under a ${parentType} is unusual here.`);
         if (!it.parent && it.type !== 'Epic') warnings.push(`"${it.title}" has no parent, so it will float at the top level.`);
         const node = { key: it.key, type: it.type, title: it.title.trim(), description: it.description, parent: it.parent ?? null, fields: {} };
+        if (it.priority !== undefined) node.priority = it.priority;
         if (it.type === 'Task') {
           node.estimate = it.estimateHours ?? 0;
           node.fields = { 'Microsoft.VSTS.Scheduling.OriginalEstimate': node.estimate };
@@ -924,6 +928,11 @@ server.registerTool(
         }
         return node;
       });
+      for (const n of nodes) {
+        if (n.priority === undefined) continue;
+        if (!(await ado.typeFields(n.type)).has(PRIORITY)) throw new Error(`"${n.title}": a ${n.type} has no Priority field`);
+        n.fields[PRIORITY] = n.priority;
+      }
       const invalid = [];
       for (const n of nodes) {
         try {

@@ -81,45 +81,65 @@ export function inScope(scope, item) {
   return isMine(scope.person, item.assignedTo);
 }
 
-/** Flattens the tree into visible rows; ancestors of matching items stay visible for context. */
-export function visibleRows(items, { types, scope, filters, collapsed, columns = [] }) {
+/**
+ * Flattens the tree into visible rows; ancestors of matching items stay visible for context.
+ *
+ * Children that only the person filter hides (they'd show under Everyone) are counted on their parent: the last row
+ * of that parent's subtree gets `after: [{ parentId, depth, count, revealed }]` so the tree can say "2 more not
+ * assigned to you". Parents in `revealed` show those children anyway, dimmed (`row.dim`), with their own subtrees.
+ */
+export function visibleRows(items, { types, scope, filters, collapsed, columns = [], revealed = EMPTY_SET }) {
   const text = filters.text.trim().toLowerCase().replace(/^#(?=\d+$)/, '');
   const byId = new Map(items.map((i) => [i.id, i]));
   const sprintParents = new Set(items.filter((i) => i.inSprint && i.parentId).map((i) => i.parentId));
-  const selfMatches = (item) => {
+  const selfMatches = (item, ignoreScope) => {
     if (!item.inSprint) return false;
     // A column filter matches what the counts count: the work itself, not its Epics, Features or parent stories.
     if (filters.column != null && (CONTAINER_TYPES.has(item.type) || sprintParents.has(item.id) || columnIndex(columns, item, types) !== filters.column)) return false;
     if (filters.group && groupKey(groupNodeOf(item, byId)) !== filters.group) return false;
-    if (!inScope(scope, item)) return false;
+    if (!ignoreScope && !inScope(scope, item)) return false;
     if (filters.hideDone && isDone(types, item)) return false;
     if (filters.needsDrive && !item.driveLinks.some((l) => !l.attachments.length)) return false;
     if (text && !`${item.id} ${item.title} ${item.tags.join(' ')} ${item.assignedTo?.displayName || ''}`.toLowerCase().includes(text)) return false;
     return true;
   };
   const kids = childrenMap(items);
-  const visible = new Map();
-  const isVisible = (item) => {
-    if (visible.has(item.id)) return visible.get(item.id);
-    let v = selfMatches(item);
-    for (const c of kids.get(item.id) || []) if (isVisible(c)) v = true;
-    visible.set(item.id, v);
+  // Visible with the person filter, and visible if it were off (every other filter still applies).
+  const memo = [new Map(), new Map()];
+  const visibleBy = (item, ignoreScope) => {
+    const m = memo[ignoreScope ? 1 : 0];
+    if (m.has(item.id)) return m.get(item.id);
+    let v = selfMatches(item, ignoreScope);
+    for (const c of kids.get(item.id) || []) if (visibleBy(c, ignoreScope)) v = true;
+    m.set(item.id, v);
     return v;
   };
+  const isVisible = (item) => visibleBy(item, false);
+  const isVisibleAll = (item) => visibleBy(item, true);
   const rows = [];
-  const walk = (pid, depth, guides) => {
-    const list = (kids.get(pid) || []).filter(isVisible);
+  // loose: inside a revealed child, where the person filter no longer applies.
+  const walk = (pid, depth, guides, loose) => {
+    const all = kids.get(pid) || [];
+    const hidden = loose || !pid ? [] : all.filter((c) => !isVisible(c) && isVisibleAll(c));
+    const reveal = hidden.length > 0 && revealed.has(pid);
+    const list = all.filter((c) => (loose || reveal ? isVisibleAll(c) : isVisible(c)));
     list.forEach((item, idx) => {
-      const last = idx === list.length - 1;
-      const hasKids = (kids.get(item.id) || []).some(isVisible);
+      const last = idx === list.length - 1 && !hidden.length;
+      const dim = loose || (reveal && !isVisible(item));
+      const hasKids = (kids.get(item.id) || []).some(isVisibleAll);
       const open = !collapsed.has(item.id);
-      rows.push({ item, depth, hasKids, open, guides, last });
-      if (hasKids && open) walk(item.id, depth + 1, [...guides, !last]);
+      rows.push({ item, depth, hasKids, open, guides, last, dim });
+      if (hasKids && open) walk(item.id, depth + 1, [...guides, !last], dim);
     });
+    // The note goes after the parent's whole subtree (or right after the parent when nothing else shows).
+    const end = rows.at(-1);
+    if (hidden.length && end) end.after = [...(end.after || []), { parentId: pid, depth, count: hidden.length, revealed: reveal }];
   };
-  walk(0, 0, []);
+  walk(0, 0, [], false);
   return rows;
 }
+
+const EMPTY_SET = new Set();
 
 export function isFiltering(filters) {
   return filters.hideDone || filters.needsDrive || !!filters.group || filters.column != null || !!filters.text.trim();

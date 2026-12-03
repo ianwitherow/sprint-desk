@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react';
+import { Fragment, memo, useEffect, useRef } from 'react';
 import { ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GitBranch, ListTree, Paperclip, Pin, PinOff, RefreshCw, Search, X } from 'lucide-react';
 import { dragItem } from './FocusTray.jsx';
 import { SessionBadge } from './Sessions.jsx';
@@ -12,7 +12,7 @@ import { AddChild } from './AddChild.jsx';
 
 const INDENT = 22;
 
-export function SprintToolbar({ filters, setFilter, stats, onExpandAll, onCollapseAll, onRefresh, refreshing, searchRef }) {
+export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, onExpandAll, onCollapseAll, onRefresh, refreshing, searchRef }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative">
@@ -34,6 +34,13 @@ export function SprintToolbar({ filters, setFilter, stats, onExpandAll, onCollap
           <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">/</kbd>
         )}
       </div>
+      {scope && scope.kind !== 'all' && onClearScope && (
+        <Tip content={`Only showing ${scope.kind === 'unassigned' ? 'unassigned items' : scope.label.toLowerCase()} and the items above them. Click to show everyone.`}>
+          <Chip on onClick={onClearScope}>
+            {scope.label} <X size={12} />
+          </Chip>
+        </Tip>
+      )}
       <Chip on={filters.hideDone} onClick={() => setFilter('hideDone', !filters.hideDone)}>
         Hide done
       </Chip>
@@ -86,9 +93,27 @@ function DriveCell({ item }) {
   );
 }
 
+/** "2 more not assigned to you · Show" under a parent whose children the person filter hides. */
+function HiddenNote({ note, noun, onReveal }) {
+  return (
+    <div className="relative flex h-[30px] items-center gap-2 text-[12px] text-ink-3" style={{ paddingLeft: note.depth * INDENT + 6 + 22 + 8 }}>
+      {Array.from({ length: note.depth }, (_, i) => (
+        <span key={i} className="absolute inset-y-0 w-px bg-line" style={{ left: i * INDENT + 17 }} />
+      ))}
+      <span>
+        {note.revealed ? 'Showing' : `${note.count} more`} {note.revealed ? `${note.count} ${noun}` : noun}
+      </span>
+      <span aria-hidden>·</span>
+      <button type="button" onClick={() => onReveal(note.parentId)} className="font-medium text-accent-text hover:underline">
+        {note.revealed ? 'Hide' : 'Show'}
+      </button>
+    </div>
+  );
+}
+
 const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle, onCopyBranch, iteration }) {
   const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
-  const { item, depth, hasKids, open } = row;
+  const { item, depth, hasKids, open, dim } = row;
   const lane = focusLane?.get(item.id);
   const cover = !lane ? focusInherited?.get(item.id) : null;
   const familyLane = lane || cover?.lane;
@@ -113,6 +138,7 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
         'group relative grid h-[38px] cursor-pointer grid-cols-[minmax(0,1fr)_68px_150px_36px] items-center rounded-lg pr-2 transition-colors',
         index < 20 && 'animate-rise',
         selected ? 'bg-select' : 'hover:bg-hover',
+        dim && !selected && 'opacity-55 hover:opacity-100',
       )}
       style={index < 20 ? { animationDelay: `${index * 10}ms` } : undefined}
     >
@@ -201,7 +227,7 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
   );
 });
 
-export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration }) {
+export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal }) {
   const ref = useRef(null);
   const hasRows = rows.length > 0;
   useEffect(() => {
@@ -234,17 +260,19 @@ export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onTogg
       </div>
       <div className="pt-1">
         {rows.map((row, i) => (
-          <Row
-            key={row.item.id}
-            row={row}
-            index={i}
-            selected={row.item.id === selectedId}
-            onSelect={onSelect}
-            onOpen={onOpen}
-            onToggle={onToggle}
-            onCopyBranch={onCopyBranch}
-            iteration={iteration}
-          />
+          <Fragment key={row.item.id}>
+            <Row
+              row={row}
+              index={i}
+              selected={row.item.id === selectedId}
+              onSelect={onSelect}
+              onOpen={onOpen}
+              onToggle={onToggle}
+              onCopyBranch={onCopyBranch}
+              iteration={iteration}
+            />
+            {hiddenNoun && onReveal && row.after?.map((note) => <HiddenNote key={`hidden-${note.parentId}`} note={note} noun={hiddenNoun} onReveal={onReveal} />)}
+          </Fragment>
         ))}
       </div>
     </div>

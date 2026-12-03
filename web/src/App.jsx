@@ -191,16 +191,35 @@ export function App() {
   const people = config?.people || EMPTY_PEOPLE;
   const scope = useMemo(() => {
     if (scopeKey === 'all') return { kind: 'all', label: 'Everyone' };
-    if (scopeKey === 'unassigned') return { kind: 'unassigned', label: 'Unassigned' };
+    // hidden: how the tree describes children this filter hides ("2 more not assigned to you").
+    if (scopeKey === 'unassigned') return { kind: 'unassigned', label: 'Unassigned', hidden: 'assigned to someone' };
     const p = scopeKey !== 'me' && people.find((x) => x.id === scopeKey);
-    if (p) return { kind: 'person', person: p, label: `${displayName(p.displayName).split(' ')[0]}'s work` };
-    return { kind: 'person', person: me, label: 'Your work' };
+    if (p) {
+      const first = displayName(p.displayName).split(' ')[0];
+      return { kind: 'person', person: p, label: `${first}'s work`, hidden: `not assigned to ${first}` };
+    }
+    return { kind: 'person', person: me, label: 'Your work', hidden: 'not assigned to you' };
   }, [scopeKey, people, me]);
+  // Parents whose filtered-out children are shown anyway (dimmed). Starts over whenever the person filter changes.
+  const [revealed, setRevealed] = useState(() => new Set());
+  const toggleReveal = useCallback(
+    (id) =>
+      setRevealed((prev) => {
+        const next = new Set(prev);
+        next.has(id) ? next.delete(id) : next.add(id);
+        return next;
+      }),
+    [],
+  );
   const changeScope = useCallback((k) => {
     setScopeKey(k);
     save('scope', k);
+    setRevealed(new Set());
   }, []);
-  const rows = useMemo(() => visibleRows(items, { types, scope, filters, collapsed, columns: workflowColumns(config, types) }), [items, types, scope, filters, collapsed, config]);
+  const rows = useMemo(
+    () => visibleRows(items, { types, scope, filters, collapsed, revealed, columns: workflowColumns(config, types) }),
+    [items, types, scope, filters, collapsed, revealed, config],
+  );
   const stats = useMemo(() => sprintStats(items, types, scope, workflowColumns(config, types)), [items, types, scope, config]);
   // Everyone assigned to something in the loaded sprint, offered as teammates in Settings.
   const sprintPeople = useMemo(() => {
@@ -810,6 +829,8 @@ export function App() {
               <SprintToolbar
                 filters={{ ...filters, columnName: workflowColumns(config, types)[filters.column]?.name || 'Column' }}
                 setFilter={setFilter}
+                scope={scope}
+                onClearScope={() => changeScope('all')}
                 stats={stats}
                 onExpandAll={view === 'board' ? null : expandAll}
                 onCollapseAll={view === 'board' ? null : collapseAll}
@@ -860,6 +881,8 @@ export function App() {
                   onToggle={toggle}
                   onCopyBranch={copyBranch}
                   iteration={iteration}
+                  hiddenNoun={scope.hidden}
+                  onReveal={toggleReveal}
                 />
               )}
             </div>

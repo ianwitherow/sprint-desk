@@ -70,7 +70,7 @@ Keep the server running for the API, then `npm run dev` serves the UI with hot r
 
 The server binds to 127.0.0.1 only and rejects requests whose Host or Origin isn't localhost, since it holds your token. Everything personal stays in this folder and is gitignored: `.env`, `config.json` (team, repo and branch settings), `focus.json`, `timesheet.json`, `feed.json`, `notes.json` and `sessions/`.
 
-Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next, `x` check a row, `Shift+↑`/`Shift+↓` check a range, `Ctrl+A` check every row (once one is checked), `t` timer, `w` My week, `Ctrl+Z` undo the last action that offered Undo, `Esc` close (or clear the checked rows).
+Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next (`Shift+N` adds all checked rows), `x` check a row, `Shift+↑`/`Shift+↓` check a range, `Ctrl+A` check every row (once one is checked), `t` timer, `w` My week, `Ctrl+Z` undo the last action that offered Undo, `Esc` close (or clear the checked rows).
 
 ## Sprint view
 
@@ -78,7 +78,7 @@ Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `�
 - The person picker in the top bar switches between you, everyone, unassigned, or a teammate (add teammates in Settings → My team).
 - Filters: Hide done, Drive files to attach, and a text filter (type `#1234` + Enter to open any item).
 - Hover a row to copy a branch name or open it in ADO (see [Branch names](#branch-names)).
-- Check several rows to act on them together: hover a row's type icon for its checkbox, or Ctrl/Cmd-click rows, Shift-click for a range, `x` and `Shift+↑`/`Shift+↓` from the keyboard, then `Ctrl+A` for all of them. A bar along the bottom (and right-click on any checked row) moves them to a sprint or the backlog, sets a state they all have, assigns them, adds them to Next or copies their numbers and titles. Each is one Undo. Moving a story brings its open tasks; moving an Epic or Feature moves the open work under it that's in view and leaves the Epic or Feature where it is (it moves itself only when nothing open sits under it), asking first when that's more than 8 items.
+- Check several rows to act on them together: hover a row's type icon for its checkbox, or Ctrl/Cmd-click rows, Shift-click for a range, `x` and `Shift+↑`/`Shift+↓` from the keyboard, then `Ctrl+A` for all of them (folded rows included; a folded parent shows how many are checked inside it). A bar along the bottom (and right-click on any checked row) moves them to a sprint or the backlog, sets a state they all have, assigns them, adds them to Next or copies their numbers and titles. Each is one Undo. Moving a story brings its open tasks. An Epic or Feature in the backlog stays there: moving it moves the open work under it that's in view (or itself, when nothing open sits under it); one already scheduled into a sprint moves along with its work. When more than 8 items you didn't check would come along, it asks first.
 - The + on a row adds a child item (a Task or Bug under a story, and so on). It asks for a Description (Repro steps on a Bug) and won't create the item without one when your process requires it. "Add to the current sprint" is on by default while you're viewing the current sprint and off elsewhere. When something lands in a sprint you aren't looking at (from this form, right-click > Add to sprint, or Move to), the sprints drop down under the picker and the item flies into its new sprint.
 - Drag rows (one, or any checked row to take them all) onto the sprints that open under the sprint picker: the previous, current and next sprint, and the Team backlog. A story or bug takes its open tasks along when they sat in the same iteration, as in Azure DevOps' planning pane.
 
@@ -189,9 +189,13 @@ Checks run every 30 minutes while any Sprint Desk tab is open. Comments and atta
 
 The address bar tracks the view, the open item, a non-current sprint or team, and a column filter (`?view=board&sprint=Sprint%202026-23&column=1#item=12345`), so Back/Forward work and a copied URL opens the same place.
 
+In an item's description, acceptance criteria, repro steps and comments, work item references (`#1234`, `AB#1234`, and Azure DevOps links to a work item) are links that open that item in the panel; Ctrl-click opens it in a new tab.
+
+In the Team backlog, an Epic or Feature whose children are in sprints or closed can still be expanded: a placeholder row under it says where they went ("1 in Sprint 2 · 2 closed", or "Also 1 in Sprint 2" when some are still in the backlog), with **Add item** to add one under it. Hover a part ("2 closed") to list those items, with their state (and iteration, for ones elsewhere); click one to open it. Hovering the row also lights those items up in the Sprint pane.
+
 ## Right column: Pushes or a sprint
 
-The switch at the top of the right column flips between **Pushes** and **Sprint**; it stays on whichever you picked. The Sprint side shows the previous, current or next sprint (your pick, separate from the tree), so you can fill the backlog's work into a sprint while watching it fill up: its dates, progress and hours left, each person's open items and remaining hours, and its items as a compact tree (click to open, right-click for the usual menu). Drop tree rows on it to move them into that sprint; drag its rows out to the sprint row under the picker to move them elsewhere. Cards added or moved into the sprint it shows fly into it.
+The switch at the top of the right column flips between **Pushes** and **Sprint**; it stays on whichever you picked. The Sprint side shows the previous, current or next sprint (your pick, separate from the tree), so you can fill the backlog's work into a sprint while watching it fill up: its dates, progress and hours left, each person's open items and remaining hours, and its items as a compact tree, or as a flat list of just the sprint's own items without their parents, where hovering one shows its parents (click any line to open it). Click a row to open it, right-click for the usual menu. Resting the pointer on a row in the tree lights up the sprint's items under it in the pane, scrolling to them if needed. Drop tree rows on it to move them into that sprint; drag its rows out to the sprint row under the picker to move them elsewhere. Cards added or moved into the sprint it shows fly into it.
 
 ## Push feed
 

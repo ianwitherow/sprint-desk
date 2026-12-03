@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { CalendarCheck, CalendarDays, ChevronRight, GitBranch, PanelRightClose, RefreshCw } from 'lucide-react';
+import { CalendarCheck, CalendarDays, ChevronRight, GitBranch, List, ListTree, PanelRightClose, RefreshCw } from 'lucide-react';
 import { useSprint } from '../lib/api.js';
 import { cx, displayName, fmtDate, load, save } from '../lib/util.js';
 import { isDone, sprintStats, stateInfo, visibleRows } from '../lib/workitems.js';
@@ -8,9 +8,37 @@ import { workflowColumns } from '../lib/workflow.js';
 import { isDragFrom, readDrag } from './FocusTray.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { useWarm, zoneMotion } from './Bulk.jsx';
-import { Avatar, Chip, Empty, IconButton, SectionLabel, Skeleton, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, Chip, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 
 const CONTAINERS = new Set(['Epic', 'Feature']);
+
+/**
+ * The tree row the pointer has settled on, for the pane to light up what's under it. Settling takes a moment, and
+ * leaving keeps the old row a beat, so sweeping across rows doesn't flicker. Goes straight to the pane (an event)
+ * rather than through App state, so hovering doesn't re-render the page.
+ */
+let hoverTimer = null;
+const HOVER_EVENT = 'sprintdesk:tree-hover';
+const announce = (id) => window.dispatchEvent(new CustomEvent(HOVER_EVENT, { detail: id }));
+export const treeHover = {
+  enter(id) {
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => announce(id), 350);
+  },
+  leave() {
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => announce(null), 200);
+  },
+};
+function useTreeHover() {
+  const [id, setId] = useState(null);
+  useEffect(() => {
+    const on = (e) => setId(e.detail);
+    window.addEventListener(HOVER_EVENT, on);
+    return () => window.removeEventListener(HOVER_EVENT, on);
+  }, []);
+  return id;
+}
 export const PANE_PICKS = [
   { id: 'previous', label: 'Previous' },
   { id: 'current', label: 'Current' },
@@ -78,9 +106,36 @@ function loadByPerson(items, types) {
   return [...people.values()].sort((a, b) => b.hours - a.hours || b.open - a.open);
 }
 
-function PaneRow({ row, types, onOpen, onToggle, onDragRow }) {
+/** The item's parents, top first, drawn as a small indented tree ending at the item itself; click a line to open it. */
+function Lineage({ item, byId, onOpen }) {
+  const chain = [];
+  for (let p = byId.get(item.parentId); p && chain.length < 10; p = byId.get(p.parentId)) chain.unshift(p);
+  return (
+    <div className="-mx-1.5 max-w-[360px] py-0.5">
+      {[...chain, item].map((i, k) => (
+        <button
+          key={i.id}
+          type="button"
+          // The tooltip is portaled, but React still bubbles its clicks to the row underneath; stop here.
+          onClick={(e) => (e.stopPropagation(), onOpen(i.id))}
+          className={cx('flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 pr-1.5 text-left hover:bg-hover', i === item ? 'font-medium' : 'text-ink-2 hover:text-ink')}
+          style={{ paddingLeft: 6 + k * 12 }}
+        >
+          <TypeIcon type={i.type} size={9} tip={false} />
+          <span className="shrink-0 font-mono text-[10.5px] tabular-nums">{i.id}</span>
+          <span className="truncate">{i.title}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function PaneRow({ row, types, flat, byId, lit, onOpen, onToggle, onDragRow }) {
   const { item, depth, hasKids, open } = row;
   const done = isDone(types, item);
+  // In the flat list the parents aren't on screen, so hovering the item shows where it sits.
+  const lineage = flat && byId.has(item.parentId);
+  const titleClass = cx('min-w-0 flex-1 text-[12.5px]', !item.inSprint ? 'text-ink-3' : done ? 'text-ink-3 line-through decoration-ink-3/40' : 'text-ink', lit && 'font-semibold');
   return (
     <ItemContextMenu item={item}>
       <div
@@ -90,7 +145,8 @@ function PaneRow({ row, types, onOpen, onToggle, onDragRow }) {
         draggable={item.inSprint}
         onDragStart={(e) => onDragRow(e, item)}
         onClick={() => onOpen(item.id)}
-        className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md pr-2 hover:bg-sunken"
+        data-lit={lit || undefined}
+        className={cx('flex h-8 cursor-pointer items-center gap-1.5 rounded-md pr-2 transition-colors duration-300', lit ? 'bg-accent-soft/60' : 'hover:bg-sunken')}
         style={{ paddingLeft: 4 + depth * 14 }}
       >
         {hasKids ? (
@@ -105,9 +161,21 @@ function PaneRow({ row, types, onOpen, onToggle, onDragRow }) {
         ) : (
           <span className="size-4 shrink-0" />
         )}
-        <TypeIcon type={item.type} size={10} />
-        <span className="wi-id shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.id}</span>
-        <Truncate className={cx('min-w-0 flex-1 text-[12.5px]', !item.inSprint ? 'text-ink-3' : done ? 'text-ink-3 line-through decoration-ink-3/40' : 'text-ink')}>{item.title}</Truncate>
+        {lineage ? (
+          <Tip content={<Lineage item={item} byId={byId} onOpen={onOpen} />} side="left">
+            <span className="flex min-w-0 flex-1 items-center gap-1.5">
+              <TypeIcon type={item.type} size={10} tip={false} />
+              <span className="wi-id shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.id}</span>
+              <span className={cx('truncate', titleClass)}>{item.title}</span>
+            </span>
+          </Tip>
+        ) : (
+          <>
+            <TypeIcon type={item.type} size={10} />
+            <span className="wi-id shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.id}</span>
+            <Truncate className={titleClass}>{item.title}</Truncate>
+          </>
+        )}
         {item.inSprint && !done && item.remainingWork > 0 && <span className="shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.remainingWork}h</span>}
         {item.inSprint && <Avatar person={item.assignedTo} size={16} />}
       </div>
@@ -132,10 +200,52 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
   const people = useMemo(() => (items ? loadByPerson(items, types) : []), [items, types]);
   const [hideDone, setHideDone] = useState(() => load('paneHideDone', false));
   const [collapsed, setCollapsed] = useState(() => new Set());
-  const rows = useMemo(
-    () => (items ? visibleRows(items, { types, scope: null, filters: { text: '', column: null, group: null, hideDone, needsDrive: false }, collapsed, columns }) : []),
-    [items, types, hideDone, collapsed, columns],
-  );
+  // List: only what's actually in the sprint, without the parents shown for context, in tree order.
+  const [flat, setFlat] = useState(() => load('paneFlat', false));
+  const rows = useMemo(() => {
+    if (!items) return [];
+    const filters = { text: '', column: null, group: null, hideDone, needsDrive: false };
+    if (!flat) return visibleRows(items, { types, scope: null, filters, collapsed, columns });
+    return visibleRows(items, { types, scope: null, filters, collapsed: new Set(), columns })
+      .filter((r) => r.item.inSprint)
+      .map((r) => ({ ...r, depth: 0, hasKids: false, open: true }));
+  }, [items, types, hideDone, collapsed, columns, flat]);
+  const byId = useMemo(() => new Map((items || []).map((i) => [i.id, i])), [items]);
+  // Hovering a row in the tree lights up the sprint's items under it here, and the parents leading to them.
+  const hoverId = useTreeHover();
+  const lit = useMemo(() => {
+    const on = new Set();
+    if (!hoverId || !items) return on;
+    for (const i of items) {
+      if (!i.inSprint) continue;
+      const path = [];
+      for (let p = byId.get(i.parentId); p && path.length < 10; p = byId.get(p.parentId)) {
+        if (p.id === hoverId) {
+          on.add(i.id);
+          for (const q of path) on.add(q);
+          on.add(p.id);
+          break;
+        }
+        path.push(p.id);
+      }
+    }
+    if (byId.get(hoverId)?.inSprint) on.add(hoverId);
+    return on;
+  }, [hoverId, items, byId]);
+  // When none of them is in view, bring the first one into view.
+  const scroller = useRef(null);
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box || !lit.size) return;
+    const marked = [...box.querySelectorAll('[data-lit]')];
+    if (!marked.length) return;
+    const view = box.getBoundingClientRect();
+    const seen = marked.some((el) => {
+      const r = el.getBoundingClientRect();
+      return r.bottom > view.top && r.top < view.bottom;
+    });
+    if (!seen) marked[0].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [lit]);
   const [over, setOver] = useState(false);
   const here = iteration?.id === viewingId;
   // A card is flying in: fill in a beat before it arrives, as the sprint rows under the picker do.
@@ -236,7 +346,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
         )}
       </div>
       {iteration && (
-        <div className="paper-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <div ref={scroller} className="paper-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
           {people.length > 0 && (
             <div>
               <SectionLabel className="mb-1.5">People</SectionLabel>
@@ -254,9 +364,30 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
             <SectionLabel
               className="mb-1"
               right={
-                <Chip on={hideDone} onClick={() => setHideDone((v) => (save('paneHideDone', !v), !v))}>
-                  Hide done
-                </Chip>
+                <span className="flex items-center gap-1.5">
+                  <span role="radiogroup" aria-label="Show items as" className="flex rounded-lg bg-sunken p-0.5">
+                    {[
+                      { id: false, label: 'Tree, with parents', icon: ListTree },
+                      { id: true, label: 'List, sprint items only', icon: List },
+                    ].map((o) => (
+                      <Tip key={o.label} content={o.label}>
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={flat === o.id}
+                          aria-label={o.label}
+                          onClick={() => (save('paneFlat', o.id), setFlat(o.id))}
+                          className={cx('flex size-6 items-center justify-center rounded-md', flat === o.id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink')}
+                        >
+                          <o.icon size={13} />
+                        </button>
+                      </Tip>
+                    ))}
+                  </span>
+                  <Chip on={hideDone} onClick={() => setHideDone((v) => (save('paneHideDone', !v), !v))}>
+                    Hide done
+                  </Chip>
+                </span>
               }
             >
               Items
@@ -274,6 +405,9 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
                     key={r.item.id}
                     row={r}
                     types={types}
+                    flat={flat}
+                    byId={byId}
+                    lit={lit.has(r.item.id)}
                     onOpen={onOpen}
                     onDragRow={onDragRow}
                     onToggle={(id) =>

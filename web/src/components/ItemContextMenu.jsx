@@ -139,6 +139,22 @@ function BulkMenuBody({ bulk, origin }) {
   return (
     <>
       <CM.Label className="px-2.5 pt-1 pb-1.5 text-[11.5px] text-ink-3">{bulk.count} items selected</CM.Label>
+      {/* Same order as the single-item menu (Next, then State, Assign, Move, Copy), for muscle memory. */}
+      <Item icon={Hourglass} hint="N" onSelect={bulk.pinNext}>
+        Add to Next
+      </Item>
+      <Sep />
+      {bulk.states.length > 0 && (
+        <Sub icon={Check} label="State">
+          {bulk.states.map((s) => (
+            <CM.Item key={s.name} className={ROW} onSelect={() => bulk.setState(bulk.ids, s.name)}>
+              <span className="size-2 shrink-0 rounded-full" style={{ background: s.color }} />
+              <span className="flex-1">{s.name}</span>
+            </CM.Item>
+          ))}
+        </Sub>
+      )}
+      <AssignSub app={app} current={undefined} onPick={(p) => bulk.assign(bulk.ids, p)} />
       <Sub icon={CalendarDays} label="Move to">
         {bulk.targets.map((t) => (
           <Item
@@ -152,20 +168,6 @@ function BulkMenuBody({ bulk, origin }) {
           </Item>
         ))}
       </Sub>
-      {bulk.states.length > 0 && (
-        <Sub icon={Check} label="State">
-          {bulk.states.map((s) => (
-            <CM.Item key={s.name} className={ROW} onSelect={() => bulk.setState(bulk.ids, s.name)}>
-              <span className="size-2 shrink-0 rounded-full" style={{ background: s.color }} />
-              <span className="flex-1">{s.name}</span>
-            </CM.Item>
-          ))}
-        </Sub>
-      )}
-      <AssignSub app={app} current={undefined} onPick={(p) => bulk.assign(bulk.ids, p)} />
-      <Item icon={Hourglass} onSelect={bulk.pinNext}>
-        Add to Next
-      </Item>
       <Item icon={Copy} onSelect={bulk.copy}>
         Copy numbers and titles
       </Item>

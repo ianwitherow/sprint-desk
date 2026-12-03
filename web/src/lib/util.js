@@ -83,7 +83,11 @@ export function firstName(name) {
 
 export { branchName } from '../../../lib/branch.js';
 
-export function sanitize(html) {
+/**
+ * Cleans work item HTML for display. With refs, work item references (#1234, AB#1234, and Azure DevOps links to
+ * _workitems/edit/1234) become in-app links: <a data-wi="1234" href="#item=1234">, which the page opens itself.
+ */
+export function sanitize(html, { refs = false } = {}) {
   const doc = new DOMParser().parseFromString(`<div>${html || ''}</div>`, 'text/html');
   const root = doc.body.firstElementChild;
   root.querySelectorAll('script,style,iframe,object,embed,form,link,meta,base').forEach((n) => n.remove());
@@ -103,7 +107,11 @@ export function sanitize(html) {
       el.replaceWith(span);
       return;
     }
-    if (el.tagName === 'A') {
+    const wi = refs && el.tagName === 'A' && (el.getAttribute('href') || '').match(/\/_workitems\/edit\/(\d+)/i);
+    if (wi) {
+      el.setAttribute('href', `#item=${wi[1]}`);
+      el.setAttribute('data-wi', wi[1]);
+    } else if (el.tagName === 'A') {
       el.setAttribute('target', '_blank');
       el.setAttribute('rel', 'noopener noreferrer');
     }
@@ -114,7 +122,36 @@ export function sanitize(html) {
   for (const el of root.querySelectorAll('div, p')) {
     if (!el.textContent.trim() && !el.querySelector('img, table, hr') && el.querySelector('br')) el.className = 'rich-gap';
   }
+  if (refs) linkRefs(doc, root);
   return root.innerHTML;
+}
+
+// #1234 or AB#1234 standing on its own (not part of a URL or a longer word); 3+ digits so "step #2" stays text.
+const REF = /(?<![\w/#&])(?:AB)?#(\d{3,7})\b/g;
+const HAS_REF = new RegExp(REF.source); // not global: .test() on a global regex resumes from its last match
+
+/** Turns work item references in text nodes into in-app links, leaving existing links and code alone. */
+function linkRefs(doc, root) {
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement.closest('a, code, pre') || !HAS_REF.test(n.nodeValue) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  const nodes = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
+  for (const n of nodes) {
+    const frag = doc.createDocumentFragment();
+    let last = 0;
+    for (const m of n.nodeValue.matchAll(REF)) {
+      if (m.index > last) frag.append(n.nodeValue.slice(last, m.index));
+      const a = doc.createElement('a');
+      a.setAttribute('href', `#item=${m[1]}`);
+      a.setAttribute('data-wi', m[1]);
+      a.textContent = m[0];
+      frag.append(a);
+      last = m.index + m[0].length;
+    }
+    if (last < n.nodeValue.length) frag.append(n.nodeValue.slice(last));
+    n.replaceWith(frag);
+  }
 }
 
 /** Splits a commit message into text and work item references (#123, AB#123). */

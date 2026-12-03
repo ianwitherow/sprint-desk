@@ -234,6 +234,13 @@ function Attachments({ item }) {
 
 function Body({ item, onOpen }) {
   const { config, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
+  // Work item references in the text (#1234) open here; Ctrl/Cmd/Shift-click or middle-click keep the browser's new tab.
+  const openRef = (e) => {
+    const a = e.target.closest('a[data-wi]');
+    if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    onOpen(Number(a.dataset.wi));
+  };
   const lane = focusLane?.get(item.id);
   const cover = !lane ? focusInherited?.get(item.id) : null;
   const weekTotals = useWeekTotals();
@@ -358,16 +365,16 @@ function Body({ item, onOpen }) {
       )}
 
       <Section title="Description">
-        {item.description ? <div className="rich text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(item.description) }} /> : <p className="text-ink-3 italic">No description.</p>}
+        {item.description ? <div className="rich text-[14px]" onClick={openRef} dangerouslySetInnerHTML={{ __html: sanitize(item.description, { refs: true }) }} /> : <p className="text-ink-3 italic">No description.</p>}
       </Section>
       {item.acceptanceCriteria && (
         <Section title="Acceptance criteria">
-          <div className="rich rounded-xl border-l-[3px] border-accent bg-raised/60 py-3 pr-4 pl-4 text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(item.acceptanceCriteria) }} />
+          <div className="rich rounded-xl border-l-[3px] border-accent bg-raised/60 py-3 pr-4 pl-4 text-[14px]" onClick={openRef} dangerouslySetInnerHTML={{ __html: sanitize(item.acceptanceCriteria, { refs: true }) }} />
         </Section>
       )}
       {item.reproSteps && (
         <Section title="Repro steps">
-          <div className="rich text-[14px]" dangerouslySetInnerHTML={{ __html: sanitize(item.reproSteps) }} />
+          <div className="rich text-[14px]" onClick={openRef} dangerouslySetInnerHTML={{ __html: sanitize(item.reproSteps, { refs: true }) }} />
         </Section>
       )}
 
@@ -406,7 +413,7 @@ function Body({ item, onOpen }) {
                       <span className="ml-2 text-ink-3">{timeAgo(c.date)}</span>
                     </Tip>
                   </div>
-                  <div className="rich mt-1 text-[13.5px]" dangerouslySetInnerHTML={{ __html: sanitize(c.html) }} />
+                  <div className="rich mt-1 text-[13.5px]" onClick={openRef} dangerouslySetInnerHTML={{ __html: sanitize(c.html, { refs: true }) }} />
                 </div>
               </li>
             ))}

@@ -25,7 +25,7 @@ const toHtml = (text) =>
  * A row button that adds a new item under `parent`. It goes into the sprint being viewed, or the backlog; "Add to the
  * current sprint" (on by default while viewing the current sprint) sends it there instead.
  */
-export function AddChild({ parent, iteration, onCreated }) {
+export function AddChild({ parent, iteration, onCreated, text }) {
   const { config, team, types, flyTo } = useApp();
   const kinds = CHILD_TYPES[parent.type];
   const [open, setOpen] = useState(false);
@@ -109,9 +109,16 @@ export function AddChild({ parent, iteration, onCreated }) {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <IconButton label={`Add an item under #${parent.id}`} className="size-7">
-          <Plus size={15} />
-        </IconButton>
+        {text ? (
+          <button type="button" className="inline-flex items-center gap-1 font-medium text-accent-text hover:underline">
+            <Plus size={12} />
+            {text}
+          </button>
+        ) : (
+          <IconButton label={`Add an item under #${parent.id}`} className="size-7">
+            <Plus size={15} />
+          </IconButton>
+        )}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content

@@ -102,24 +102,23 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
       const family = pool ? childrenMap(pool) : kids;
       const picked = pickedIds.map((id) => lookup.get(id)).filter(Boolean);
       const all = new Map();
-      // An Epic or Feature usually spans sprints, so moving one moves the open work under it that's in view (the
-      // stories, bugs and tasks where it was dragged from) and it stays put. With nothing open under it, it moves itself.
+      // An Epic or Feature usually spans sprints, so one in the backlog stays there: moving it moves the open work under
+      // it that's in view (the stories, bugs and tasks where it was dragged from). One already scheduled into a sprint
+      // travels with that work. With nothing open under it, it moves itself either way.
       const expanded = [];
       for (const p of picked) {
         if (CONTAINERS.has(p.type)) {
+          const scheduled = sprintPaths.has(p.iterationPath);
           const work = [];
           const down = (pid) =>
             (family.get(pid) || []).forEach((c) => {
-              if (c.inSprint && !CONTAINERS.has(c.type) && !isDone(types, c)) work.push(c);
+              if (c.inSprint && !isDone(types, c) && (scheduled || !CONTAINERS.has(c.type))) work.push(c);
               down(c.id);
             });
           down(p.id);
-          if (work.length) {
-            expanded.push(p);
-            for (const w of work) all.set(w.id, w);
-            continue;
-          }
-          all.set(p.id, p);
+          for (const w of work) all.set(w.id, w);
+          if (work.length && !scheduled) expanded.push(p);
+          else all.set(p.id, p);
           continue;
         }
         all.set(p.id, p);
@@ -134,11 +133,15 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
       }
       const moving = [...all.values()].filter((i) => (target.to === 'backlog' ? sprintPaths.has(i.iterationPath) : i.iterationPath !== target.to));
       if (!moving.length) return toast(`Already in ${target.label}`);
-      const under = expanded.length === 1 ? expanded[0].title : plural(expanded.length, 'parent');
-      // A whole area's worth of work moving at once is more likely a slip than a plan: ask first.
-      if (expanded.length && moving.length > 8 && !confirmed) {
-        toast(`Move ${moving.length} open items to ${target.to === 'backlog' ? 'the backlog' : target.label}?`, {
-          description: `Everything open under ${under}. The ${expanded.length === 1 ? expanded[0].type : 'parents'} ${expanded.length === 1 ? 'stays' : 'stay'} where ${expanded.length === 1 ? 'it is' : 'they are'}.`,
+      const parents = picked.filter((i) => CONTAINERS.has(i.type));
+      const under = parents.length === 1 ? parents[0].title : plural(parents.length, 'parent');
+      const stays = expanded.length ? ` The ${expanded.length === 1 ? expanded[0].type : 'parents'} ${expanded.length === 1 ? 'stays' : 'stay'} in the backlog.` : '';
+      // Lots of work you didn't check moving at once (say, one Epic dragged by mistake) is more likely a slip: ask first.
+      // A selection you checked yourself just moves.
+      const unchecked = moving.filter((i) => !pickedIds.includes(i.id)).length;
+      if (unchecked > 8 && !confirmed) {
+        toast(`Move ${moving.length} items to ${target.to === 'backlog' ? 'the backlog' : target.label}?`, {
+          description: `${plural(unchecked, 'open item')} under ${under} would come along.${stays}`,
           action: { label: `Move ${moving.length}`, onClick: () => moveTo(pickedIds, target, { from: origin, pool, confirmed: true }) },
           duration: 12000,
         });
@@ -163,11 +166,11 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
         expanded.length && !direct
           ? {
               title: `Moved the open work under ${under} to ${where}`,
-              description: [`${plural(done.length, 'item')}; the ${expanded.length === 1 ? expanded[0].type : 'parents'} ${expanded.length === 1 ? 'stays' : 'stay'} where ${expanded.length === 1 ? 'it is' : 'they are'}.`, failureNote(failed)].filter(Boolean).join(' '),
+              description: [`${plural(done.length, 'item')}.${stays}`, failureNote(failed)].filter(Boolean).join(' '),
             }
           : {
               title: `Moved ${plural(direct, 'item')} to ${where}`,
-              description: [along ? `${expanded.length ? 'The open work under them' : `Their ${plural(along, 'open child item')}`} came along.` : null, failureNote(failed)].filter(Boolean).join(' ') || undefined,
+              description: [along ? `${plural(along, 'open item')} under them came along.` : null, stays.trim() || null, failureNote(failed)].filter(Boolean).join(' ') || undefined,
             },
       );
     },
@@ -342,10 +345,10 @@ export function BulkBar({ bulk }) {
       /* w-max: centered with left-1/2, it would otherwise only get half the tree's width and wrap its labels. */
       className="absolute bottom-4 left-1/2 z-20 flex w-max -translate-x-1/2 animate-rise items-center gap-0.5 rounded-xl border border-line-strong bg-raised p-1 shadow-2xl shadow-black/25"
     >
-      <span className="pl-2.5 text-[13px] font-semibold whitespace-nowrap text-ink tabular-nums">{bulk.count} selected</span>
+      <span className="inline-flex h-8 items-center pl-2.5 text-[13px] font-semibold whitespace-nowrap text-ink tabular-nums">{bulk.count} selected</span>
       {bulk.count < bulk.visible ? (
         <Tip content="Ctrl+A">
-          <button type="button" onClick={bulk.selectAll} className="ml-1 rounded-md px-1.5 py-1 text-[12.5px] font-medium whitespace-nowrap text-accent-text hover:bg-hover">
+          <button type="button" onClick={bulk.selectAll} className="ml-0.5 inline-flex h-8 items-center rounded-lg px-2 text-[13px] font-medium whitespace-nowrap text-accent-text tabular-nums hover:bg-hover">
             Select all {bulk.visible}
           </button>
         </Tip>
@@ -353,12 +356,13 @@ export function BulkBar({ bulk }) {
         <span className="w-1.5" />
       )}
       <span className="mx-1 h-5 w-px bg-line" />
-      <MoveMenu bulk={bulk} />
-      {bulk.states.length > 0 && <StatesMenu bulk={bulk} />}
-      <AssignMenu bulk={bulk} />
+      {/* Same order as the right-click menus. */}
       <BarButton icon={Hourglass} onClick={bulk.pinNext}>
         Add to Next
       </BarButton>
+      {bulk.states.length > 0 && <StatesMenu bulk={bulk} />}
+      <AssignMenu bulk={bulk} />
+      <MoveMenu bulk={bulk} />
       <BarButton icon={Copy} onClick={bulk.copy}>
         Copy
       </BarButton>

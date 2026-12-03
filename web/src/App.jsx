@@ -151,10 +151,18 @@ export function App() {
   const [flight, setFlight] = useState(null);
   const [landedKey, setLandedKey] = useState(null);
   const flightTimer = useRef(null);
+  // Whether an element can be seen right now: something on top of it (the item panel, a dialog) means no.
+  const onScreen = (selector) => {
+    const el = document.querySelector(selector);
+    const r = el?.getBoundingClientRect();
+    if (!r?.width) return false;
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!hit && el.contains(hit);
+  };
   const flyTo = useCallback((f) => {
     clearTimeout(flightTimer.current);
     setLandedKey(null);
-    const toPane = paneTarget.current && paneTarget.current === f.targetKey;
+    const toPane = paneTarget.current && paneTarget.current === f.targetKey && onScreen('[data-sprint-pane-card]');
     setFlight({ ...f, key: Date.now(), ...(toPane ? { selector: '[data-sprint-pane-card]' } : {}) });
   }, []);
   const land = useCallback((f) => {
@@ -266,6 +274,19 @@ export function App() {
     return [...m.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
   }, [items]);
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  // Every row the filters show, folded or not: what Select all and Ctrl+A check.
+  const allRows = useMemo(
+    () => (collapsed.size ? visibleRows(items, { types, scope, filters, collapsed: new Set(), revealed, columns: workflowColumns(config, types) }) : rows),
+    [rows, items, types, scope, filters, collapsed, revealed, config],
+  );
+  // Checked rows hidden inside a folded parent, counted on that parent so nothing is checked out of sight.
+  const checkedInside = useMemo(() => {
+    const inside = new Map();
+    if (!checked.size || !collapsed.size) return inside;
+    for (const id of checked)
+      for (let p = byId.get(byId.get(id)?.parentId); p; p = byId.get(p.parentId)) if (collapsed.has(p.id)) inside.set(p.id, (inside.get(p.id) || 0) + 1);
+    return inside;
+  }, [checked, collapsed, byId]);
   const sprintIds = useMemo(() => new Set(items.filter((i) => i.inSprint).map((i) => i.id)), [items]);
 
   const toggle = useCallback(
@@ -716,7 +737,7 @@ export function App() {
       document.removeEventListener('drop', end);
     };
   }, []);
-  const bulk = useBulk({ team, items, byId, checked, setChecked, rows, iterations, iterationId, types, config, pinMany, flyTo });
+  const bulk = useBulk({ team, items, byId, checked, setChecked, rows: allRows, iterations, iterationId, types, config, pinMany, flyTo });
   // The flight panel shows the usual previous/current/next sprints and backlog, plus the destination if it's further out.
   // Rows dragged out of the pane are looked up in the pane's own sprint, where "in view" means in that sprint.
   const paneDragPool = () => (dragFrom ? { pool: qc.getQueryData(['sprint', team, dragFrom])?.items } : undefined);
@@ -731,7 +752,8 @@ export function App() {
   const flightTargets = flight ? bulk.targets.filter((t) => t.key === flight.targetKey || bulk.dropTargets.some((d) => d.key === t.key)) : [];
 
   const expandAll = () => setCollapsed(new Set());
-  const collapseAll = () => setCollapsed(new Set(items.map((i) => i.parentId).filter(Boolean)));
+  // Parents with children loaded, plus backlog parents whose only child row is the "2 in Sprint 2" placeholder.
+  const collapseAll = () => setCollapsed(new Set([...items.map((i) => i.parentId).filter(Boolean), ...items.filter((i) => i.away).map((i) => i.id)]));
   const refreshAll = () => {
     qc.invalidateQueries({ queryKey: ['sprint'] });
     qc.invalidateQueries({ queryKey: ['pushes'] });
@@ -815,7 +837,9 @@ export function App() {
           if (sel) togglePin(sel.id, 'now');
           break;
         case 'N':
-          if (sel) togglePin(sel.id, 'next');
+          // With rows checked, Shift+N adds all of them to Next, as the bulk menu's Add to Next does.
+          if (checked.size > 1 && view !== 'board') bulk.pinNext();
+          else if (sel) togglePin(sel.id, 'next');
           break;
         case 'w':
           switchView(view === 'week' ? 'sprint' : 'week');
@@ -1032,6 +1056,7 @@ export function App() {
                 stats={stats}
                 onExpandAll={view === 'board' ? null : expandAll}
                 onCollapseAll={view === 'board' ? null : collapseAll}
+                anyFolded={rows.some((r) => r.hasKids && !r.open)}
                 onRefresh={() => sprintQ.refetch()}
                 refreshing={sprintQ.isFetching}
                 searchRef={searchRef}
@@ -1114,6 +1139,7 @@ export function App() {
                   hiddenNoun={scope.hidden}
                   onReveal={toggleReveal}
                   checked={checked}
+                  checkedInside={checkedInside}
                   onCheck={check}
                   onDragRow={dragRow}
                 />

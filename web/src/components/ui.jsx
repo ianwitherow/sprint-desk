@@ -168,12 +168,13 @@ export function StateLabel({ item, className }) {
   );
 }
 
-export function TypeIcon({ type, size = 14, className }) {
+/** tip={false} drops the type-name tooltip, for icons inside another tooltip or its trigger (only one can be open). */
+export function TypeIcon({ type, size = 14, className, tip = true }) {
   const { types } = useApp();
   const Icon = typeIcon(type);
   const color = typeColor(types, type);
   return (
-    <Tip content={type}>
+    <Tip content={tip && type}>
       <span
         className={cx('inline-flex shrink-0 items-center justify-center rounded-md', className)}
         style={{ width: size + 8, height: size + 8, color: `color-mix(in srgb, ${color} 80%, var(--type-ink-mix))`, background: `color-mix(in srgb, ${color} 18%, transparent)` }}

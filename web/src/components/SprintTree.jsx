@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useRef } from 'react';
-import { CalendarDays, Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GitBranch, ListTree, Paperclip, Pin, PinOff, RefreshCw, Search, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, CircleCheck, ChevronsDownUp, ChevronsUpDown, ExternalLink, GitBranch, ListTree, Paperclip, Pin, PinOff, RefreshCw, Search, X } from 'lucide-react';
 import { dragItem } from './FocusTray.jsx';
 import { SessionBadge } from './Sessions.jsx';
 import { cx, fmtDate } from '../lib/util.js';
@@ -9,10 +9,11 @@ import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, Truncate, TypeIcon, use
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { StateMenu } from './StateMenu.jsx';
 import { AddChild } from './AddChild.jsx';
+import { treeHover } from './SprintPane.jsx';
 
 const INDENT = 22;
 
-export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, onExpandAll, onCollapseAll, onRefresh, refreshing, searchRef }) {
+export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, onExpandAll, onCollapseAll, anyFolded, onRefresh, refreshing, searchRef }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative">
@@ -55,14 +56,10 @@ export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, 
         </Chip>
       )}
       <div className="ml-auto flex items-center gap-0.5">
-        {onExpandAll && (
-          <IconButton label="Expand all" onClick={onExpandAll}>
-            <ChevronsUpDown size={16} />
-          </IconButton>
-        )}
-        {onCollapseAll && (
-          <IconButton label="Collapse all" onClick={onCollapseAll}>
-            <ChevronsDownUp size={16} />
+        {/* One button: Expand all while anything is folded, Collapse all once everything is open. */}
+        {onExpandAll && onCollapseAll && (
+          <IconButton label={anyFolded ? 'Expand all' : 'Collapse all'} onClick={anyFolded ? onExpandAll : onCollapseAll}>
+            {anyFolded ? <ChevronsUpDown size={16} /> : <ChevronsDownUp size={16} />}
           </IconButton>
         )}
         <IconButton label="Refresh sprint" onClick={onRefresh}>
@@ -111,6 +108,69 @@ function HiddenNote({ note, noun, onReveal }) {
   );
 }
 
+/**
+ * The placeholder child row under a backlog Epic or Feature whose children are elsewhere: "2 in Sprint 2 · 1 closed"
+ * (or "Also 1 in Sprint 2" when some are here), with a way to add one. Hovering it lights those up in the sprint pane.
+ */
+/** The items behind one part of the placeholder ("2 closed"), one per line; click a line to open it. */
+function AwayList({ items, total, where, onOpen }) {
+  return (
+    <div className="-mx-1.5 max-w-[380px] py-0.5">
+      {items.map((i) => (
+        <button
+          key={i.id}
+          type="button"
+          onClick={(e) => (e.stopPropagation(), onOpen(i.id))}
+          className="flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left hover:bg-hover"
+        >
+          <TypeIcon type={i.type} size={9} tip={false} />
+          <span className="shrink-0 font-mono text-[10.5px] text-ink-3 tabular-nums">{i.id}</span>
+          <span className="min-w-0 flex-1 truncate">{i.title}</span>
+          <span className="shrink-0 text-[11px] text-ink-3">{where ? `${i.iterationPath.split('\\').pop()} · ${i.state}` : i.state}</span>
+        </button>
+      ))}
+      {total > items.length && <div className="px-1.5 pt-0.5 text-[11px] text-ink-3">and {total - items.length} more</div>}
+    </div>
+  );
+}
+
+function AwayNote({ note, iteration, onOpen }) {
+  const { away, more, item } = note;
+  const parts = [
+    ...away.sprints.map((s) => ({ key: s.id, icon: CalendarDays, text: `${s.n} in ${s.name}`, items: s.items, total: s.n })),
+    away.closed && { key: 'closed', icon: CircleCheck, text: `${away.closed} closed`, items: away.closedItems, total: away.closed },
+    away.other && { key: 'other', icon: null, text: `${away.other} elsewhere`, items: away.otherItems, total: away.other, where: true },
+  ].filter(Boolean);
+  return (
+    <div
+      className="relative flex h-[30px] items-center gap-2 text-[12px] text-ink-3"
+      style={{ paddingLeft: note.depth * INDENT + 6 + 22 + 8 }}
+      onMouseEnter={() => treeHover.enter(note.parentId)}
+      onMouseLeave={treeHover.leave}
+    >
+      {Array.from({ length: note.depth }, (_, i) => (
+        <span key={i} className="absolute inset-y-0 w-px bg-line" style={{ left: i * INDENT + 17 }} />
+      ))}
+      {more && <span>Also</span>}
+      {parts.map((p, i) => (
+        <span key={p.key} className="flex items-center gap-1">
+          {i > 0 && <span aria-hidden className="mr-1">·</span>}
+          <Tip content={p.items?.length ? <AwayList items={p.items} total={p.total} where={p.where} onOpen={onOpen} /> : null}>
+            <span className="flex cursor-default items-center gap-1 rounded px-0.5 underline decoration-dotted decoration-ink-3/50 underline-offset-[3px] hover:text-ink-2">
+              {p.icon && <p.icon size={11} />}
+              {p.text}
+            </span>
+          </Tip>
+        </span>
+      ))}
+      <span aria-hidden>·</span>
+      <span className="text-[12px]">
+        <AddChild parent={item} iteration={iteration} text="Add item" />
+      </span>
+    </div>
+  );
+}
+
 /** The type icon, swapped for a checkbox on hover and while the row is checked. Shift-click checks a range. */
 function RowCheck({ item, checked, onCheck }) {
   return (
@@ -144,7 +204,7 @@ function RowCheck({ item, checked, onCheck }) {
   );
 }
 
-const Row = memo(function Row({ row, index, selected, checked, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
+const Row = memo(function Row({ row, index, selected, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
   const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx, sprintByPath } = useApp();
   const { item, depth, hasKids, open, dim } = row;
   // Shown only as the parent of work here, while it's scheduled in another sprint.
@@ -163,6 +223,8 @@ const Row = memo(function Row({ row, index, selected, checked, onSelect, onOpen,
       aria-selected={selected || checked}
       data-id={item.id}
       draggable
+      onMouseEnter={() => treeHover.enter(item.id)}
+      onMouseLeave={treeHover.leave}
       onDragStart={(e) => (onDragRow ? onDragRow(e, item.id) : dragItem(e, item.id, 'tree'))}
       /* Shift-click would otherwise select the text between the two rows. */
       onMouseDown={(e) => onCheck && e.shiftKey && e.preventDefault()}
@@ -229,6 +291,11 @@ const Row = memo(function Row({ row, index, selected, checked, onSelect, onOpen,
         >
           {item.title}
         </Truncate>
+        {!open && inside > 0 && (
+          <Tip content="Checked items inside this folded row">
+            <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-semibold text-accent-text tabular-nums">{inside} checked</span>
+          </Tip>
+        )}
         {elsewhere && (
           <Tip content={`Scheduled in ${elsewhere.name} (${fmtDate(elsewhere.startDate)} - ${fmtDate(elsewhere.finishDate)}). It's here as the parent of work in this view, so Select all leaves it out.`}>
             <span className="flex shrink-0 items-center gap-1 rounded-full bg-sunken px-1.5 py-px text-[10.5px] font-medium text-ink-3">
@@ -274,7 +341,7 @@ const Row = memo(function Row({ row, index, selected, checked, onSelect, onOpen,
   );
 });
 
-export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, onCheck, onDragRow }) {
+export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow }) {
   const ref = useRef(null);
   const hasRows = rows.length > 0;
   useEffect(() => {
@@ -313,6 +380,7 @@ export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onTogg
               index={i}
               selected={row.item.id === selectedId}
               checked={!!checked?.has(row.item.id)}
+              inside={checkedInside?.get(row.item.id) || 0}
               onCheck={onCheck}
               onDragRow={onDragRow}
               onSelect={onSelect}
@@ -321,7 +389,13 @@ export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onTogg
               onCopyBranch={onCopyBranch}
               iteration={iteration}
             />
-            {hiddenNoun && onReveal && row.after?.map((note) => <HiddenNote key={`hidden-${note.parentId}`} note={note} noun={hiddenNoun} onReveal={onReveal} />)}
+            {row.after?.map((note) =>
+              note.kind === 'away' ? (
+                <AwayNote key={`away-${note.parentId}`} note={note} iteration={iteration} onOpen={onOpen} />
+              ) : (
+                hiddenNoun && onReveal && <HiddenNote key={`hidden-${note.parentId}`} note={note} noun={hiddenNoun} onReveal={onReveal} />
+              ),
+            )}
           </Fragment>
         ))}
       </div>

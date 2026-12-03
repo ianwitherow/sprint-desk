@@ -117,6 +117,10 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
   const isVisible = (item) => visibleBy(item, false);
   const isVisibleAll = (item) => visibleBy(item, true);
   const rows = [];
+  // A backlog Epic or Feature whose children sit in sprints or are closed (the server's `away`) gets a placeholder
+  // child row saying so, when none of its children are here or some are in sprints. It makes the parent expandable.
+  const awayNote = (item, shown, depth) =>
+    item.away && item.inSprint && CONTAINER_TYPES.has(item.type) && (!shown || item.away.sprints.length) ? { kind: 'away', parentId: item.id, depth, away: item.away, more: shown, item } : null;
   // loose: inside a revealed child, where the person filter no longer applies.
   const walk = (pid, depth, guides, loose) => {
     const all = kids.get(pid) || [];
@@ -126,10 +130,16 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
     list.forEach((item, idx) => {
       const last = idx === list.length - 1 && !hidden.length;
       const dim = loose || (reveal && !isVisible(item));
-      const hasKids = (kids.get(item.id) || []).some(isVisibleAll);
+      const shown = (kids.get(item.id) || []).some(isVisibleAll);
+      const note = awayNote(item, shown, depth + 1);
+      const hasKids = shown || !!note;
       const open = !collapsed.has(item.id);
       rows.push({ item, depth, hasKids, open, guides, last, dim });
-      if (hasKids && open) walk(item.id, depth + 1, [...guides, !last], dim);
+      if (hasKids && open) {
+        if (shown) walk(item.id, depth + 1, [...guides, !last], dim);
+        const end = rows.at(-1);
+        if (note) end.after = [...(end.after || []), note];
+      }
     });
     // The note goes after the parent's whole subtree (or right after the parent when nothing else shows).
     const end = rows.at(-1);

@@ -18,9 +18,14 @@ export function ItemLink({ item, className, style, iconSize = 10, lines, childre
     <ItemContextMenu item={item}>
     <button
       type="button"
-      // Drag it onto Now / Up next (or the tray) like a row.
-      draggable
-      onDragStart={(e) => (e.stopPropagation(), dragItem(e, item.id, 'link'))}
+      // On its own (a feed, a panel) it drags like a row, onto Now / Up next or the sprint row. Inside something that
+      // drags already (the Now card, a tree row) it leaves the drag to that, so unpinning and multi-row drags still work.
+      onMouseDown={(e) => (e.currentTarget.draggable = !e.currentTarget.parentElement?.closest('[draggable="true"]'))}
+      onDragStart={(e) => {
+        if (!e.currentTarget.draggable) return;
+        e.stopPropagation();
+        dragItem(e, item.id, 'link');
+      }}
       onClick={(e) => {
         e.stopPropagation();
         app?.openItem?.(item.id);

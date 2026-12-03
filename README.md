@@ -85,7 +85,7 @@ Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `�
 
 ## Focus
 
-Focus in the top-right switch (or `?view=focus`) is a calmer page for your own work: the one item in Now with a big clock, Log time and Mark done (which sets the last workflow column's state and unpins it), then Up next (your Next pins, then your open sprint work). **Start** on anything in Up next swaps it into Now and moves the current item to the top of Next; a running clock follows, logging the time so far. Below that, the whole sprint by feature: each card lists what's left (Show N done brings back the finished items, dimmed), and features with nothing left sit at the end, quieter. On the side the workdays left, your counts per workflow column and the latest pushes.
+Focus in the top-right switch (or `?view=focus`) is a calmer page for your own work: the one item in Now with a big clock, Log time and Mark done (which sets the last workflow column's state and unpins it), then Up next (your Next pins, then your open sprint work). **Start** on anything in Up next swaps it into Now and moves the current item to the top of Next; a running clock follows, logging the time so far. Below that, the whole sprint by feature: each feature's card lists its open items (its bar and totals count the finished ones too), and a Completed card at the end, there once something is done, lists what you finished this sprint, newest first, each with its feature. On the side the workdays left, your counts per workflow column and the latest pushes.
 
 ## Board
 

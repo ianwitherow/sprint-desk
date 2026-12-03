@@ -19,6 +19,7 @@ import { CommandPalette } from './components/CommandPalette.jsx';
 import { SettingsDialog } from './components/SettingsDialog.jsx';
 import { PatDialog, PatSetup } from './components/PatPrompt.jsx';
 import { FocusTray, dragItem, isDragFrom, isItemDrag, readDrag } from './components/FocusTray.jsx';
+import { dragIdOf } from './lib/drag.js';
 import { BulkBar, FlightCard, SprintDropZones, dragBadge, sprintTargets, useBulk } from './components/Bulk.jsx';
 import { PANE_PICKS, SideSwitch, SprintPane } from './components/SprintPane.jsx';
 import { AnimatePresence } from 'motion/react';
@@ -763,7 +764,8 @@ export function App() {
   }, []);
   // Items dragged from anywhere but the tree and the pane (links, the Now/Next cards, Focus) don't open the sprint row up
   // front: it drops down once they come near the sprint picker, and folds away a moment after they leave it and the row.
-  const [nearDrag, setNearDrag] = useState(false);
+  // { id } of the item being dragged while the row is open this way, so the sprint it's already in can be greyed out.
+  const [nearDrag, setNearDrag] = useState(null);
   useEffect(() => {
     let shown = false;
     let hide = null;
@@ -772,7 +774,7 @@ export function App() {
       return !!r && x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
     };
     const set = (v) => {
-      shown = v;
+      shown = !!v;
       setNearDrag(v);
     };
     const over = (e) => {
@@ -780,15 +782,15 @@ export function App() {
       if (near('[data-sprint-picker]', 36, e.clientX, e.clientY) || (shown && near('[data-sprint-zones]', 28, e.clientX, e.clientY))) {
         clearTimeout(hide);
         hide = null;
-        if (!shown) set(true);
-      } else if (shown && !hide) hide = setTimeout(() => ((hide = null), !dropHold.current && set(false)), 400);
+        if (!shown) set({ id: dragIdOf(e) });
+      } else if (shown && !hide) hide = setTimeout(() => ((hide = null), !dropHold.current && set(null)), 400);
     };
     // After a drop on the row it stays up for the landing; the drop handler folds it away.
     const end = () => {
       clearTimeout(hide);
       hide = null;
       shown = false;
-      if (!dropHold.current) setNearDrag(false);
+      if (!dropHold.current) setNearDrag(null);
     };
     // Capture, so handlers that stop a dragover's propagation can't hide it from this.
     document.addEventListener('dragover', over, true);
@@ -812,11 +814,30 @@ export function App() {
         : { key: iteration.id, to: iteration.path, label: iteration.name }
       : null;
   // A row dragged out of the sprint pane can go anywhere but its own sprint, including the one the tree shows.
-  // A link can be to an item anywhere, so for those the sprint the tree shows is a target too.
-  const dragTargets = useMemo(
-    () => (dragFrom ? sprintTargets(iterations, dragFrom, 1) : !treeDrag && nearDrag ? sprintTargets(iterations, null, 1) : bulk.dropTargets),
-    [dragFrom, treeDrag, nearDrag, iterations, bulk.dropTargets],
-  );
+  // A link can be to an item anywhere: find where it is (loaded already, or fetched) and grey out that sprint instead of
+  // the one the tree shows.
+  const nearId = !treeDrag && nearDrag?.id;
+  const nearKnown = useMemo(() => {
+    if (!nearId) return null;
+    if (byId.has(nearId)) return byId.get(nearId);
+    const cached = qc.getQueryCache().findAll({ queryKey: ['sprint'] }).sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+    for (const q of cached) {
+      const hit = q.state.data?.items?.find((i) => i.id === nearId);
+      if (hit) return hit;
+    }
+    return lookupItem(nearId).item || null;
+  }, [nearId, byId, qc, lookupItem]);
+  const nearFetched = useItems(nearId && !nearKnown ? [nearId] : []).data?.find((i) => i.id === nearId);
+  const nearPath = (nearKnown || nearFetched)?.iterationPath;
+  const dragTargets = useMemo(() => {
+    if (dragFrom) return sprintTargets(iterations, dragFrom, 1);
+    if (treeDrag || !nearDrag) return bulk.dropTargets;
+    const targets = sprintTargets(iterations, null, 1);
+    if (!nearPath) return targets;
+    const sprintPaths = new Set(iterations.filter((i) => i.startDate).map((i) => i.path));
+    const here = (t) => (t.to === 'backlog' ? !sprintPaths.has(nearPath) : t.to === nearPath);
+    return targets.map((t) => (here(t) ? { ...t, disabled: true, disabledHint: 'Already here' } : t));
+  }, [dragFrom, treeDrag, nearDrag, nearPath, iterations, bulk.dropTargets]);
   const flightTargets = flight ? bulk.targets.filter((t) => t.key === flight.targetKey || bulk.dropTargets.some((d) => d.key === t.key)) : [];
 
   const expandAll = () => setCollapsed(new Set());
@@ -1051,7 +1072,7 @@ export function App() {
                       dropHold.current = false;
                       setDropCaught(null);
                       setTreeDrag(0);
-                      setNearDrag(false);
+                      setNearDrag(null);
                     }, 880);
                   }}
                 />

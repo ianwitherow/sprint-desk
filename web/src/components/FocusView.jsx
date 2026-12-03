@@ -583,12 +583,13 @@ function ListSkeleton({ rows = 3 }) {
   );
 }
 
+// The empty states' backdrop: the filled card's ring as an outline, waiting to be filled. A solid stroke, since thin
+// dashed rings here looked like a hair on the screen.
 function HeroDecor() {
   return (
-    <>
-      <div aria-hidden className="pointer-events-none absolute -top-28 -right-20 size-[340px] rounded-full border border-dashed border-spot/40" />
-      <div aria-hidden className="pointer-events-none absolute top-8 right-10 size-[120px] rounded-full border border-dashed border-spot/30" />
-    </>
+    <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-2 border-spot/25">
+      <div className="absolute inset-[42px] rounded-full border-2 border-spot/25" />
+    </div>
   );
 }
 
@@ -734,33 +735,68 @@ function StartButton({ onClick, children = 'Start' }) {
   );
 }
 
-function FeatureCard({ group, node, cards, onOpen, open, onToggle }) {
+/** One row in a card's list: drags like a row, right-click for the item menu, a pin when it's in Now or Up next. */
+function CardRow({ item, children }) {
   const { types, focusLane, focusInherited } = useApp();
-  const laneOf = (id) => focusLane.get(id) || focusInherited.get(id)?.lane || null;
-  // The list is what's left; finished work counts in the bar and the totals, and shows on request.
-  const left = cards.filter((c) => !isDone(types, c.item));
-  const finished = cards.filter((c) => isDone(types, c.item));
-  const done = finished.length;
-  const allDone = !left.length;
-  const [showDone, setShowDone] = useState(false);
-  const listed = allDone || showDone ? [...left, ...finished] : left;
-  const parent = node?.parent;
-  const row = (c) => (
-    <ItemContextMenu key={c.item.id} item={c.item}>
-    <li {...dragProps(c.item.id)} className={cx('-mx-2 flex cursor-grab items-start gap-2 rounded-lg px-2 py-2 hover:bg-hover active:cursor-grabbing', !allDone && isDone(types, c.item) && 'opacity-55 hover:opacity-100')}>
-      <Dot color={stateInfo(types, c.item).color} className="mt-[7px] size-1.5" />
-      <ItemLink item={c.item} iconSize={9} lines={2} className="min-w-0 flex-1 text-[13px] leading-snug text-ink" />
-      {laneOf(c.item.id) && (
-        <Tip content={laneOf(c.item.id) === 'now' ? 'In Now' : 'In Up next'}>
-          <span className="mt-0.5 shrink-0 text-accent-text">{laneOf(c.item.id) === 'now' ? <Pin size={12} /> : <Hourglass size={12} />}</span>
+  const lane = focusLane.get(item.id) || focusInherited.get(item.id)?.lane || null;
+  return (
+    <ItemContextMenu item={item}>
+    <li {...dragProps(item.id)} className="-mx-2 flex cursor-grab items-start gap-2 rounded-lg px-2 py-2 hover:bg-hover active:cursor-grabbing">
+      <Dot color={stateInfo(types, item).color} className="mt-[7px] size-1.5" />
+      <div className="min-w-0 flex-1">
+        <ItemLink item={item} iconSize={9} lines={2} className="text-[13px] leading-snug text-ink" />
+        {children}
+      </div>
+      {lane && (
+        <Tip content={lane === 'now' ? 'In Now' : 'In Up next'}>
+          <span className="mt-0.5 shrink-0 text-accent-text">{lane === 'now' ? <Pin size={12} /> : <Hourglass size={12} />}</span>
         </Tip>
       )}
     </li>
     </ItemContextMenu>
   );
+}
+
+function ShowToggle({ open, onToggle, count, what = 'item' }) {
   return (
-    // Finished features sit at the end of the grid, quieter, until hovered.
-    <div className={cx('shadow-card rounded-2xl border border-line bg-raised p-4 transition-opacity', allDone && 'opacity-65 hover:opacity-100')}>
+    <button type="button" onClick={onToggle} className="mt-3 inline-flex items-center gap-1 text-[12.5px] font-medium text-accent-text hover:underline">
+      {open ? 'Hide items' : `Show ${count} ${what}${count === 1 ? '' : 's'}`}
+      {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+    </button>
+  );
+}
+
+function StateBars({ cards }) {
+  const { types, openItem } = useApp();
+  return (
+    <div className="mt-3 flex flex-wrap gap-1">
+      {cards.map((c) => (
+        <Tip
+          key={c.item.id}
+          content={
+            <span className="flex max-w-[280px] flex-col gap-0.5">
+              <span className="font-medium">{c.item.title}</span>
+              <span className="flex items-center gap-1.5 opacity-80">
+                <Dot color={stateInfo(types, c.item).color} className="size-1.5" /> {c.item.state} · #{c.item.id}
+              </span>
+            </span>
+          }
+        >
+          <button type="button" {...dragProps(c.item.id)} aria-label={`#${c.item.id} ${c.item.title}, ${c.item.state}`} onClick={() => openItem?.(c.item.id)} className="h-1.5 w-8 rounded-full" style={{ background: stateInfo(types, c.item).color }} />
+        </Tip>
+      ))}
+    </div>
+  );
+}
+
+/** A feature's open work. Its bar and totals count the finished items too; those are listed in the Completed card. */
+function FeatureCard({ group, node, cards, open, onToggle }) {
+  const { types } = useApp();
+  const left = cards.filter((c) => !isDone(types, c.item));
+  const done = cards.length - left.length;
+  const parent = node?.parent;
+  return (
+    <div className="shadow-card rounded-2xl border border-line bg-raised p-4">
       <div {...(node?.id ? dragProps(node.id) : {})} className={cx('flex items-start gap-2.5', node?.id && 'cursor-grab active:cursor-grabbing')}>
         <span className="mt-2 size-2.5 shrink-0 rounded-[3px]" style={{ background: hashColor(group) }} />
         <div className="min-w-0">
@@ -776,50 +812,46 @@ function FeatureCard({ group, node, cards, onOpen, open, onToggle }) {
                 <span>·</span>
               </>
             )}
-            {allDone ? (
-              <span className="inline-flex items-center gap-1">
-                <CircleCheck size={12} className="text-ok" />
-                {cards.length === 1 ? 'Done' : `All ${cards.length} done`}
-              </span>
-            ) : (
-              <span>
-                {left.length} open · {done} done
-              </span>
-            )}
+            <span>
+              {left.length} open · {done} done
+            </span>
           </div>
         </div>
       </div>
-      <div className="mt-3 flex flex-wrap gap-1">
-        {cards.map((c) => (
-          <Tip
-            key={c.item.id}
-            content={
-              <span className="flex max-w-[280px] flex-col gap-0.5">
-                <span className="font-medium">{c.item.title}</span>
-                <span className="flex items-center gap-1.5 opacity-80">
-                  <Dot color={stateInfo(types, c.item).color} className="size-1.5" /> {c.item.state} · #{c.item.id}
-                </span>
-              </span>
-            }
-          >
-            <button type="button" {...dragProps(c.item.id)} aria-label={`#${c.item.id} ${c.item.title}, ${c.item.state}`} onClick={() => onOpen(c.item.id)} className="h-1.5 w-8 rounded-full" style={{ background: stateInfo(types, c.item).color }} />
-          </Tip>
-        ))}
-      </div>
-      <button type="button" onClick={onToggle} className="mt-3 inline-flex items-center gap-1 text-[12.5px] font-medium text-accent-text hover:underline">
-        {open ? 'Hide items' : allDone ? `Show ${done} ${done === 1 ? 'item' : 'items'}` : `Show ${left.length} open ${left.length === 1 ? 'item' : 'items'}`}
-        {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-      </button>
+      <StateBars cards={cards} />
+      <ShowToggle open={open} onToggle={onToggle} count={left.length} what="open item" />
       {open && (
-        <>
-          <ul className="mt-2 divide-y divide-line border-t border-line">{listed.map(row)}</ul>
-          {!allDone && done > 0 && (
-            <button type="button" onClick={() => setShowDone((v) => !v)} className="mt-1 inline-flex items-center gap-1 text-[12px] text-ink-3 hover:text-ink">
-              {showDone ? 'Hide done' : `Show ${done} done`}
-              {showDone ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-            </button>
-          )}
-        </>
+        <ul className="mt-2 divide-y divide-line border-t border-line">
+          {left.map((c) => (
+            <CardRow key={c.item.id} item={c.item} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Everything you finished this sprint, newest first, each with the feature it belongs to. Only there when there is some. */
+function CompletedCard({ cards, open, onToggle }) {
+  return (
+    <div className="shadow-card rounded-2xl border border-line bg-raised p-4">
+      <div className="flex items-start gap-2.5">
+        <CircleCheck size={17} className="mt-[5px] shrink-0 text-ok" />
+        <div className="min-w-0">
+          <div className="font-display text-[18px] font-medium text-ink">Completed</div>
+          <div className="text-[12px] text-ink-3">{cards.length} finished this sprint</div>
+        </div>
+      </div>
+      <StateBars cards={cards} />
+      <ShowToggle open={open} onToggle={onToggle} count={cards.length} />
+      {open && (
+        <ul className="mt-2 divide-y divide-line border-t border-line">
+          {cards.map((c) => (
+            <CardRow key={c.item.id} item={c.item}>
+              {c.groupNode?.id && <ItemLink item={c.groupNode} iconSize={8} className="mt-0.5 max-w-full text-[11.5px] text-ink-3 hover:text-ink" />}
+            </CardRow>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -1157,19 +1189,21 @@ export function FocusView({ items, iteration, currentSprint, onIteration, focus,
       next.has(g) ? next.delete(g) : next.add(g);
       return next;
     });
+  // A card per feature with open work; finished items go to one Completed card after them.
   const groups = useMemo(() => {
     const m = new Map();
     for (const c of mine) {
       if (!m.has(c.group)) m.set(c.group, { node: c.groupNode ? { ...c.groupNode, parent: byId.get(c.groupNode.parentId) || null } : null, cards: [] });
       m.get(c.group).cards.push(c);
     }
-    // Features with nothing left go last.
-    const finished = (g) => g[1].cards.every((c) => isDone(types, c.item));
-    return [...m].sort((a, b) => finished(a) - finished(b) || (a[0] === 'No parent') - (b[0] === 'No parent') || a[0].localeCompare(b[0]));
+    return [...m].filter(([, g]) => g.cards.some((c) => !isDone(types, c.item))).sort((a, b) => (a[0] === 'No parent') - (b[0] === 'No parent') || a[0].localeCompare(b[0]));
   }, [mine, byId, types]);
+  const completed = useMemo(() => mine.filter((c) => isDone(types, c.item)).sort((a, b) => (b.item.changedDate || '').localeCompare(a.item.changedDate || '')), [mine, types]);
+  const COMPLETED = '\u0000completed';
+  const cardKeys = [...groups.map(([g]) => g), ...(completed.length ? [COMPLETED] : [])];
 
-  const allOpen = groups.length > 0 && groups.every(([g]) => openGroups.has(g));
-  const toggleAll = () => setOpenGroups(allOpen ? new Set() : new Set(groups.map(([g]) => g)));
+  const allOpen = cardKeys.length > 0 && cardKeys.every((g) => openGroups.has(g));
+  const toggleAll = () => setOpenGroups(allOpen ? new Set() : new Set(cardKeys));
 
   return (
     <div className="mx-auto grid max-w-[1360px] gap-8 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -1284,7 +1318,7 @@ export function FocusView({ items, iteration, currentSprint, onIteration, focus,
           </section>
         )}
 
-        {groups.length > 0 && (
+        {cardKeys.length > 0 && (
           <section>
             <div className="mb-3 flex items-baseline gap-2">
               <h2 className="font-display text-[24px] font-medium text-ink">The whole sprint</h2>
@@ -1304,8 +1338,9 @@ export function FocusView({ items, iteration, currentSprint, onIteration, focus,
             >
             <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {groups.map(([g, { node, cards }]) => (
-                <FeatureCard key={g} group={g} node={node} cards={cards} onOpen={onOpen} open={openGroups.has(g)} onToggle={() => toggleGroup(g)} />
+                <FeatureCard key={g} group={g} node={node} cards={cards} open={openGroups.has(g)} onToggle={() => toggleGroup(g)} />
               ))}
+              {completed.length > 0 && <CompletedCard cards={completed} open={openGroups.has(COMPLETED)} onToggle={() => toggleGroup(COMPLETED)} />}
             </div>
             </DropZone>
           </section>

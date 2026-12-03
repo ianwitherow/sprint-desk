@@ -479,7 +479,7 @@ function DropZone({ target, onDrop, aim, landed, caught, wide }) {
           {/* In the row layout the badge ends the name line, so the dates below keep the full width. */}
           {wide && target.rel && <RelBadge rel={target.rel} small className="ml-auto" />}
         </span>
-        <span className="block truncate text-[11.5px] text-ink-3">{target.disabled ? 'Viewing now' : target.hint}</span>
+        <span className="block truncate text-[11.5px] text-ink-3">{target.disabled ? target.disabledHint || 'Viewing now' : target.hint}</span>
       </span>
       {landed || caught ? (
         <motion.span

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Bell, Check, Rocket, Sparkles, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, X } from 'lucide-react';
+import { Bell, Check, Rocket, Sparkles, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
@@ -9,7 +9,7 @@ import { cx, displayName, load, save } from '../lib/util.js';
 import { Avatar, Button, IconButton, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 import { BranchSettings } from './BranchSettings.jsx';
-import { WorkflowSettings } from './WorkflowSettings.jsx';
+import { BoardSettings, WorkflowSettings } from './WorkflowSettings.jsx';
 import { MathInput } from './MathInput.jsx';
 import { DataSettings } from './DataSettings.jsx';
 import { evalMath } from '../lib/math.js';
@@ -20,7 +20,8 @@ import { insecureHint, permission } from '../lib/notify.js';
 const TABS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'team', label: 'My team', icon: Users },
-  { id: 'workflow', label: 'Workflow', icon: Columns3 },
+  { id: 'board', label: 'Board', icon: Columns3 },
+  { id: 'workflow', label: 'Workflow', icon: Workflow },
   { id: 'branches', label: 'Branch names', icon: GitBranch },
   { id: 'time', label: 'Time tracking', icon: Timer },
   { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -138,6 +139,22 @@ function MyTeam({ config, team, sprintPeople, open }) {
         ]}
       />
       <p className="mt-2 text-[12px] text-ink-3">These people appear in the top-bar picker so you can switch to their view of the sprint.</p>
+      <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
+        <span>Upcoming sprints in lists</span>
+        <select
+          value={config.upcomingSprints || 0}
+          onChange={(e) => save.mutate({ upcomingSprints: Number(e.target.value) })}
+          className="h-8 rounded-lg border border-line-strong bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text"
+        >
+          <option value={1}>Next only</option>
+          <option value={2}>Next 2</option>
+          <option value={3}>Next 3</option>
+          <option value={0}>All</option>
+        </select>
+        <p className="basis-full text-[12px] text-ink-3">
+          How many future sprints the sprint picker, search and Move to menus offer. Later sprints stay in Azure DevOps and show up as their turn comes.
+        </p>
+      </div>
     </div>
   );
 }
@@ -636,11 +653,12 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
           <MyTeam config={config} team={team} sprintPeople={sprintPeople} open={open} />
                 </>
               )}
-              {tab === 'workflow' && (
+              {tab === 'board' && (
                 <>
-          <WorkflowSettings config={config} onDirty={setDirty} />
+          <BoardSettings config={config} onDirty={setDirty} />
                 </>
               )}
+              {tab === 'workflow' && <WorkflowSettings config={config} />}
               {tab === 'branches' && (
                 <>
           <BranchSettings config={config} sampleItems={sampleItems} onDirty={setDirty} />

@@ -2,18 +2,19 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { LayoutGroup, MotionConfig, motion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
 import { toast } from 'sonner';
-import { ArrowLeftRight, ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, Columns2, Columns3, GitCommitHorizontal, Hourglass, MessageSquare, Paperclip, Pin, Play, Square, X } from 'lucide-react';
-import { attachmentUrl, useFeed, usePushes } from '../lib/api.js';
+import { ArrowLeftRight, ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, Columns2, Columns3, GitCommitHorizontal, Hourglass, MessageSquare, Paperclip, Pause, Pin, Play, Square, X } from 'lucide-react';
+import { attachmentUrl, useChangeState, useFeed, usePushes } from '../lib/api.js';
 import { CommentText, KIND, kindOf, whoName } from './Feed.jsx';
 import { fmtElapsed, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
 import { cx, displayName, firstName, fmtDate, load, save, timeAgo } from '../lib/util.js';
 import { isDone, stateInfo } from '../lib/workitems.js';
-import { columnColor, columnIndex, finishState, targetState, workflowColumns } from '../lib/workflow.js';
+import { columnColor, columnIndex, finishState, startFor, targetState, workflowColumns } from '../lib/workflow.js';
 import { buildCards } from './SprintBoard.jsx';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
 import { CommitMessage, RefText } from './PushFeed.jsx';
 import { SprintLink } from './SprintHeader.jsx';
-import { LogHours, StartEarlier, StartedAt, useTimerControl } from './Time.jsx';
+import { LogHours, StartEarlier, StartedAt, useTimerControl, useTodayTotal } from './Time.jsx';
+import { attachmentFile, previewClick } from './Preview.jsx';
 import { Avatar, CopyId, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ColumnMenu, ItemContextMenu } from './ItemContextMenu.jsx';
 import { EntryEditor, SOURCES, range } from './EntryLog.jsx';
@@ -216,14 +217,20 @@ function useFitTitle(title) {
 
 function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stack }) {
   const [titleBox, titleMeasure, titleFit] = useFitTitle(item.title);
-  const { types } = useApp();
+  const { types, config } = useApp();
   const timer = useTimerControl();
   const key = itemKey(item.id);
   const running = timer?.isRunning(key);
   // A clock running on something else (Now changed without moving it).
   const other = !running && timer?.timer ? timer.timer : null;
   const now = useNow(running || !!other);
-  const elapsed = running ? fmtElapsed(now - new Date(timer.timer.start).getTime()) : '0:00:00';
+  const paused = timer?.isPaused(key);
+  // The clock is the item's time today, so it carries on across pauses and switches.
+  const total = useTodayTotal();
+  const elapsed = fmtElapsed(total(key, now));
+  // Still New? One click starts it (the type's first in-progress state, e.g. Active).
+  const changeState = useChangeState();
+  const startAs = startFor(config, types, item);
   const [h, m, s] = elapsed.split(':').length === 3 ? elapsed.split(':') : ['0', ...elapsed.split(':')];
   const clock = `${h.padStart(2, '0')}:${m.padStart(2, '0')}:${(s || '00').padStart(2, '0')}`;
   const st = stateInfo(types, item);
@@ -268,6 +275,17 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stac
         <span className="inline-flex items-center gap-1.5 rounded-md bg-hero-ink/10 px-2 py-1">
           <Dot color={st.color} className="size-1.5" /> {item.state}
         </span>
+        {startAs && (
+          <Tip content={`Set to ${startAs}`}>
+            <button
+              type="button"
+              onClick={() => changeState(item, startAs)}
+              className="inline-flex items-center gap-1 rounded-md border border-dashed border-hero-ink/30 px-2 py-1 transition-colors hover:border-hero-ink/60 hover:bg-hero-ink/10"
+            >
+              <ArrowRight size={11} /> {startAs}
+            </button>
+          </Tip>
+        )}
         <span className="rounded-md bg-hero-ink/10 px-2 py-1">
           <CopyId id={item.id} />
         </span>
@@ -282,7 +300,7 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stac
           <span className="live-dot size-2 shrink-0 rounded-full bg-spot" />
           <span className="min-w-0 flex-1">
             The clock is still running on <span className="font-semibold">{timer.titleFor(other.key)}</span>
-            <span className="ml-1.5 font-mono text-[12px] opacity-70 tabular-nums">{fmtElapsed(now - new Date(other.start).getTime())}</span>
+            <span className="ml-1.5 font-mono text-[12px] opacity-70 tabular-nums">{fmtElapsed(total(other.key, now))}</span>
           </span>
           <button type="button" onClick={() => timer.startTimer(key, rowMeta(item))} className="h-8 rounded-lg bg-spot px-3 text-[12.5px] font-semibold text-spot-ink transition-opacity hover:opacity-90">
             Switch to this
@@ -293,10 +311,14 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stac
         </div>
       )}
       <div className="relative mt-6 flex flex-wrap items-end gap-x-4 gap-y-4 border-t border-hero-ink/15 pt-5">
-        <div className="mr-auto">
+        {/* Takes the room the buttons leave, so its notes wrap under the clock before the buttons drop to a row of their own. */}
+        <div className="flex-1">
           <div className={cx('font-mono text-[52px] leading-none tracking-tight tabular-nums', !running && 'opacity-80')}>{clock}</div>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
             {running && <StartedAt className="text-[12px] opacity-70 hover:opacity-100" />}
+            {paused && (
+              <span className="text-[12px] opacity-70">Paused {new Date(timer.paused.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+            )}
             <button type="button" onClick={onShowLog} className="text-[12px] opacity-70 hover:underline hover:opacity-100">
               {fmtHours(weekHours)}h logged this week
             </button>
@@ -304,19 +326,30 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stac
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+        {/* Split like Mark done: Stop with Pause beside it while running; Start (or Resume) with "from earlier" when not. */}
         <span className="inline-flex">
           <button
             type="button"
-            onClick={() => timer?.toggle(key, rowMeta(item))}
-            className={cx('inline-flex h-11 items-center gap-2 bg-spot px-5 text-[14px] font-semibold text-spot-ink transition-opacity hover:opacity-90', running ? 'rounded-xl' : 'rounded-l-xl')}
+            onClick={() => (running ? timer.stopTimer() : timer?.startTimer(key, rowMeta(item)))}
+            className="inline-flex h-11 items-center gap-2 rounded-l-xl bg-spot px-5 text-[14px] font-semibold text-spot-ink transition-opacity hover:opacity-90"
           >
             {running ? <Square size={15} className="fill-current" /> : <Play size={15} className="fill-current" />}
-            {running ? 'Stop clock' : 'Start clock'}
+            {running ? 'Stop clock' : paused ? 'Resume clock' : 'Start clock'}
           </button>
-          {/* Already working on it? Start the clock from when you began. */}
-          {!running && (
-            <StartEarlier rowKey={key} meta={rowMeta(item)}>
-              <button type="button" aria-label="Start from an earlier time" className="inline-flex h-11 items-center rounded-r-xl border-l border-spot-ink/20 bg-spot px-2.5 text-spot-ink transition-opacity hover:opacity-90">
+          {running ? (
+            <Tip content="Pause (logs the time so far)" icon>
+              <button type="button" onClick={timer.pauseTimer} aria-label="Pause clock" className="inline-flex h-11 items-center rounded-r-xl border-l border-spot-ink/20 bg-spot px-3 text-spot-ink transition-opacity hover:opacity-90">
+                <Pause size={15} className="fill-current" />
+              </button>
+            </Tip>
+          ) : (
+            // Already working on it? Start the clock from when you began.
+            <StartEarlier rowKey={key} meta={rowMeta(item)} resume={paused}>
+              <button
+                type="button"
+                aria-label={paused ? 'Resume from an earlier time' : 'Start from an earlier time'}
+                className="inline-flex h-11 items-center rounded-r-xl border-l border-spot-ink/20 bg-spot px-2.5 text-spot-ink transition-opacity hover:opacity-90"
+              >
                 <ChevronDown size={15} />
               </button>
             </StartEarlier>
@@ -485,6 +518,8 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
                 translate: out ? `0 ${lift}px` : '0 0',
               }}
             >
+              {/* The same ring as the Now card's, so its slice shows on the edge that peeks out. */}
+              <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-[44px] border-spot/20" />
               <div
                 className={cx('absolute inset-x-0 bottom-0 flex items-center gap-2 px-5 transition-opacity duration-200', out ? 'opacity-100 delay-75' : 'opacity-0')}
                 style={{ height: REVEAL + PEEK - 2 }}
@@ -513,6 +548,7 @@ function ChoiceCard({ item, group, index, focused, weekHours, onPick, onToNext }
   const key = itemKey(item.id);
   const running = timer?.isRunning(key);
   const now = useNow(running);
+  const total = useTodayTotal();
   const st = stateInfo(types, item);
   return (
     <motion.div
@@ -568,7 +604,7 @@ function ChoiceCard({ item, group, index, focused, weekHours, onPick, onToNext }
           {running ? (
             <span className="inline-flex items-center gap-1.5 font-mono font-medium text-accent-text">
               <span className="size-1.5 animate-pulse rounded-full bg-current" />
-              {fmtElapsed(now - new Date(timer.timer.start).getTime())}
+              {fmtElapsed(total(key, now))}
             </span>
           ) : weekHours ? (
             <span>{fmtHours(weekHours)}h this week</span>
@@ -1004,6 +1040,7 @@ function UpdateRow({ event: e }) {
           <Truncate
             as="a"
             href={attachmentUrl(e.attachment.url, e.attachment.name)}
+            onClick={(ev) => previewClick(ev, [attachmentFile(e.attachment)], 0)}
             target="_blank"
             rel="noopener noreferrer"
             className="block font-mono text-[11px] text-ink-3 hover:text-accent-text hover:underline"

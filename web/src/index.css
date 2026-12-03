@@ -289,7 +289,7 @@ kbd {
 .rich p, .rich div { margin: 0 0 0.35em; }
 .rich a { color: var(--accent-text); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent-text) 40%, transparent); text-underline-offset: 3px; }
 .rich a:hover { text-decoration-color: currentColor; }
-.rich img { max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); margin: 6px 0; }
+.rich img { max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); margin: 6px 0; cursor: zoom-in; }
 .rich ul, .rich ol { padding-left: 1.4em; margin: 0.3em 0; }
 .rich table { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
 .rich td, .rich th { border: 1px solid var(--line); padding: 5px 8px; }

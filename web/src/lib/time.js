@@ -72,6 +72,8 @@ const timerQuery = (enabled) => ({ queryKey: ['timer'], queryFn: () => api('/api
 export const useTimer = (enabled = true) => useQuery({ ...timerQuery(enabled), select: (r) => r?.timer || null });
 /** Items recently timed, newest first, including the running one. */
 export const useTimerList = (enabled = true) => useQuery({ ...timerQuery(enabled), select: (r) => r?.timers || [] });
+/** The timer last paused rather than stopped ({ key, at }), or null. */
+export const usePaused = (enabled = true) => useQuery({ ...timerQuery(enabled), select: (r) => r?.paused || null });
 
 /** Recent signs of work on an item since `since` (pushes, Claude sessions, ADO updates), for the check-in prompt. */
 export const useTimerActivity = (id, since, enabled) =>
@@ -170,20 +172,26 @@ export function useTimerActions() {
     mutationFn: (b) => post('/api/timer/start', b),
     onMutate: ({ key, meta, start }) =>
       qc.setQueryData(['timer'], (old) => ({
-        timer: { key, start: start || new Date().toISOString() },
+        ...old,
+        paused: null,
+        timer: { key, start: start || new Date().toISOString(), ...(old?.paused?.key === key && old.paused.carryMs ? { carryMs: old.paused.carryMs } : {}) },
         timers: [{ key, at: new Date().toISOString(), meta: meta || old?.timers?.find((t) => t.key === key)?.meta || null }, ...(old?.timers || []).filter((t) => t.key !== key)],
       })),
     onSettled: invalidate,
   });
   const stop = useMutation({
     mutationFn: (b = {}) => post('/api/timer/stop', b),
-    onMutate: () => qc.setQueryData(['timer'], (old) => ({ ...old, timer: null })),
+    onMutate: (b = {}) =>
+      qc.setQueryData(['timer'], (old) => ({ ...old, timer: null, paused: b.pause && old?.timer ? { key: old.timer.key, at: new Date().toISOString() } : b.pause ? old?.paused : null })),
     onSettled: invalidate,
   });
   const remove = useMutation({
     mutationFn: (key) => api(`/api/timer/list/${encodeURIComponent(key)}`, { method: 'DELETE' }),
     onMutate: (key) =>
-      qc.setQueryData(['timer'], (old) => old && { timer: old.timer?.key === key ? null : old.timer, timers: (old.timers || []).filter((t) => t.key !== key) }),
+      qc.setQueryData(
+        ['timer'],
+        (old) => old && { ...old, timer: old.timer?.key === key ? null : old.timer, timers: (old.timers || []).filter((t) => t.key !== key), paused: old.paused?.key === key ? null : old.paused },
+      ),
     onSettled: invalidate,
   });
   const discard = useMutation({ mutationFn: () => post('/api/timer/discard', {}), onSettled: invalidate });

@@ -5,6 +5,7 @@ import { AtSign, Bell, BellOff, CircleCheck, ListMinus, ListPlus, MessageSquare,
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { attachmentUrl, useFeed, useFeedActions, useSaveConfig } from '../lib/api.js';
+import { attachmentFile, previewClick } from './Preview.jsx';
 import { TAB_ID, announceNew, askOnFirstClick, insecureHint, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
 import { cx, dayLabel, displayName } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
@@ -164,6 +165,7 @@ function FeedRow({ event, lookup, onDismiss }) {
         {kind === 'attachment' && (
           <a
             href={attachmentUrl(event.attachment.url, event.attachment.name)}
+            onClick={(e) => previewClick(e, [attachmentFile(event.attachment)], 0)}
             target="_blank"
             rel="noopener noreferrer"
             className="mb-1.5 flex min-w-0 items-center gap-2 rounded-lg bg-sunken/60 px-2.5 py-1.5 text-[12.5px] text-ink-2 hover:text-ink hover:underline"

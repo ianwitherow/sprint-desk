@@ -1,4 +1,4 @@
-// Priority, for teams that use it (Settings > Workflow > Use Priority): 1 urgent to 4 nice to have.
+// Priority, for teams that use it (Settings > Board > Use Priority): 1 urgent to 4 nice to have.
 
 export const PRIORITIES = [
   { value: 1, label: 'Urgent' },

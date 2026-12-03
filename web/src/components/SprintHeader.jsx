@@ -91,7 +91,7 @@ function Timeline({ iteration, stats, scopeLabel, collapsed }) {
           ) : null,
         )}
         {Object.entries(stats.other || {}).map(([state, n]) => (
-          <Tip key={state} content={`${state}: ${n}\nNot in any workflow column (Settings > Workflow)`}>
+          <Tip key={state} content={`${state}: ${n}\nNot in any Board column (Settings > Board)`}>
             <span>
               <Legend color={Object.values(types || {}).find((t) => t.states?.[state])?.states[state].color || 'var(--color-line-strong)'} n={n} label={state.toLowerCase()} />
             </span>

@@ -2,9 +2,10 @@ import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, File, FileText, Folder, GitBranch, Hash, Link2, Loader2, Maximize2, MessageSquare, Minimize2, Paperclip, Pin, PinOff, Presentation, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
-import { attachmentUrl, useAttach, useWorkItem } from '../lib/api.js';
+import { useAttach, useWorkItem } from '../lib/api.js';
 import { branchName, cx, displayName, fmtSize, sanitize, timeAgo } from '../lib/util.js';
 import { Avatar, Button, CopyId, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { attachmentFile, fileIcon, imageFile, openPreview, previewClick } from './Preview.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { IterationMenu, MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { PriorityMenu } from './Priority.jsx';
@@ -118,13 +119,17 @@ function DriveCard({ link, itemId }) {
 
       {attached && (
         <ul className="mt-3 space-y-1 border-t border-ok/20 pt-3">
-          {link.attachments.map((a) => (
-            <li key={a.url} className="flex items-center gap-2 text-[13px]">
-              <Check size={14} className="text-ok" />
-              <Truncate as="a" href={attachmentUrl(a.url, a.name)} className="min-w-0 text-ink hover:text-accent-text">{a.name}</Truncate>
-              <span className="text-[11.5px] text-ink-3">{fmtSize(a.size)}</span>
-            </li>
-          ))}
+          {link.attachments.map((a, i, all) => {
+            const files = all.map(attachmentFile);
+            return (
+              <li key={a.url} className="group/file flex items-center gap-2 text-[13px]">
+                <Check size={14} className="shrink-0 text-ok" />
+                <Truncate as="a" href={files[i].download} onClick={(e) => previewClick(e, files, i)} className="min-w-0 text-ink hover:text-accent-text">{a.name}</Truncate>
+                <span className="text-[11.5px] text-ink-3">{fmtSize(a.size)}</span>
+                <DownloadButton file={files[i]} />
+              </li>
+            );
+          })}
         </ul>
       )}
 
@@ -178,6 +183,30 @@ function DriveCard({ link, itemId }) {
   );
 }
 
+/** Repro Steps worth showing: not a repeat of the description, and not a placeholder ("." where the process requires the field). */
+function hasRepro(item) {
+  const html = item.reproSteps || '';
+  if (!html.trim() || html.trim() === (item.description || '').trim()) return false;
+  const text = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ');
+  return /[\p{L}\p{N}]/u.test(text) || /<img/i.test(html);
+}
+
+/** A file row's download button, shown on hover: skips the preview. */
+function DownloadButton({ file }) {
+  return (
+    <Tip content="Download" icon>
+      <a
+        href={file.download}
+        download={file.name}
+        aria-label={`Download ${file.name}`}
+        className="flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-3 opacity-0 transition-opacity group-hover/file:opacity-100 hover:bg-hover hover:text-ink focus-visible:opacity-100"
+      >
+        <Download size={14} />
+      </a>
+    </Tip>
+  );
+}
+
 function Step({ n }) {
   return <span className="flex size-5 items-center justify-center rounded-full border border-line-strong font-mono text-[10.5px] font-semibold text-ink-2">{n}</span>;
 }
@@ -198,17 +227,23 @@ function Attachments({ item }) {
   const [busy, upload] = useUpload(item.id, {});
   const [over, drop] = useDropTarget(upload, !!busy);
   const others = item.attachments.filter((a) => !a.driveFileId);
+  const files = others.map(attachmentFile);
   return (
     <Section title="Attachments" count={others.length || null}>
       {others.length > 0 && (
         <ul className="mb-3 divide-y divide-line overflow-hidden rounded-xl border border-line">
-          {others.map((a) => (
-            <li key={a.url} className="flex items-center gap-3 bg-raised px-3 py-2 text-[13px]">
-              <Paperclip size={14} className="text-ink-3" />
-              <Truncate as="a" href={attachmentUrl(a.url, a.name)} className="min-w-0 flex-1 hover:text-accent-text">{a.name}</Truncate>
-              <span className="text-[11.5px] text-ink-3">{fmtSize(a.size)}</span>
-            </li>
-          ))}
+          {others.map((a, i) => {
+            const Icon = fileIcon(a.name);
+            // Click previews anything the browser can show (images, PDFs, video, text); the rest downloads.
+            return (
+              <li key={a.url} className="group/file flex items-center gap-3 bg-raised py-1 pr-1.5 pl-3 text-[13px]">
+                <Icon size={14} className="shrink-0 text-ink-3" />
+                <Truncate as="a" href={files[i].download} onClick={(e) => previewClick(e, files, i)} className="min-w-0 flex-1 hover:text-accent-text">{a.name}</Truncate>
+                <span className="text-[11.5px] text-ink-3">{fmtSize(a.size)}</span>
+                <DownloadButton file={files[i]} />
+              </li>
+            );
+          })}
         </ul>
       )}
       <div
@@ -237,6 +272,15 @@ function Body({ item, onOpen }) {
   const { config, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
   // Work item references in the text (#1234) open here; Ctrl/Cmd/Shift-click or middle-click keep the browser's new tab.
   const openRef = (e) => {
+    // An image in a description or comment opens the preview, with every image on the item to step through.
+    const img = e.target.closest?.('.rich img');
+    if (img && e.button === 0) {
+      const root = e.currentTarget.closest('.paper-scroll') || e.currentTarget;
+      const imgs = [...root.querySelectorAll('.rich img')];
+      e.preventDefault();
+      openPreview(imgs.map(imageFile), imgs.indexOf(img));
+      return;
+    }
     const a = e.target.closest('a[data-wi]');
     if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
@@ -268,7 +312,7 @@ function Body({ item, onOpen }) {
     ['Iteration', <IterationMenu item={item} />],
     item.effort != null && ['Effort', item.effort],
     item.remainingWork != null && ['Remaining', `${item.remainingWork}h`],
-    // Only for teams that use Priority (Settings > Workflow); otherwise it's a default nobody chose.
+    // Only for teams that use Priority (Settings > Board); otherwise it's a default nobody chose.
     config?.usePriority && item.priority != null && ['Priority', <PriorityMenu item={item} />],
     ['Updated', <Tip content={new Date(item.changedDate).toLocaleString()}><span>{timeAgo(item.changedDate)} · {displayName(item.changedBy).split(' ')[0]}</span></Tip>],
   ].filter(Boolean);
@@ -374,7 +418,8 @@ function Body({ item, onOpen }) {
           <div className="rich rounded-xl border-l-[3px] border-accent bg-raised/60 py-3 pr-4 pl-4 text-[14px]" onClick={openRef} dangerouslySetInnerHTML={{ __html: sanitize(item.acceptanceCriteria, { refs: true }) }} />
         </Section>
       )}
-      {item.reproSteps && (
+      {/* Skipped when it only repeats the description, or holds a placeholder ("." where the process requires the field). */}
+      {hasRepro(item) && (
         <Section title="Repro steps">
           <div className="rich text-[14px]" onClick={openRef} dangerouslySetInnerHTML={{ __html: sanitize(item.reproSteps, { refs: true }) }} />
         </Section>

@@ -1,9 +1,9 @@
 import { useRef } from 'react';
 import * as CM from '@radix-ui/react-context-menu';
-import { CalendarCheck, CalendarDays, Check, ChevronRight, Flag, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pin, PinOff, Play, Square, User, X } from 'lucide-react';
+import { CalendarCheck, CalendarDays, Check, ChevronRight, Flag, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Square, User, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
-import { useIterations, useSetAssignee, useSetIteration, useSetState } from '../lib/api.js';
+import { useChangeState, useIterations, useSetAssignee, useSetIteration } from '../lib/api.js';
 import { itemKey } from '../lib/time.js';
 import { branchName } from '../lib/util.js';
 import { stateInfo } from '../lib/workitems.js';
@@ -200,7 +200,7 @@ function BulkMenuBody({ bulk, origin }) {
 function MenuBody({ item, app, origin }) {
   const { types, config, team, focusLane, focusInherited, pin, unpin, openItem, flyTo } = app;
   const timer = useTimerControl();
-  const setState = useSetState();
+  const changeState = useChangeState();
   const move = useSetIteration();
   const assign = useSetAssignee();
   const changePriority = useChangePriority();
@@ -217,18 +217,6 @@ function MenuBody({ item, app, origin }) {
   // These wait on the request's promise rather than passing callbacks to mutate(): the menu closes (and unmounts) as
   // soon as you pick something, and React Query drops mutate() callbacks for unmounted components, which lost the Undo
   // entry and the fly-in.
-  const changeState = (state) => {
-    const from = item.state;
-    setState.mutateAsync({ id: item.id, state }).then(
-      () =>
-        record(
-          `Moved #${item.id} to ${state}`,
-          { undo: () => setState.mutate({ id: item.id, state: from }), redo: () => setState.mutate({ id: item.id, state }) },
-          { title: `#${item.id} moved to ${state}`, description: `was ${from}` },
-        ),
-      (e) => toast.error(`Couldn't move #${item.id} to ${state}`, { description: e.message }),
-    );
-  };
   const changeSprint = (to) => {
     const from = item.iterationPath;
     const start = origin?.current;
@@ -296,14 +284,19 @@ function MenuBody({ item, app, origin }) {
       )}
       {timer && (
         <Item icon={running ? Square : Play} hint="t" onSelect={() => timer.toggle(key, { kind: 'item', id: item.id, title: item.title, type: item.type })}>
-          {running ? 'Stop timer' : 'Start timer'}
+          {running ? 'Stop timer' : timer.isPaused(key) ? 'Resume timer' : 'Start timer'}
+        </Item>
+      )}
+      {timer && running && (
+        <Item icon={Pause} onSelect={() => timer.pauseTimer()}>
+          Pause timer
         </Item>
       )}
       <Sep />
       {states.length > 0 && (
         <Sub icon={Check} label="State">
           {states.map((s) => (
-            <CM.Item key={s} className={ROW} disabled={s === item.state} onSelect={() => changeState(s)}>
+            <CM.Item key={s} className={ROW} disabled={s === item.state} onSelect={() => changeState(item, s)}>
               <span className="size-2 shrink-0 rounded-full" style={{ background: stateInfo(types, { type: item.type, state: s }).color }} />
               <span className="flex-1">{s}</span>
               {s === item.state && <Check size={13} className="text-accent-text" />}

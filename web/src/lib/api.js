@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { announceChange } from './notify.js';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { record } from './undo.js';
 
 export const ALL_REPOS = '*';
 export const FAVORITE_REPOS = '*favorites';
@@ -194,6 +196,26 @@ export function useSetState() {
       qc.invalidateQueries({ queryKey: ['items'] });
     },
   });
+}
+
+/**
+ * Moves an item to a state as one undoable step; `notice` replaces the usual toast. Waits on the request's promise
+ * rather than mutate() callbacks, which React Query drops once the component that asked (a closed menu) unmounts.
+ */
+export function useChangeState() {
+  const setState = useSetState();
+  return (item, state, notice) => {
+    const from = item.state;
+    return setState.mutateAsync({ id: item.id, state }).then(
+      () =>
+        record(
+          `Moved #${item.id} to ${state}`,
+          { undo: () => setState.mutate({ id: item.id, state: from }), redo: () => setState.mutate({ id: item.id, state }) },
+          notice ?? { title: `#${item.id} moved to ${state}`, description: `was ${from}` },
+        ),
+      (e) => toast.error(`Couldn't move #${item.id} to ${state}`, { description: e.message }),
+    );
+  };
 }
 
 // Refetched so items Claude pins through the MCP show up without a reload.

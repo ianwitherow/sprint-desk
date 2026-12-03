@@ -24,6 +24,7 @@ import { BulkBar, FlightCard, SprintDropZones, dragBadge, sprintTargets, useBulk
 import { PANE_PICKS, SideSwitch, SprintPane } from './components/SprintPane.jsx';
 import { AnimatePresence } from 'motion/react';
 import { TimerPill, TimerProvider, useTimerControl } from './components/Time.jsx';
+import { PreviewHost } from './components/Preview.jsx';
 import { WeekView } from './components/WeekView.jsx';
 import { WeekPage } from './components/WeekPage.jsx';
 import { GroupChips, SprintBoard, buildCards } from './components/SprintBoard.jsx';
@@ -86,7 +87,7 @@ export function App() {
     () => (teamIterations.length || iterationsSettled ? [...teamIterations, BACKLOG_ITERATION] : teamIterations),
     [teamIterations, iterationsSettled],
   );
-  // The sprint picker and search offer only the next few future sprints (Settings > Workflow).
+  // The sprint picker and search offer only the next few future sprints (Settings > My team).
   const listedIterations = useMemo(() => limitUpcoming(iterations, config?.upcomingSprints, iterationId), [iterations, config?.upcomingSprints, iterationId]);
   const sprintQ = useSprint(team, iterationId);
   const loaded = sprintQ.data?.items || NO_ITEMS;
@@ -488,7 +489,7 @@ export function App() {
       const col = colIdx == null ? null : workflowColumns(config, types)[colIdx];
       const state = col ? targetState(col, item, types) : finishState(config, types, item.type);
       if (!state) {
-        toast.error(col ? `"${col.name}" has no state for a ${item.type}` : `No finished state is set for a ${item.type}`, { description: 'Check Settings → Workflow.' });
+        toast.error(col ? `"${col.name}" has no state for a ${item.type}` : `No finished state is set for a ${item.type}`, { description: col ? 'Check Settings → Board.' : 'Check Settings → Workflow.' });
         return;
       }
       const before = { state: item.state, ...laneIds(focus) };
@@ -1069,9 +1070,10 @@ export function App() {
 
   return (
     <AppContext.Provider value={ctx}>
-      <TimerProvider enabled={ready} titleFor={titleFor} switchTargets={timerTargets}>
+      <TimerProvider enabled={ready} titleFor={titleFor} lookupItem={lookupWeekItem} switchTargets={timerTargets}>
       <TimerHotkey selected={byId.get(selectedId)} />
       {flight && <FlightCard key={flight.key} flight={flight} onLand={() => land(flight)} />}
+      <PreviewHost />
       <div className="relative z-[1] flex h-full flex-col">
         <TopBar
           viewToggle={viewToggle}

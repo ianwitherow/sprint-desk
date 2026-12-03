@@ -194,7 +194,7 @@ export function sprintStats(items, types, scope, columns = []) {
     cats[stateInfo(types, i).category]++;
     byState[i.state] = (byState[i.state] || 0) + 1;
   }
-  // Per workflow column (Settings > Workflow), the same buckets as the Board and the Focus tiles.
+  // Per Board column (Settings > Board), the same buckets as the Board and the Focus tiles.
   const byColumn = columns.map(() => 0);
   const columnStates = columns.map(() => ({}));
   // Items in a state no column covers, so the column counts still add up to the total.

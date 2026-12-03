@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronDown, Pencil, Play, Square, Timer as TimerIcon, X } from 'lucide-react';
+import { ChevronDown, Pause, Pencil, Play, Square, Timer as TimerIcon, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -17,6 +17,7 @@ import {
   useAdjust,
   useEntries,
   useNow,
+  usePaused,
   useTimer,
   useTimerActions,
   useTimerList,
@@ -24,8 +25,11 @@ import {
 } from '../lib/time.js';
 import { cx, load } from '../lib/util.js';
 import { record } from '../lib/undo.js';
+import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerCheckIn } from './TimerCheckIn.jsx';
-import { Button, IconButton, ItemLink, Tip, Truncate } from './ui.jsx';
+import { Button, IconButton, ItemLink, Tip, Truncate, useApp } from './ui.jsx';
+import { useChangeState } from '../lib/api.js';
+import { startFor } from '../lib/workflow.js';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
 
@@ -48,9 +52,14 @@ function lastAt(value) {
 const TimerCtx = createContext(null);
 export const useTimerControl = () => useContext(TimerCtx);
 
-/** Owns the single running timer: start/stop, undo toasts, and the "left it running?" check. */
-export function TimerProvider({ enabled, titleFor, switchTargets = [], children }) {
+/** Owns the single running timer: start/stop/pause, undo toasts, and the "left it running?" check. */
+export function TimerProvider({ enabled, titleFor, lookupItem, switchTargets = [], children }) {
   const timer = useTimer(enabled).data || null;
+  const app = useApp();
+  const changeState = useChangeState();
+  // A pause belongs to its day: the next morning the top bar goes back to its usual resume button.
+  const pausedRaw = usePaused(enabled).data || null;
+  const paused = !timer && pausedRaw && new Date(pausedRaw.at).toDateString() === new Date().toDateString() ? pausedRaw : null;
   const { start, stop, discard, snooze, shift, remove, startAt } = useTimerActions();
   const tick = useNow(!!timer, 15000);
   // Hides a check-in right away once answered, before the server's new check-in time arrives.
@@ -60,13 +69,16 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
   const adjust = useAdjust();
   const [confirm, setConfirm] = useState(null);
 
-  const reportStopped = (stopped) => {
+  const reportStopped = (stopped, pause) => {
     if (!stopped) return;
     if (!stopped.hours) {
-      toast('Timer stopped', { description: 'Under a minute, so nothing was logged.' });
+      // A pause keeps even a few seconds: they carry into the next stretch.
+      if (pause) toast('Timer paused', { description: titleFor(stopped.key) });
+      else toast('Timer stopped', { description: 'Under a minute, so nothing was logged.' });
       return;
     }
-    recordLogged(adjust, stopped, `Logged ${fmtHours(stopped.hours)}h on ${titleFor(stopped.key)}`, { title: `Logged ${fmtHours(stopped.hours)}h`, description: titleFor(stopped.key) });
+    const h = fmtHours(stopped.hours);
+    recordLogged(adjust, stopped, `Logged ${h}h on ${titleFor(stopped.key)}`, { title: pause ? `Paused · logged ${h}h` : `Logged ${h}h`, description: titleFor(stopped.key) });
   };
   const elapsedHours = () => (timer ? (Date.now() - new Date(timer.start).getTime()) / 3600000 : 0);
 
@@ -86,15 +98,23 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
       {
         onSuccess: (r) => {
           reportStopped(r.stopped);
-          toast('Timer started', { description: at ? [`${titleFor(key)}, from ${clock(r.timer.start)}.`, startNotes(r)].filter(Boolean).join(' ') : titleFor(key) });
+          const title = key === paused?.key ? 'Timer resumed' : 'Timer started';
+          const description = at ? [`${titleFor(key)}, from ${clock(r.timer.start)}.`, startNotes(r)].filter(Boolean).join(' ') : titleFor(key);
+          // Timing something still New usually means you've started it: move it along (setting on), or offer to.
+          const item = key.startsWith('wi:') ? lookupItem?.(Number(key.slice(3))) : null;
+          const target = startFor(app?.config, app?.types, item);
+          if (target && app?.config?.timerStartsWork) changeState(item, target, { title, description: `${description} · moved to ${target} (was ${item.state})` });
+          else if (target) toast(title, { description, duration: 8000, action: { label: `Set to ${target}`, onClick: () => changeState(item, target) } });
+          else toast(title, { description });
         },
         onError: (e) => toast.error("Couldn't start the timer", { description: e.message }),
       },
     );
-  const doStop = (hours, source) =>
-    stop.mutate({ ...(hours == null ? {} : { hours }), ...(source ? { source } : {}) }, {
-      onSuccess: (r) => reportStopped(r.stopped),
-      onError: (e) => toast.error("Couldn't stop the timer", { description: e.message }),
+  // `pause` logs the stretch the same way, and keeps the item ready to resume.
+  const doStop = (hours, source, pause) =>
+    stop.mutate({ ...(hours == null ? {} : { hours }), ...(source ? { source } : {}), ...(pause ? { pause: true } : {}) }, {
+      onSuccess: (r) => reportStopped(r.stopped, pause),
+      onError: (e) => toast.error(pause ? "Couldn't pause the timer" : "Couldn't stop the timer", { description: e.message }),
     });
 
   const startTimer = (key, meta, at) => {
@@ -124,13 +144,13 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
       },
     );
   };
-  const stopTimer = () => {
+  const endTimer = (pause) => {
     if (!timer) return;
     if (elapsedHours() > LONG_TIMER_HOURS) {
-      setConfirm({ hours: Math.round(elapsedHours() * 4) / 4 });
+      setConfirm({ hours: Math.round(elapsedHours() * 4) / 4, pause });
       return;
     }
-    doStop();
+    doStop(undefined, undefined, pause);
   };
   // A long gap between ticks means the computer slept (or the tab was frozen) while the timer ran.
   useEffect(() => {
@@ -191,11 +211,14 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
     due,
     timer,
     titleFor,
+    paused,
     isRunning: (key) => timer?.key === key,
+    isPaused: (key) => paused?.key === key,
     startTimer,
-    stopTimer,
+    stopTimer: () => endTimer(false),
+    pauseTimer: () => endTimer(true),
     setStart,
-    toggle: (key, meta) => (timer?.key === key ? stopTimer() : startTimer(key, meta)),
+    toggle: (key, meta) => (timer?.key === key ? endTimer(false) : startTimer(key, meta)),
     removeTimer: (key) =>
       remove.mutate(key, {
         onSuccess: (r) => reportStopped(r.stopped),
@@ -244,7 +267,7 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
         onLog={(hours) => {
           const then = confirm?.then;
           setConfirm(null);
-          doStop(hours);
+          doStop(hours, undefined, confirm?.pause);
           then?.();
         }}
         onDiscard={() => {
@@ -303,6 +326,7 @@ export function TimerButton({ rowKey, meta, compact = false, className }) {
   const ctl = useTimerControl();
   const running = ctl?.isRunning(rowKey);
   const now = useNow(running);
+  const total = useTodayTotal();
   if (!ctl) return null;
   return (
     <Tip content={running ? 'Stop timer and log the time' : 'Start a timer (stops any other)'} icon>
@@ -318,7 +342,7 @@ export function TimerButton({ rowKey, meta, compact = false, className }) {
         )}
       >
         {running ? <Square size={10} className="fill-current" /> : <Play size={11} className="fill-current" />}
-        {running && fmtElapsed(now - new Date(ctl.timer.start).getTime())}
+        {running && fmtElapsed(total(rowKey, now))}
       </button>
     </Tip>
   );
@@ -328,7 +352,7 @@ export function TimerButton({ rowKey, meta, compact = false, className }) {
  * Picks when you really started: steps back from `base`, or a typed time (yesterday if that's still to come today).
  * `onSet(date)` applies it.
  */
-function StartEditor({ base, verb, suffix, note, onSet }) {
+function StartEditor({ base, verb, suffix, note, heading = 'When did you start?', onSet }) {
   const [draft, setDraft] = useState(() => new Date(base));
   const now = useNow(true, 15000);
   const back = (min) => setDraft((d) => new Date(Math.max(d.getTime() - min * 60000, Date.now() - 24 * 3600000 + 60000)));
@@ -342,7 +366,7 @@ function StartEditor({ base, verb, suffix, note, onSet }) {
         onSet(draft);
       }}
     >
-      <div className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">When did you start?</div>
+      <div className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">{heading}</div>
       <div className="mt-2 flex gap-1.5">
         {[5, 15, 30, 60].map((m) => (
           <button key={m} type="button" onClick={() => back(m)} className={chip}>
@@ -373,17 +397,22 @@ function StartEditor({ base, verb, suffix, note, onSet }) {
 
 const editorBox = 'z-[70] rounded-xl border border-line-strong bg-raised p-3 text-ink shadow-2xl shadow-black/25 data-[state=open]:animate-rise';
 
-/** "Started 9:42" by a running clock. Opens the editor to move the start, for when you began before pressing Start. */
+/**
+ * "Started 9:42" by a running clock, or "Resumed 1:05" when the item already has time today (the clock shows the
+ * day's total; this is when the current stretch began). Opens the editor to move that start.
+ */
 export function StartedAt({ className }) {
   const ctl = useTimerControl();
+  const today = useTodayHours();
   const [open, setOpen] = useState(false);
   if (!ctl?.timer) return null;
+  const resumed = (today.get(ctl.timer.key) || 0) > 0;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Tip content="Started before you pressed Start? Change it">
+      <Tip content={resumed ? 'Got back to it before you pressed Resume? Change it' : 'Started before you pressed Start? Change it'}>
         <Popover.Trigger asChild>
           <button type="button" className={cx('group/started inline-flex items-center gap-1 hover:underline', className)}>
-            Started {clock(ctl.timer.start)}
+            {resumed ? 'Resumed' : 'Started'} {clock(ctl.timer.start)}
             <Pencil size={10} className="opacity-50 group-hover/started:opacity-100" />
           </button>
         </Popover.Trigger>
@@ -393,8 +422,9 @@ export function StartedAt({ className }) {
           <StartEditor
             key={ctl.timer.start}
             base={ctl.timer.start}
-            verb="Set start to"
+            verb={resumed ? 'Resumed at' : 'Set start to'}
             suffix="so far"
+            heading={resumed ? 'When did you get back to it?' : undefined}
             note="If another timer was running then, the overlap comes off it."
             onSet={(d) => {
               setOpen(false);
@@ -408,7 +438,7 @@ export function StartedAt({ className }) {
 }
 
 /** Beside a Start button: start the clock from when you actually began. `children` is the trigger. */
-export function StartEarlier({ rowKey, meta, children }) {
+export function StartEarlier({ rowKey, meta, resume = false, children }) {
   const ctl = useTimerControl();
   const [open, setOpen] = useState(false);
   if (!ctl) return null;
@@ -420,8 +450,9 @@ export function StartEarlier({ rowKey, meta, children }) {
           {open && (
             <StartEditor
               base={Date.now()}
-              verb="Start from"
+              verb={resume ? 'Resume from' : 'Start from'}
               suffix="ago"
+              heading={resume ? 'When did you get back to it?' : undefined}
               note={ctl.timer ? 'The timer running now stops at that time instead.' : 'If another timer was running then, the overlap comes off it.'}
               onSet={(d) => {
                 setOpen(false);
@@ -445,19 +476,40 @@ function useTodayHours() {
   return m;
 }
 
+/**
+ * A function giving a row's time today in ms: what's logged today plus the running stretch (counted from midnight
+ * if it began yesterday). This is what timer clocks show, so time adds up across pauses and switches.
+ */
+export function useTodayTotal() {
+  const ctl = useTimerControl();
+  const today = useTodayHours();
+  return (key, now = Date.now()) => {
+    let ms = (today.get(key) || 0) * 3600000;
+    const t = ctl?.timer;
+    // carryMs: seconds a pause couldn't log yet (hours are kept to 0.01h); they go in with the next stretch.
+    if (t?.key === key) ms += (t.carryMs || 0) + now - Math.max(new Date(t.start).getTime(), new Date(now).setHours(0, 0, 0, 0));
+    else if (ctl?.paused?.key === key) ms += ctl.paused.carryMs || 0;
+    return Math.max(0, ms);
+  };
+}
+
 const asItem = (t) => (t.key.startsWith('wi:') ? { id: Number(t.key.slice(3)), title: t.meta?.title || t.key, type: t.meta?.type } : null);
 
 function TimerRow({ t, running, now, todayHours, titleFor }) {
   const ctl = useTimerControl();
+  const total = useTodayTotal();
   const item = asItem(t);
   const logged = todayHours.get(t.key) || 0;
+  const paused = ctl.isPaused(t.key);
+  // Right-click anywhere on the row (its button and clock too) for the item's menu: pause, stop, state and the rest.
   return (
+    <ItemContextMenu item={item}>
     <li className={cx('group/timer flex items-center gap-2.5 rounded-xl px-2 py-2', running && 'bg-accent-soft')}>
-      <Tip content={running ? 'Stop and log' : 'Start (stops the running one)'} icon>
+      <Tip content={running ? 'Stop and log' : paused ? 'Resume' : 'Start (stops the running one)'} icon>
         <button
           type="button"
           onClick={() => ctl.toggle(t.key, t.meta)}
-          aria-label={running ? 'Stop timer' : 'Start timer'}
+          aria-label={running ? 'Stop timer' : paused ? 'Resume timer' : 'Start timer'}
           className={cx(
             'flex size-8 shrink-0 items-center justify-center rounded-full transition-colors',
             running ? 'bg-accent text-accent-ink hover:brightness-105' : 'border border-line-strong text-ink-2 hover:border-accent-text hover:text-accent-text',
@@ -469,9 +521,17 @@ function TimerRow({ t, running, now, todayHours, titleFor }) {
       <div className="min-w-0 flex-1">
         {item ? <ItemLink item={item} iconSize={9} className="text-[13px] font-medium text-ink" /> : <Truncate as="div" className="text-[13px] font-medium text-ink">{t.meta?.label || titleFor(t.key)}</Truncate>}
         <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-ink-3 tabular-nums">
-          {running && <span className="text-accent-text">{fmtElapsed(now - new Date(ctl.timer.start).getTime())}</span>}
-          {running && <StartedAt className="font-sans hover:text-ink" />}
-          <span>{logged ? `${fmtHours(logged)}h logged today` : running ? '' : 'nothing logged today'}</span>
+          {running ? (
+            <>
+              <span className="text-accent-text">{fmtElapsed(total(t.key, now))}</span>
+              <StartedAt className="font-sans hover:text-ink" />
+            </>
+          ) : (
+            <span>
+              {paused && <span className="font-sans text-ink-2">Paused · </span>}
+              {logged ? `${fmtHours(logged)}h logged today` : 'nothing logged today'}
+            </span>
+          )}
         </div>
       </div>
       <IconButton
@@ -482,6 +542,7 @@ function TimerRow({ t, running, now, todayHours, titleFor }) {
         <X size={14} />
       </IconButton>
     </li>
+    </ItemContextMenu>
   );
 }
 
@@ -495,16 +556,19 @@ export function TimerPill({ titleFor }) {
   const timer = ctl?.timer;
   const now = useNow(!!timer);
   const todayHours = useTodayHours();
+  const dayTotal = useTodayTotal();
   const [open, setOpen] = useState(false);
   if (!ctl || (!timer && !list.length)) return null;
-  const last = list[0];
+  const paused = ctl.paused;
+  // Resume picks up the paused one, or else the last one timed.
+  const last = (paused && list.find((t) => t.key === paused.key)) || list[0];
   const total = [...todayHours.values()].reduce((a, b) => a + b, 0) + (timer ? (now - new Date(timer.start).getTime()) / 3600000 : 0);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <div
         className={cx(
           'flex h-9 shrink-0 items-center gap-0.5 rounded-lg border px-1 text-[12.5px]',
-          !timer ? 'border-line bg-raised/70' : ctl.due ? 'border-warn/50 bg-warn-soft' : 'border-accent-text/40 bg-accent-soft',
+          !timer ? (paused ? 'border-line-strong bg-raised' : 'border-line bg-raised/70') : ctl.due ? 'border-warn/50 bg-warn-soft' : 'border-accent-text/40 bg-accent-soft',
         )}
       >
         {!timer && (
@@ -514,22 +578,33 @@ export function TimerPill({ titleFor }) {
             </button>
           </Tip>
         )}
-        <Tip content={timer ? `Timing ${titleFor(timer.key)}` : 'Timers'}>
+        <Tip content={timer ? `Timing ${titleFor(timer.key)}: today so far` : paused ? `Paused: ${titleFor(paused.key)}, today so far` : 'Timers'}>
           <Popover.Trigger asChild>
-            <button type="button" aria-label="Timers" className={cx('flex h-7 items-center gap-1.5 rounded-md px-1.5 tabular-nums hover:bg-raised/70', timer ? 'font-mono text-ink' : 'text-ink-3 hover:text-ink')}>
-              {timer ? <span className="live-dot size-2 rounded-full bg-accent" /> : <TimerIcon size={14} />}
-              {timer ? fmtElapsed(now - new Date(timer.start).getTime()) : list.length > 1 ? `${list.length} timers` : 'Timer'}
+            <button
+              type="button"
+              aria-label="Timers"
+              className={cx('flex h-7 items-center gap-1.5 rounded-md px-1.5 tabular-nums hover:bg-raised/70', timer ? 'font-mono text-ink' : paused ? 'font-mono text-ink-2 hover:text-ink' : 'text-ink-3 hover:text-ink')}
+            >
+              {timer ? <span className="live-dot size-2 rounded-full bg-accent" /> : paused ? <Pause size={12} className="fill-current" /> : <TimerIcon size={14} />}
+              {timer ? fmtElapsed(dayTotal(timer.key, now)) : paused ? fmtElapsed(dayTotal(paused.key)) : list.length > 1 ? `${list.length} timers` : 'Timer'}
               {timer && list.length > 1 && <span className="rounded-full bg-raised/80 px-1.5 font-sans text-[10.5px] font-semibold text-ink-2">{list.length}</span>}
               <ChevronDown size={13} className={cx('text-ink-3 transition-transform', open && 'rotate-180')} />
             </button>
           </Popover.Trigger>
         </Tip>
         {timer && (
-          <Tip content="Stop and log" icon>
-            <button type="button" onClick={ctl.stopTimer} aria-label="Stop timer" className="flex size-7 items-center justify-center rounded-md text-ink hover:bg-raised">
-              <Square size={11} className="fill-current" />
-            </button>
-          </Tip>
+          <>
+            <Tip content="Pause (logs the time so far)" icon>
+              <button type="button" onClick={ctl.pauseTimer} aria-label="Pause timer" className="flex size-7 items-center justify-center rounded-md text-ink hover:bg-raised">
+                <Pause size={12} className="fill-current" />
+              </button>
+            </Tip>
+            <Tip content="Stop and log" icon>
+              <button type="button" onClick={ctl.stopTimer} aria-label="Stop timer" className="flex size-7 items-center justify-center rounded-md text-ink hover:bg-raised">
+                <Square size={11} className="fill-current" />
+              </button>
+            </Tip>
+          </>
         )}
       </div>
       <Popover.Portal>
@@ -551,7 +626,7 @@ export function TimerPill({ titleFor }) {
               <TimerRow key={t.key} t={t} running={timer?.key === t.key} now={now} todayHours={todayHours} titleFor={titleFor} />
             ))}
           </ul>
-          <p className="px-2 pt-2 pb-1 text-[11.5px] leading-relaxed text-ink-3">Starting one stops the one running and logs it.</p>
+          <p className="px-2 pt-2 pb-1 text-[11.5px] leading-relaxed text-ink-3">Starting one stops the one running and logs it. Clocks show each item's time today.</p>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

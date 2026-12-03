@@ -164,7 +164,7 @@ async function rowMeta(key, meta) {
   };
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'usePriority', 'finishStates'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'usePriority', 'finishStates', 'startStates', 'timerStartsWork'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /**
@@ -645,7 +645,11 @@ const routes = [
   ["GET", /^\/api\/timer$/, () => {
     const timer = timesheet.getTimer();
     // Timers started before check-ins existed get one counted from their start.
-    return { timer: timer && timer.checkInAt === undefined ? { ...timer, checkInAt: checkInFrom(new Date(timer.start)) } : timer, timers: timesheet.getTimers() };
+    return {
+      timer: timer && timer.checkInAt === undefined ? { ...timer, checkInAt: checkInFrom(new Date(timer.start)) } : timer,
+      timers: timesheet.getTimers(),
+      paused: timesheet.getPaused(),
+    };
   }],
   ["DELETE", /^\/api\/timer\/list\/([^/]+)$/, (req, url, m) => timesheet.removeFromTimers(decodeURIComponent(m[1]))],
   [

@@ -3,7 +3,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { ArrowDown, ArrowUp, Plus, RotateCcw, TriangleAlert, X } from 'lucide-react';
 import { useSaveConfig } from '../lib/api.js';
 import { cx } from '../lib/util.js';
-import { columnIndex, defaultColumns, finishState, targetState } from '../lib/workflow.js';
+import { columnIndex, defaultColumns, finishState, startState, targetState } from '../lib/workflow.js';
 import { toast } from 'sonner';
 import { Button, IconButton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 
@@ -66,8 +66,8 @@ function StatePicker({ groups, used, onToggle }) {
 
 const clean = (cols) => cols.map((c) => ({ name: c.name.trim(), states: c.states })).filter((c) => c.name && c.states.length);
 
-/** Column edits are a draft until Save in the Settings footer; `onDirty` tells the dialog how to save or discard them. */
-export function WorkflowSettings({ config, onDirty }) {
+/** Settings > Board. Column edits are a draft until Save in the Settings footer; `onDirty` tells the dialog how to save or discard them. */
+export function BoardSettings({ config, onDirty }) {
   const { types } = useApp();
   const groups = useAllStates(types);
   const save = useSaveConfig();
@@ -86,7 +86,7 @@ export function WorkflowSettings({ config, onDirty }) {
               await save.mutateAsync({ boardColumns: next });
               setSaved(next);
               setCols(next);
-              toast.success('Workflow columns saved');
+              toast.success('Board columns saved');
             },
             discard: () => setCols(saved),
           }
@@ -126,9 +126,6 @@ export function WorkflowSettings({ config, onDirty }) {
       const at = columnIndex(cols, { type: st.types.find((t) => SHOWN_TYPES.includes(t)), state: st.name }, types);
       return { ...st, fallsTo: at >= 0 ? cols[at].name : null };
     });
-  // Each type the team has, for its own finished state.
-  const finishTypes = SHOWN_TYPES.filter((t) => types?.[t]);
-
   return (
     <div className="space-y-2">
       <p className="text-[12px] leading-relaxed text-ink-3">
@@ -218,6 +215,57 @@ export function WorkflowSettings({ config, onDirty }) {
           <RotateCcw size={13} /> Reset to defaults
         </Button>
       </div>
+      <label className="flex items-start gap-3 border-t border-line pt-4 text-[12.5px] text-ink-2">
+        <input type="checkbox" checked={!!config.usePriority} onChange={(e) => save.mutate({ usePriority: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" />
+        <span>
+          <span className="text-ink">Use Priority</span>
+          <span className="mt-1 block text-[12px] text-ink-3">
+            For teams that set Priority on their work: 1 urgent, 2 normal, 3 can wait, 4 nice to have. Rows and cards mark priority 3 and 4, the tree and board get a Hide nice-to-haves filter, and Priority can be changed from the item panel and right-click menus. Off, Sprint Desk shows nothing about Priority, Claude's work item summaries included.
+          </span>
+        </span>
+      </label>
+    </div>
+  );
+}
+
+/** Settings > Workflow: how items move through states. Saved as soon as they change. */
+export function WorkflowSettings({ config }) {
+  const { types } = useApp();
+  const save = useSaveConfig();
+  // Each type the team has, for its own started and finished states.
+  const finishTypes = SHOWN_TYPES.filter((t) => types?.[t]);
+  return (
+    <div className="space-y-4 [&>*:first-child]:border-t-0 [&>*:first-child]:pt-0">
+      <div className="border-t border-line pt-4 text-[12.5px] text-ink-2">
+        <div>Started work goes to</div>
+        <div className="mt-2 grid max-w-[440px] grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+          {finishTypes
+            .filter((t) => Object.values(types[t].states).some((v) => v.category === 'InProgress'))
+            .map((t) => (
+              <Fragment key={t}>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <TypeIcon type={t} size={12} tip={false} />
+                  <Truncate>{t}</Truncate>
+                </span>
+                <select
+                  aria-label={`Started state for ${t}`}
+                  value={startState(config, types, t) || ''}
+                  onChange={(e) => save.mutate({ startStates: { ...(config.startStates || {}), [t]: e.target.value } })}
+                  className="h-8 rounded-lg border border-line-strong bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text"
+                >
+                  {Object.entries(types[t].states)
+                    .filter(([, v]) => v.category === 'InProgress')
+                    .map(([s]) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                </select>
+              </Fragment>
+            ))}
+        </div>
+        <p className="mt-2 text-[12px] text-ink-3">Where a New item goes when you start it: the Set to button on the timer's toast and the Now card, and starting a timer when that's turned on below.</p>
+      </div>
       <div className="border-t border-line pt-4 text-[12.5px] text-ink-2">
         <div>Finished work goes to</div>
         <div className="mt-2 grid max-w-[440px] grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
@@ -246,30 +294,14 @@ export function WorkflowSettings({ config, onDirty }) {
             </Fragment>
           ))}
         </div>
-        <p className="mt-2 text-[12px] text-ink-3">The Now card's Mark done button and Claude both use these when work is finished. The button's menu offers the workflow columns too.</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
-        <span>Upcoming sprints in lists</span>
-        <select
-          value={config.upcomingSprints || 0}
-          onChange={(e) => save.mutate({ upcomingSprints: Number(e.target.value) })}
-          className="h-8 rounded-lg border border-line-strong bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text"
-        >
-          <option value={1}>Next only</option>
-          <option value={2}>Next 2</option>
-          <option value={3}>Next 3</option>
-          <option value={0}>All</option>
-        </select>
-        <p className="basis-full text-[12px] text-ink-3">
-          How many future sprints the sprint picker, search and Move to menus offer. Later sprints stay in Azure DevOps and show up as their turn comes.
-        </p>
+        <p className="mt-2 text-[12px] text-ink-3">The Now card's Mark done button and Claude both use these when work is finished. The button's menu offers the Board's columns too.</p>
       </div>
       <label className="flex items-start gap-3 border-t border-line pt-4 text-[12.5px] text-ink-2">
-        <input type="checkbox" checked={!!config.usePriority} onChange={(e) => save.mutate({ usePriority: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" />
+        <input type="checkbox" checked={!!config.timerStartsWork} onChange={(e) => save.mutate({ timerStartsWork: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" />
         <span>
-          <span className="text-ink">Use Priority</span>
+          <span className="text-ink">Starting a timer starts the work</span>
           <span className="mt-1 block text-[12px] text-ink-3">
-            For teams that set Priority on their work: 1 urgent, 2 normal, 3 can wait, 4 nice to have. Rows and cards mark priority 3 and 4, the tree and board get a Hide nice-to-haves filter, and Priority can be changed from the item panel and right-click menus. Off, Sprint Desk shows nothing about Priority, Claude's work item summaries included.
+            Starting a timer on an item that hasn't been started (New, To Do) moves it to its type's first in-progress state, such as Active, with Undo in the toast. Off, the toast offers it as a button instead, and the Now card has one too.
           </span>
         </span>
       </label>

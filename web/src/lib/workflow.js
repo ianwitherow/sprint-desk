@@ -45,6 +45,32 @@ export function finishState(config, types, type) {
   return col ? targetState(col, { type }, types) : null;
 }
 
+// Usual names for "being worked on". A process can list its in-progress states in any order (QA Candidate before
+// In Progress, say), so one of these wins over simply the first.
+const START_NAMES = ['in progress', 'active', 'doing', 'committed', 'started'];
+
+/**
+ * The state a type's work goes to when started: the one picked for it in Settings > Workflow, else an in-progress
+ * state with one of the usual names, else its first in-progress state.
+ */
+export function startState(config, types, type) {
+  const states = types?.[type]?.states || {};
+  const picked = config?.startStates?.[type];
+  if (picked && states[picked]) return picked;
+  const inProgress = Object.keys(states).filter((s) => states[s].category === 'InProgress');
+  for (const name of START_NAMES) {
+    const hit = inProgress.find((s) => s.toLowerCase() === name);
+    if (hit) return hit;
+  }
+  return inProgress[0] || null;
+}
+
+/** For an item that hasn't been started (its state is in the Proposed category, e.g. New), the state that starts it; else null. */
+export function startFor(config, types, item) {
+  if (!item?.state || stateOf(types, item.type, item.state)?.category !== 'Proposed') return null;
+  return startState(config, types, item.type);
+}
+
 /** Index of the column an item sits in: the first that lists its state, else the last one holding its state's category. */
 export function columnIndex(columns, item, types) {
   const direct = columns.findIndex((c) => c.states.includes(item.state));

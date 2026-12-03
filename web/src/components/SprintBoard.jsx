@@ -249,7 +249,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
     const column = columns[col];
     const state = targetState(column, item, types);
     if (!state) {
-      toast.error(`"${column.name}" has no state for a ${item.type}`, { description: 'Add one in Settings → Workflow.' });
+      toast.error(`"${column.name}" has no state for a ${item.type}`, { description: 'Add one in Settings → Board.' });
       return;
     }
     if (state === item.state) return;

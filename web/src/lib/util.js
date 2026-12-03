@@ -23,7 +23,7 @@ export function dayLabel(iso) {
 }
 
 /**
- * The team's iterations with future sprints cut to the next `upcoming` (Settings > Workflow; 0 or missing keeps them
+ * The team's iterations with future sprints cut to the next `upcoming` (Settings > My team; 0 or missing keeps them
  * all). keepId (the sprint being viewed) always stays.
  */
 /**

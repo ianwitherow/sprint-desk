@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { CACHE_DIR, loadConfig } from './lib/config.js';
+import { describeImages, findLocalImages, uploadLocalImages } from './lib/inline-images.js';
 import { Ado, PRIORITY, branchName } from './lib/ado.js';
 import { htmlToText } from './lib/links.js';
 import { randomBytes } from 'node:crypto';
@@ -33,6 +34,8 @@ const INSTRUCTIONS = `Azure DevOps work tracking for org ${CFG.org || '(not set 
 - The user's Desk is their Now/Next lanes in the dashboard. pin_item adds an item (it may be outside the sprint). For requests like "add the most recent relevant checkout item to my Desk", use find_work, pick the best open item (prefer the most recently changed), pin it, and say which one you picked and why so the user can correct you.
 - Never create work items unless the user explicitly asked you to create them. If they describe work that might already exist, search with find_work first and ask whether to use an existing item. create_work_items always returns a preview first: show that preview to the user exactly as returned, and only call it again with the confirmToken after the user confirms. ${CATEGORY ? `Pick taskCategory deliberately (${CATEGORY.values.slice(0, 3).join('; ')}...). ` : ''}New items default to the team backlog; after creating, offer to move them into the current sprint with move_to_sprint.
 - To change existing items (title, description, state, assignee, parent, hours, or add a comment), use update_work_items only when the user asked for that change; several items can go in one call. To mark work finished, pass state "finished" rather than picking a completed state yourself: the team sets which state that is per type in Settings > Workflow. attach_file adds a local file (e.g. a pasted screenshot) to an item. Both preview first: show the preview as returned and confirm before applying. When the user shares screenshots for a new or existing item, offer to attach them.
+- Keep what you write on work items short and sweet: a sentence or two on what's wrong or wanted (and why, if it isn't obvious), then a few acceptance criteria bullets. Just enough for someone to pick it up; no background they don't need, no restating the title, and at most one line on a likely cause. The same goes for comments.
+- To show a screenshot inside a description or comment, put <img src="/absolute/path.png"> where it belongs (a pasted image's source path works). The file is uploaded when the change is applied and shows inline, as when pasting into Azure DevOps. Use attach_file for files that aren't meant to be read inline.
 - log_time logs hours on the user's private Desk timesheet when they ask ("log 2h on the scaffold review").
 - For code reviews, pull_request lists pull requests, shows one's details, files and comment threads, and returns file diffs. It is read-only: the user posts review comments themselves.
 - wiki searches and reads the project's Azure DevOps wiki, e.g. team how-to pages and standards.
@@ -142,7 +145,7 @@ server.registerTool(
           `Assigned: ${d.assignedTo?.displayName || 'Unassigned'}`,
           `Iteration: ${d.iterationPath}`,
           `Area: ${d.areaPath}`,
-          // Only for teams that use it (Settings > Workflow); otherwise it's a default nobody set.
+          // Only for teams that use it (Settings > Board); otherwise it's a default nobody set.
           cfg.usePriority && d.priority != null ? `Priority: ${d.priority}` : null,
           d.tags.length ? `Tags: ${d.tags.join(', ')}` : null,
           d.effort != null ? `Effort: ${d.effort}` : null,
@@ -841,7 +844,11 @@ server.registerTool(
             key: z.string().describe('Short label for this new item (e.g. "story", "task1") so other new items can name it as parent'),
             type: z.enum(['Epic', 'Feature', 'User Story', 'Task', 'Bug']),
             title: z.string(),
-            description: z.string().optional().describe('What the item is about, plain text or simple HTML'),
+            reproSteps: z
+              .string()
+              .optional()
+              .describe('Bugs only: steps to reproduce, when there are real ones. Leave it out otherwise: it is never a copy of the description, and a process that requires it gets "."'),
+            description: z.string().optional().describe('What the item is about, short: a sentence or two, then a few acceptance criteria bullets. Plain text or simple HTML. To show a screenshot inline, put <img src="/absolute/path.png"> where it belongs (the source path of a pasted image works); the file is uploaded when the change is applied'),
             parent: z.union([z.number().int(), z.string()]).optional().describe('Existing work item id, or the key of another new item in this request'),
             priority: z.number().int().min(1).max(4).optional().describe('1 (most urgent) to 4 (nice to have). Only when the user gives or asks for a priority; otherwise the process default applies'),
             ...(CATEGORY ? { taskCategory: z.enum(CATEGORY.values).optional().describe(`Tasks only. Required by the process (${CATEGORY.field})`) } : {}),
@@ -875,7 +882,8 @@ server.registerTool(
           const s = await ado.createWorkItem({
             type: n.type,
             title: n.title,
-            description: n.description,
+            description: await uploadLocalImages(ado, n.description, n.images),
+            reproSteps: await uploadLocalImages(ado, n.reproSteps, n.reproImages),
             parentId,
             areaPath: plan.area,
             iterationPath: plan.iteration.path,
@@ -916,7 +924,10 @@ server.registerTool(
         const parentType = typeof it.parent === 'number' ? parents.get(it.parent).type : typeof it.parent === 'string' ? args.items.find((x) => x.key === it.parent).type : null;
         if (parentType && !PARENT_OK[it.type]?.includes(parentType)) warnings.push(`A ${it.type} under a ${parentType} is unusual here.`);
         if (!it.parent && it.type !== 'Epic') warnings.push(`"${it.title}" has no parent, so it will float at the top level.`);
-        const node = { key: it.key, type: it.type, title: it.title.trim(), description: it.description, parent: it.parent ?? null, fields: {} };
+        const node = {
+          key: it.key, type: it.type, title: it.title.trim(), description: it.description, images: findLocalImages(it.description),
+          reproSteps: it.reproSteps, reproImages: findLocalImages(it.reproSteps), parent: it.parent ?? null, fields: {},
+        };
         if (it.priority !== undefined) node.priority = it.priority;
         if (it.type === 'Task') {
           node.estimate = it.estimateHours ?? 0;
@@ -938,7 +949,7 @@ server.registerTool(
       for (const n of nodes) {
         try {
           await ado.createWorkItem(
-            { type: n.type, title: n.title, description: n.description, parentId: typeof n.parent === 'number' ? n.parent : null, areaPath: ts.defaultArea, iterationPath: iteration.path, assignedTo: assignee, fields: n.fields },
+            { type: n.type, title: n.title, description: n.description, reproSteps: n.reproSteps, parentId: typeof n.parent === 'number' ? n.parent : null, areaPath: ts.defaultArea, iterationPath: iteration.path, assignedTo: assignee, fields: n.fields },
             { validateOnly: true },
           );
         } catch (e) {
@@ -957,8 +968,9 @@ server.registerTool(
         warnings, invalid, similar: similar.slice(0, 5), desk: lane === 'none' ? null : tops[0] || null, deskLane: lane,
       };
       pending.set(token, plan);
+      const pictures = nodes.filter((n) => n.images.length + n.reproImages.length).map((n) => `- "${n.title}": ${describeImages([...n.images, ...n.reproImages])}`);
       return [
-        renderPlan(plan),
+        renderPlan(plan) + (pictures.length ? `\n\n**Inline images** (uploaded when created):\n${pictures.join('\n')}` : ''),
         `[For Claude, not the user] Show the preview above to the user as-is. Only after they confirm, call create_work_items again with confirmToken "${token}" (valid 30 minutes). If they want changes, call create_work_items again without a token for a new preview.`,
       ];
     }),

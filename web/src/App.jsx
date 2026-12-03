@@ -1166,6 +1166,7 @@ export function App() {
                 onOpen={openItem}
                 onCollapse={togglePushes}
                 onDragRow={dragPaneRow}
+                onMove={(ids, t) => bulk.moveTo(ids, t)}
                 aim={!!flight?.selector && flight.targetKey === paneIteration?.id}
                 landed={!!flight?.selector && landedKey === paneIteration?.id}
                 caught={paneCaught}

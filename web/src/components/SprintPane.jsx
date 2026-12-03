@@ -190,7 +190,7 @@ function PaneRow({ row, types, flat, byId, lit, onOpen, onToggle, onDragRow }) {
  *
  * iteration: the sprint picked (App resolves `pick`); landed / caught: a card just flew in, or rows were just dropped.
  */
-export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, switcher, onOpen, onCollapse, onDragRow, onDropRows, aim, landed, caught }) {
+export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, switcher, onOpen, onCollapse, onDragRow, onDropRows, onMove, aim, landed, caught }) {
   const { types, config } = useApp();
   const reduce = useReducedMotion();
   const q = useSprint(team, iteration?.id);
@@ -198,6 +198,11 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
   const columns = useMemo(() => workflowColumns(config, types), [config, types]);
   const stats = useMemo(() => (items ? sprintStats(items, types, null, columns) : null), [items, types, columns]);
   const people = useMemo(() => (items ? loadByPerson(items, types) : []), [items, types]);
+  // A person clicked under People narrows the items to their work ('' is Unassigned). Ignored when that person has
+  // nothing in the sprint on show, so switching sprints doesn't leave an empty list behind.
+  const [who, setWho] = useState(null);
+  const picked = who == null ? null : people.find((p) => (p.person?.uniqueName || '') === who) || null;
+  const scope = picked ? (picked.person ? { kind: 'person', person: picked.person } : { kind: 'unassigned' }) : null;
   const [hideDone, setHideDone] = useState(() => load('paneHideDone', false));
   const [collapsed, setCollapsed] = useState(() => new Set());
   // List: only what's actually in the sprint, without the parents shown for context, in tree order.
@@ -205,11 +210,11 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
   const rows = useMemo(() => {
     if (!items) return [];
     const filters = { text: '', column: null, group: null, hideDone, needsDrive: false };
-    if (!flat) return visibleRows(items, { types, scope: null, filters, collapsed, columns });
-    return visibleRows(items, { types, scope: null, filters, collapsed: new Set(), columns })
+    if (!flat) return visibleRows(items, { types, scope, filters, collapsed, columns });
+    return visibleRows(items, { types, scope, filters, collapsed: new Set(), columns })
       .filter((r) => r.item.inSprint)
       .map((r) => ({ ...r, depth: 0, hasKids: false, open: true }));
-  }, [items, types, hideDone, collapsed, columns, flat]);
+  }, [items, types, hideDone, collapsed, columns, flat, picked]);
   const byId = useMemo(() => new Map((items || []).map((i) => [i.id, i])), [items]);
   // Hovering a row in the tree lights up the sprint's items under it here, and the parents leading to them.
   const hoverId = useTreeHover();
@@ -247,6 +252,14 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
     if (!seen) marked[0].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [lit]);
   const [over, setOver] = useState(false);
+  // The other two sprint buttons take drops too: tree rows (unless the tree is showing that sprint) and this pane's rows.
+  const [pickOver, setPickOver] = useState(null);
+  const [pickCaught, setPickCaught] = useState(null);
+  const pickAccepts = (e, p) => {
+    const it = picks[p.id];
+    if (!it || p.id === pick) return false;
+    return isDragFrom(e, 'pane') || (isDragFrom(e, 'tree') && it.id !== viewingId);
+  };
   const here = iteration?.id === viewingId;
   // A card is flying in: fill in a beat before it arrives, as the sprint rows under the picker do.
   const warm = useWarm(aim);
@@ -297,12 +310,39 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
               aria-checked={pick === p.id}
               disabled={!picks[p.id]}
               onClick={() => onPick(p.id)}
+              onDragOver={(e) => {
+                if (!pickAccepts(e, p)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.dataTransfer.dropEffect = 'move';
+                setOver(false);
+                setPickOver(p.id);
+              }}
+              onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setPickOver(null)}
+              onDrop={(e) => {
+                setPickOver(null);
+                const d = readDrag(e);
+                const it = picks[p.id];
+                if (!d || !pickAccepts(e, p)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                onMove(d.ids || [d.id], { key: it.id, to: it.path, label: it.name });
+                setPickCaught(p.id);
+                setTimeout(() => setPickCaught((c) => (c === p.id ? null : c)), 880);
+              }}
+              title={pickOver === p.id ? `Drop to move into ${picks[p.id]?.name}` : undefined}
               className={cx(
-                'flex flex-1 items-center justify-center rounded-md py-1 text-[12.5px] disabled:opacity-40',
-                pick === p.id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 enabled:hover:text-ink',
+                'flex flex-1 items-center justify-center rounded-md border py-1 text-[12.5px] transition-colors disabled:opacity-40',
+                pickOver === p.id
+                  ? 'border-dashed border-accent-text bg-accent-soft font-medium text-accent-text'
+                  : pickCaught === p.id
+                    ? 'border-accent-text bg-accent-soft text-accent-text'
+                    : pick === p.id
+                      ? 'border-transparent bg-raised text-ink shadow-sm'
+                      : 'border-transparent text-ink-3 enabled:hover:text-ink',
               )}
             >
-              {p.label}
+              {pickOver === p.id ? `Move to ${p.label}` : p.label}
             </button>
           ))}
         </div>
@@ -349,15 +389,40 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
         <div ref={scroller} className="paper-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
           {people.length > 0 && (
             <div>
-              <SectionLabel className="mb-1.5">People</SectionLabel>
-              {people.map((p) => (
-                <div key={p.person?.uniqueName || 'none'} className="flex h-7 items-center gap-2 text-[12.5px]">
-                  <Avatar person={p.person} size={18} />
-                  <Truncate className={cx('min-w-0 flex-1', !p.person && 'text-ink-3')}>{p.person ? displayName(p.person.displayName) : 'Unassigned'}</Truncate>
-                  <span className="text-ink-3">{p.open} open</span>
-                  <span className="w-12 text-right font-mono text-[11.5px] text-ink-2 tabular-nums">{Math.round(p.hours * 10) / 10}h</span>
-                </div>
-              ))}
+              <SectionLabel
+                className="mb-1.5"
+                right={
+                  picked && (
+                    <button type="button" onClick={() => setWho(null)} className="text-[11.5px] font-normal text-ink-3 hover:text-ink">
+                      Show everyone
+                    </button>
+                  )
+                }
+              >
+                People
+              </SectionLabel>
+              {people.map((p) => {
+                const key = p.person?.uniqueName || '';
+                const on = picked === p;
+                return (
+                  <button
+                    key={key || 'none'}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setWho(on ? null : key)}
+                    className={cx(
+                      '-mx-1.5 flex h-7 w-[calc(100%+12px)] items-center gap-2 rounded-md px-1.5 text-left text-[12.5px] transition-colors',
+                      on ? 'bg-accent-soft' : 'hover:bg-sunken',
+                      picked && !on && 'opacity-55',
+                    )}
+                  >
+                    <Avatar person={p.person} size={18} />
+                    <Truncate className={cx('min-w-0 flex-1', !p.person && 'text-ink-3', on && 'font-medium')}>{p.person ? displayName(p.person.displayName) : 'Unassigned'}</Truncate>
+                    <span className="text-ink-3">{p.open} open</span>
+                    <span className="w-12 text-right font-mono text-[11.5px] text-ink-2 tabular-nums">{Math.round(p.hours * 10) / 10}h</span>
+                  </button>
+                );
+              })}
             </div>
           )}
           <div>
@@ -421,8 +486,16 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
                 ))}
               </div>
             ) : (
-              <Empty title={total ? 'Everything here is done' : `Nothing in ${iteration.name} yet`}>
-                {here ? 'The tree is showing this sprint too.' : 'Drag rows from the tree onto this pane, or right-click one and pick Move to.'}
+              <Empty
+                title={
+                  picked
+                    ? `Nothing ${hideDone ? 'open ' : ''}for ${picked.person ? displayName(picked.person.displayName) : 'Unassigned'}`
+                    : total
+                      ? 'Everything here is done'
+                      : `Nothing in ${iteration.name} yet`
+                }
+              >
+                {picked ? null : here ? 'The tree is showing this sprint too.' : 'Drag rows from the tree onto this pane, or right-click one and pick Move to.'}
               </Empty>
             )}
           </div>

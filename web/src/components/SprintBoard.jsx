@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronsLeft, ChevronsRight, Paperclip, Pin, PinOff } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronsLeft, ChevronsRight, Paperclip } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { useSetState } from '../lib/api.js';
 import { cx, load, save } from '../lib/util.js';
-import { childrenMap, groupKey, groupNodeOf, inScope, isDone } from '../lib/workitems.js';
+import { childrenMap, groupKey, groupNodeOf, inScope, isDone, typeColor } from '../lib/workitems.js';
 import { columnColor, columnIndex, targetState, workflowColumns } from '../lib/workflow.js';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
@@ -62,7 +62,7 @@ export function buildCards(items, { mode, types, scope, filters }) {
 
 function Card({ card, columns, col, onOpen, onMove, showOwner }) {
   const { item } = card;
-  const { focusLane, focusInherited, pin, unpin } = useApp();
+  const { focusLane, focusInherited, types } = useApp();
   const lane = focusLane.get(item.id);
   const covered = !lane && focusInherited.get(item.id);
   const inNow = lane === 'now' || covered?.lane === 'now';
@@ -80,25 +80,43 @@ function Card({ card, columns, col, onOpen, onMove, showOwner }) {
       draggable
       onDragStart={(e) => dragItem(e, item.id, 'board')}
       onClick={() => onOpen(item.id)}
+      // A very faint wash of the type's color, so stories, tasks and bugs read apart at a glance.
+      style={{ background: `color-mix(in srgb, ${typeColor(types, item.type)} 4%, var(--raised))` }}
       className={cx(
         'group/card shadow-card cursor-pointer rounded-xl border bg-raised p-3 transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-lg',
         inNow ? 'border-accent-text/70 ring-1 ring-accent-text/40' : 'border-line',
       )}
     >
-      <div className="flex items-center gap-1.5 text-[11.5px] text-ink-3">
-        <span className="size-1.5 shrink-0 rounded-full" style={{ background: hashColor(card.group) }} />
-        <span className="min-w-0 flex-1">{card.groupNode ? <ItemLink item={card.groupNode} iconSize={8} className="hover:text-ink" /> : card.group}</span>
-        <NewMark id={item.id} />
-        <CopyId id={item.id} className="text-[11px]" />
+      {/*
+        One line of context above the title: the feature, then (for a task in a story) its parent. When they don't fit,
+        both shorten, the feature three times as fast (shrink weights scale with length, so neither is squeezed away);
+        a cut name shows whole in its tooltip.
+        Every icon on the card (these and the title's) sits in the same column, the same size.
+      */}
+      <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-ink-3">
+        {card.groupNode ? (
+          <ItemLink item={card.groupNode} iconSize={10} className={cx('hover:text-ink', card.parent && 'shrink-[3]')} />
+        ) : (
+          <Truncate className="min-w-0">{card.group}</Truncate>
+        )}
+        {card.parent && (
+          <>
+            <span aria-hidden className="shrink-0 text-ink-3/50">
+              ›
+            </span>
+            <ItemLink item={card.parent} iconSize={10} className="hover:text-ink" />
+          </>
+        )}
       </div>
-      <Truncate as="div" lines={3} className="mt-1.5 text-[13.5px] leading-snug font-medium text-ink">{item.title}</Truncate>
-      {card.parent && (
-        <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11.5px] text-ink-3">
-          in <ItemLink item={card.parent} iconSize={9} className="hover:text-ink" />
-        </div>
-      )}
-      <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-        <TypeIcon type={item.type} size={11} />
+      {/* The type icon leads the title, as on tree rows and item links, centred on its first line. */}
+      <div className="mt-2 flex gap-1.5 text-[13.5px] leading-snug">
+        <span className="flex h-[1lh] shrink-0 items-center">
+          <TypeIcon type={item.type} size={10} />
+        </span>
+        <Truncate as="div" lines={3} className="min-w-0 font-medium text-ink">{item.title}</Truncate>
+      </div>
+      {/* Only there when it has something to say (empty:hidden), so a plain card doesn't carry an empty row. */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 empty:hidden">
         {item.state !== columns[col].states[0] && <StateLabel item={item} className="text-[11.5px]" />}
         <PriorityMark item={item} />
         {card.progress && (
@@ -118,21 +136,11 @@ function Card({ card, columns, col, onOpen, onMove, showOwner }) {
         )}
         {showOwner && <span className="ml-auto">{item.assignedTo ? <Avatar person={item.assignedTo} size={20} /> : <span className="text-[11px] text-ink-3">Unassigned</span>}</span>}
       </div>
+      {/* Pinning is by drag or the right-click menu; the row only moves the card between columns. */}
       <div className="mt-2.5 flex items-center gap-1.5 border-t border-line pt-2.5">
-        <Tip icon content={covered ? `Covered by pinned #${covered.root}` : lane ? `Unpin from ${lane === 'now' ? 'Now' : 'Next'}` : 'Pin to Now'}>
-          <button
-            type="button"
-            aria-label={lane ? 'Unpin' : 'Pin to Now'}
-            disabled={!!covered}
-            onClick={stop(() => (lane ? unpin(item.id) : pin(item.id, 'now')))}
-            className={cx(
-              'flex size-8 items-center justify-center rounded-lg border transition-colors disabled:cursor-default',
-              inNow ? 'border-accent-text/60 bg-accent-soft text-accent-text' : lane ? 'border-line-strong text-ink-2' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink',
-            )}
-          >
-            {lane === 'now' ? <PinOff size={15} /> : <Pin size={15} />}
-          </button>
-        </Tip>
+        <NewMark id={item.id} />
+        <CopyId id={item.id} className="text-[11px] text-ink-3" />
+        <span className="flex-1" />
         {prev && (
           <Tip content={`Back to ${prev.name}`} icon>
             <button
@@ -149,7 +157,7 @@ function Card({ card, columns, col, onOpen, onMove, showOwner }) {
           <button
             type="button"
             onClick={stop(() => onMove(item, col + 1))}
-            className="ml-auto inline-flex h-8 min-w-0 items-center gap-1.5 rounded-lg bg-ink px-3 text-[12.5px] font-medium text-bg transition-opacity hover:opacity-85"
+            className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-line-strong bg-raised px-3 text-[12.5px] font-medium text-ink transition-colors hover:border-ink-3"
           >
             <Truncate className="">{next.name}</Truncate> <ArrowRight size={14} className="shrink-0" />
           </button>
@@ -172,7 +180,8 @@ export function GroupChips({ cards, value, onChange, className }) {
     return [...m.values()].sort((a, b) => (a.key === 'none') - (b.key === 'none') || a.title.localeCompare(b.title));
   }, [cards]);
   const active = groups.some((g) => g.key === value) ? value : null;
-  const chip = (key, label, count, color, node) => (
+  // Each feature chip leads with its type icon (feature, epic...), as on the cards; All work and No feature have none.
+  const chip = (key, label, count, node) => (
     <ItemContextMenu key={key ?? 'all'} item={node}>
     <button
       key={key ?? 'all'}
@@ -181,10 +190,10 @@ export function GroupChips({ cards, value, onChange, className }) {
       onClick={() => onChange(key)}
       className={cx(
         'inline-flex h-7 max-w-[220px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[12.5px] transition-colors',
-        active === key ? 'border-ink bg-ink text-bg' : 'border-line bg-raised text-ink-2 hover:border-line-strong hover:text-ink',
+        active === key ? 'border-accent-text/40 bg-accent-soft font-medium text-accent-text' : 'border-line bg-raised text-ink-2 hover:border-line-strong hover:text-ink',
       )}
     >
-      {color && <span className="size-1.5 shrink-0 rounded-full" style={{ background: color }} />}
+      {node?.type && <TypeIcon type={node.type} size={9} className="-ml-1" />}
       <Truncate>{label}</Truncate>
       <span className={cx('font-mono text-[11px]', active === key ? 'opacity-70' : 'text-ink-3')}>{count}</span>
     </button>
@@ -198,7 +207,7 @@ export function GroupChips({ cards, value, onChange, className }) {
       }}
     >
       {chip(null, 'All work', cards.length)}
-      {groups.map((g) => chip(g.key, g.title, g.count, hashColor(g.title), g.node))}
+      {groups.map((g) => chip(g.key, g.title, g.count, g.node))}
     </div>
   );
 }

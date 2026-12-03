@@ -89,7 +89,7 @@ Focus in the top-right switch (or `?view=focus`) is a calmer page for your own w
 
 ## Board
 
-Board in the top-right switch (Focus / Board / Tree / Week) (or `?view=board`) shows the sprint as columns. Drag a card to another column, or use its arrow buttons, to change its state in Azure DevOps (with Undo). The pin button pins it to Now, and dragging a card onto the Now/Next tray works too.
+Board in the top-right switch (Focus / Board / Tree / Week) (or `?view=board`) shows the sprint as columns. Drag a card to another column, or use its arrow buttons, to change its state in Azure DevOps (with Undo). Each card shows its feature (and, for a task, its story) on one line above the title, faintly tinted with its type's color. Drag a card onto the Now/Next tray, or right-click it, to pin it.
 
 - **Tasks / Stories**: Tasks shows the work you actually move (tasks, plus stories with no tasks in the sprint), each labeled with its story. Stories shows stories with their tasks rolled up as progress.
 - **Chips** across the top filter by Feature (or the topmost parent when there's no Feature). The person picker, text filter, Hide done and Drive filters apply as in the tree.
@@ -203,7 +203,7 @@ The switch at the top of the right column flips between **Pushes** and **Sprint*
 
 ## Push feed
 
-The repo picker is searchable; star a repo (or `Ctrl+S` in the picker) to pin it to the top and include it in the Favorites feed. Uses the pushes API, so you see who pushed to which branch (including new/deleted branches) and the commits in each push. `#1234` / `AB#1234` in commit messages open the work item; items in the current sprint are highlighted. Auto-refreshes every 2 minutes.
+The repo picker is searchable; star a repo (or `Ctrl+S` in the picker) to pin it to the top and include it in the Favorites feed. Tick repos (or `Shift+Enter`) to show several together in one feed. Uses the pushes API, so you see who pushed to which branch (including new/deleted branches) and the commits in each push. `#1234` / `AB#1234` in commit messages open the work item; items in the current sprint are highlighted. Auto-refreshes every 2 minutes.
 
 ## Google Drive links
 

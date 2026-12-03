@@ -1,12 +1,43 @@
-import { FolderGit2, Layers, Star } from 'lucide-react';
+import { Check, FolderGit2, Folders, Layers, Star } from 'lucide-react';
 import { toast } from 'sonner';
-import { ALL_REPOS, FAVORITE_REPOS, useSaveConfig } from '../lib/api.js';
+import { ALL_REPOS, FAVORITE_REPOS, joinRepos, repoSet, useSaveConfig } from '../lib/api.js';
 import { cx, timeAgo } from '../lib/util.js';
 import { Picker } from './Picker.jsx';
 import { Truncate } from './ui.jsx';
 import { IS_MAC, MOD_KEY } from '../lib/keys.js';
 
 const ACTIVE_DAYS = 30;
+
+/**
+ * A repo row's folder icon, swapped for a checkbox on hover, on the highlighted row, and while the repo is in the feed
+ * (the tree rows' checkboxes work the same way). Ticking it adds the repo to the feed and leaves the list open.
+ */
+function RepoCheck({ name, on, onToggle }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={on}
+      aria-label={on ? `Take ${name} out of the feed` : `Add ${name} to the feed`}
+      onPointerDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle(name);
+      }}
+      className="group/check flex size-[15px] shrink-0 items-center justify-center"
+    >
+      <FolderGit2 size={15} className={cx('text-ink-3', on ? 'hidden' : 'group-hover/item:hidden group-data-[selected=true]/item:hidden')} />
+      <span
+        className={cx(
+          'size-[15px] items-center justify-center rounded-[4px] border transition-colors',
+          on ? 'flex border-accent bg-accent text-accent-ink' : 'hidden border-ink-3 bg-raised group-hover/check:border-ink group-hover/item:flex group-data-[selected=true]/item:flex',
+        )}
+      >
+        {on && <Check size={11} strokeWidth={3.2} />}
+      </span>
+    </button>
+  );
+}
 
 export function RepoPicker({ repos, value, onChange, config }) {
   const saveConfig = useSaveConfig();
@@ -20,13 +51,23 @@ export function RepoPicker({ repos, value, onChange, config }) {
     toast(isFav(name) ? `Removed ${name} from favorites` : `Added ${name} to favorites`);
   };
 
+  // The repos in the feed: several (a set), one, or none (All and Favorites are feeds of their own).
+  const set = repoSet(value);
+  const picked = set || (value && !value.startsWith('*') ? [value] : []);
+  const isPicked = (name) => picked.some((p) => p.toLowerCase() === name.toLowerCase());
+  // Ticking adds a repo to the feed or takes it out; taking out the last one goes back to All.
+  const toggle = (name) => {
+    const next = isPicked(name) ? picked.filter((p) => p.toLowerCase() !== name.toLowerCase()) : [...picked, name];
+    onChange(next.length ? joinRepos(next) : ALL_REPOS);
+  };
+
   const cutoff = Date.now() - ACTIVE_DAYS * 86400000;
   const repoItem = (r) => ({
     value: r.name,
     label: r.name,
     right: r.lastPush ? timeAgo(r.lastPush) : 'no pushes',
     keywords: [r.lastPushedBy || ''],
-    icon: <FolderGit2 size={15} className="shrink-0 text-ink-3" />,
+    icon: <RepoCheck name={r.name} on={isPicked(r.name)} onToggle={toggle} />,
     repo: true,
   });
   const favs = repos.filter((r) => isFav(r.name));
@@ -49,10 +90,19 @@ export function RepoPicker({ repos, value, onChange, config }) {
     { heading: 'Inactive', items: inactive.map(repoItem) },
   ];
 
-  const label =
-    value === ALL_REPOS ? 'All active repositories' : value === FAVORITE_REPOS ? 'Favorite repositories' : value;
+  const label = value === ALL_REPOS ? 'All active repositories' : value === FAVORITE_REPOS ? 'Favorite repositories' : set ? set.join(', ') : value;
   const triggerIcon =
-    value === ALL_REPOS ? <Layers size={14} className="text-accent-text" /> : value === FAVORITE_REPOS || isFav(value) ? <Star size={14} className="fill-warn text-warn" /> : <FolderGit2 size={14} className="text-ink-3" />;
+    value === ALL_REPOS ? (
+      <Layers size={14} className="shrink-0 text-accent-text" />
+    ) : set ? (
+      <Folders size={14} className="shrink-0 text-ink-3" />
+    ) : value === FAVORITE_REPOS || isFav(value) ? (
+      <Star size={14} className="shrink-0 fill-warn text-warn" />
+    ) : (
+      <FolderGit2 size={14} className="shrink-0 text-ink-3" />
+    );
+  // The real name for a highlighted row (the list's value may differ in case).
+  const repoNamed = (v) => repos.find((r) => r.name.toLowerCase() === v.toLowerCase())?.name;
 
   return (
     <Picker
@@ -63,9 +113,12 @@ export function RepoPicker({ repos, value, onChange, config }) {
       placeholder={`Search ${repos.length} repositories...`}
       // A label with a chevron, like the team and sprint pickers in the top bar; -ml-2 lines its icon up with the panel.
       variant="inline"
-      triggerClassName="-ml-2 max-w-full"
+      triggerClassName="max-w-full"
+      // Repo rows show they're in the feed with their checkbox; the check mark is for the All and Favorites feeds.
+      isSelected={(item) => !item.repo && item.value === value}
       trigger={
-        <span className="flex min-w-0 items-center gap-2">
+        // pl-0.5: the icon lines up with the search box's icon below.
+        <span className="flex min-w-0 items-center gap-2 pl-0.5">
           {triggerIcon}
           <Truncate>{label}</Truncate>
         </span>
@@ -90,14 +143,28 @@ export function RepoPicker({ repos, value, onChange, config }) {
         ) : null
       }
       onKeyAction={(e, highlighted) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && highlighted && !highlighted.startsWith('*')) {
+        const name = highlighted && !highlighted.startsWith('*') ? repoNamed(highlighted) : null;
+        if (!name) return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
           e.preventDefault();
-          toggleFavorite(highlighted);
+          toggleFavorite(name);
+        }
+        // Shift+Enter ticks the highlighted repo, like its checkbox, instead of showing only it.
+        if (e.shiftKey && e.key === 'Enter') {
+          e.preventDefault();
+          toggle(name);
         }
       }}
       footer={
-        <span className="flex items-center gap-1.5">
-          <Star size={12} /> Click the star or press <kbd>{MOD_KEY}</kbd>{IS_MAC ? '' : '+'}<kbd>S</kbd> to favorite. Favorites stay on top.
+        <span className="flex flex-col gap-1">
+          <span className="flex items-center gap-1.5">
+            <Check size={12} /> Tick repos (or <kbd>Shift</kbd>+<kbd>Enter</kbd>) to show several together.
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Star size={12} /> Click the star or press <kbd>{MOD_KEY}</kbd>
+            {IS_MAC ? '' : '+'}
+            <kbd>S</kbd> to favorite. Favorites stay on top.
+          </span>
         </span>
       }
     />

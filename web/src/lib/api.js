@@ -4,6 +4,10 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 
 export const ALL_REPOS = '*';
 export const FAVORITE_REPOS = '*favorites';
+// Several repos shown together are one value, their names joined with "|" (never part of an Azure DevOps repo name),
+// sorted so the same set is always the same value.
+export const repoSet = (value) => (value && value.includes('|') ? value.split('|') : null);
+export const joinRepos = (names) => [...new Set(names)].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).join('|');
 
 export async function api(path, opts = {}) {
   const res = await fetch(path, opts);

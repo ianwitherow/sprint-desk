@@ -278,7 +278,7 @@ function Summary({ rows, iterations, week }) {
           type="button"
           onClick={copy}
           disabled={!hasLines}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md bg-ink px-2.5 text-[12px] font-medium text-bg hover:opacity-90 disabled:opacity-40"
+          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line-strong bg-raised px-2.5 text-[12px] font-medium text-ink transition-colors hover:border-ink-3 disabled:opacity-40"
         >
           {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Copied' : 'Copy'}
         </button>

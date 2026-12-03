@@ -1,6 +1,6 @@
 import { Fragment, forwardRef, useMemo, useRef, useState } from 'react';
 import { CalendarDays, GitBranch, PanelRightClose, PanelRightOpen, Radio, RefreshCw, Search, X } from 'lucide-react';
-import { ALL_REPOS, FAVORITE_REPOS, usePushes } from '../lib/api.js';
+import { ALL_REPOS, FAVORITE_REPOS, repoSet, usePushes } from '../lib/api.js';
 import { cx, dayLabel, displayName, load, save, splitRefs, timeAgo } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
 import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, Truncate, useApp } from './ui.jsx';
@@ -209,7 +209,7 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse, titl
   const seen = useRef(new Set());
   const seenRepo = useRef(repo);
 
-  const multiRepo = repo === ALL_REPOS || repo === FAVORITE_REPOS;
+  const multiRepo = repo === ALL_REPOS || repo === FAVORITE_REPOS || !!repoSet(repo);
   const { groups, freshIds } = useMemo(() => {
     const pushes = q.data?.pushes || [];
     if (seenRepo.current !== repo) {
@@ -253,8 +253,8 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse, titl
             </IconButton>
           )}
         </div>
-        <div className="-my-1 flex min-w-0 items-center gap-2">
-          {repos ? <RepoPicker repos={repos} value={repo} onChange={onRepo} config={config} /> : <Skeleton className="my-1.5 h-5 w-48" />}
+        <div className="flex min-w-0 items-center gap-2">
+          {repos ? <RepoPicker repos={repos} value={repo} onChange={onRepo} config={config} /> : <Skeleton className="h-8 w-48" />}
           {q.data?.repo?.all && <span className="ml-auto shrink-0 text-[12px] text-ink-3">{q.data.repo.count} repos</span>}
         </div>
         <div className="flex items-center gap-2">

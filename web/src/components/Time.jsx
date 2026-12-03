@@ -592,7 +592,7 @@ export function LogHours({ targets, weekHours, children }) {
               ))}
             </select>
           )}
-          <div className="mt-2.5 flex flex-wrap gap-1" role="radiogroup" aria-label="Day">
+          <div className="mt-2.5 inline-flex flex-wrap rounded-lg border border-line bg-sunken p-0.5" role="radiogroup" aria-label="Day">
             {['mon', 'tue', 'wed', 'thu', 'fri'].map((s) => (
               <button
                 key={s}
@@ -602,7 +602,7 @@ export function LogHours({ targets, weekHours, children }) {
                 onClick={() => setSlot(s)}
                 className={cx(
                   'h-6 rounded-md px-2 text-[11.5px] font-medium transition-colors',
-                  slot === s ? 'bg-ink text-bg' : 'text-ink-2 hover:bg-hover',
+                  slot === s ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink',
                   s === today && slot !== s && 'underline decoration-dotted underline-offset-2',
                 )}
               >

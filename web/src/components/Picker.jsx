@@ -10,7 +10,8 @@ import { Truncate } from './ui.jsx';
  * renderAction(item, highlighted) renders an optional trailing control (e.g. a favorite star).
  * onKeyAction(e, highlightedValue) lets the caller bind extra shortcuts while the list is open.
  */
-export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search...', width = 360, footer, renderAction, onKeyAction, triggerClassName, align = 'start', variant = 'field' }) {
+/** isSelected: which rows get the check mark, when it's more than the one matching value (several picked at once). */
+export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search...', width = 360, footer, renderAction, onKeyAction, triggerClassName, align = 'start', variant = 'field', isSelected }) {
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState('');
   const inline = variant === 'inline';
@@ -77,7 +78,7 @@ export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search
                         </span>
                         {item.right && <span className="shrink-0 text-[11.5px] text-ink-3">{item.right}</span>}
                         {renderAction?.(item, highlighted === item.value)}
-                        <Check size={14} className={cx('shrink-0 text-accent-text', item.value === value ? 'opacity-100' : 'opacity-0')} />
+                        <Check size={14} className={cx('shrink-0 text-accent-text', (isSelected ? isSelected(item) : item.value === value) ? 'opacity-100' : 'opacity-0')} />
                       </Command.Item>
                     ))}
                   </Command.Group>

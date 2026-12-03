@@ -1,6 +1,7 @@
 import { Fragment, memo, useEffect, useRef } from 'react';
 import { CalendarDays, Check, ChevronRight, CircleCheck, ChevronsDownUp, ChevronsUpDown, ExternalLink, GitBranch, ListTree, Paperclip, Pin, PinOff, RefreshCw, Search, X } from 'lucide-react';
 import { dragItem } from './FocusTray.jsx';
+import { PriorityMark } from './Priority.jsx';
 import { SessionBadge } from './Sessions.jsx';
 import { cx, fmtDate } from '../lib/util.js';
 import { isDone, isMine } from '../lib/workitems.js';
@@ -13,7 +14,7 @@ import { treeHover } from './SprintPane.jsx';
 
 const INDENT = 22;
 
-export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, onExpandAll, onCollapseAll, anyFolded, onRefresh, refreshing, searchRef }) {
+export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, onExpandAll, onCollapseAll, anyFolded, onRefresh, refreshing, searchRef, usePriority }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative">
@@ -45,6 +46,13 @@ export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, 
       <Chip on={filters.hideDone} onClick={() => setFilter('hideDone', !filters.hideDone)}>
         Hide done
       </Chip>
+      {usePriority && (
+        <Tip content="Hides priority 4 items and the work under them. Remembered separately for the tree, the board and the backlog.">
+          <Chip on={filters.hideNice} onClick={() => setFilter('hideNice', !filters.hideNice)}>
+            Hide nice-to-haves
+          </Chip>
+        </Tip>
+      )}
       {filters.column != null && (
         <Chip on onClick={() => setFilter('column', null)}>
           {filters.columnName} <X size={12} />
@@ -291,6 +299,7 @@ const Row = memo(function Row({ row, index, selected, checked, inside, onSelect,
         >
           {item.title}
         </Truncate>
+        <PriorityMark item={item} />
         {!open && inside > 0 && (
           <Tip content="Checked items inside this folded row">
             <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-semibold text-accent-text tabular-nums">{inside} checked</span>

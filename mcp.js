@@ -142,7 +142,8 @@ server.registerTool(
           `Assigned: ${d.assignedTo?.displayName || 'Unassigned'}`,
           `Iteration: ${d.iterationPath}`,
           `Area: ${d.areaPath}`,
-          d.priority != null ? `Priority: ${d.priority}` : null,
+          // Only for teams that use it (Settings > Workflow); otherwise it's a default nobody set.
+          cfg.usePriority && d.priority != null ? `Priority: ${d.priority}` : null,
           d.tags.length ? `Tags: ${d.tags.join(', ')}` : null,
           d.effort != null ? `Effort: ${d.effort}` : null,
           d.remainingWork != null ? `Remaining: ${d.remainingWork}h` : null,

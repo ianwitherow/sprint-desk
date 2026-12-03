@@ -39,6 +39,14 @@ const queryClient = new QueryClient({
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
 
+// Clicking a toast (anywhere but its own buttons, like Undo) dismisses it, so it never sits on top of something you're
+// reaching for. It presses the toast's close button, which is kept hidden, so the toast leaves the usual way.
+document.addEventListener('click', (e) => {
+  const toastEl = e.target instanceof Element ? e.target.closest('[data-sonner-toast]') : null;
+  if (!toastEl || e.target.closest('button, a')) return;
+  toastEl.querySelector('[data-close-button]')?.click();
+});
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
@@ -46,9 +54,11 @@ createRoot(document.getElementById('root')).render(
         <App />
         <Toaster
           position="bottom-center"
+          closeButton
           toastOptions={{
             classNames: {
-              toast: 'glass-panel !text-ink !border-line-strong !rounded-xl !font-sans',
+              toast: 'glass-panel !text-ink !border-line-strong !rounded-xl !font-sans cursor-pointer',
+              closeButton: '!hidden',
               description: '!text-ink-3 !font-mono !text-[11.5px]',
             },
           }}

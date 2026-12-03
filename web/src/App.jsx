@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ChevronsDownUp, ChevronsUpDown, EyeOff, Moon, Paperclip, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS, api, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
-import { targetState, workflowColumns } from './lib/workflow.js';
+import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { fmtHours, itemKey, useWeek, useWeekTotals, weekOf } from './lib/time.js';
 import { branchName, cx, displayName, limitUpcoming, load, save, sprintRels } from './lib/util.js';
 import { childrenMap, isDone, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
@@ -160,13 +160,27 @@ export function App() {
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return !!hit && el.contains(hit);
   };
-  const flyTo = useCallback((f) => {
+  // Which team, view and sprint are showing (set below, once they're known): Undo only flies a card back on the same one.
+  const viewSig = useRef('');
+  const launch = (f) => {
     clearTimeout(flightTimer.current);
     setLandedKey(null);
     const toPane = paneTarget.current && paneTarget.current === f.targetKey && onScreen('[data-sprint-pane-card]');
     setFlight({ ...f, key: Date.now(), ...(toPane ? { selector: '[data-sprint-pane-card]' } : {}) });
+  };
+  // Returns the trip, for the move's Undo (fly back) and Redo (fly again), while the same view is showing.
+  const flyTo = useCallback((f) => {
+    launch(f);
+    const sig = viewSig.current;
+    const here = () => viewSig.current === sig;
+    return { back: () => here() && launch({ ...f, reverse: true }), again: () => here() && launch(f) };
   }, []);
   const land = useCallback((f) => {
+    // Back home after an Undo: nothing to gulp, the panel just folds away.
+    if (f.reverse) {
+      setFlight(null);
+      return;
+    }
     setLandedKey(f.targetKey);
     flightTimer.current = setTimeout(() => {
       setFlight(null);
@@ -229,9 +243,12 @@ export function App() {
     saveConfig.mutate({ team: t });
   };
 
+  // Hide nice-to-haves is remembered per view (tree, board, backlog); niceKey names the one showing.
+  const niceKey = useRef('tree');
   const setFilter = useCallback((k, v) => {
     setFilters((f) => ({ ...f, [k]: v }));
-    if (k !== 'text' && k !== 'column') save(k, v);
+    if (k === 'hideNice') save('hideNiceToHave', { ...load('hideNiceToHave', {}), [niceKey.current]: v });
+    else if (k !== 'text' && k !== 'column') save(k, v);
   }, []);
 
   const me = config?.me;
@@ -461,15 +478,14 @@ export function App() {
     [focus, focusLane, focusInherited, descendantsOf, saveLanes],
   );
   const setItemState = useSetState();
-  // Moves the Now item to a workflow column (by default the Focus finish column) and takes it out of Now.
+  // Finishes the Now item (its type's finished state from Settings > Workflow), or moves it to the workflow column
+  // `colIdx`, and takes it out of Now.
   const markDone = useCallback(
     (item, colIdx) => {
-      const cols = workflowColumns(config, types);
-      const fallback = cols.findIndex((c) => c.name === config?.focusFinishColumn);
-      const col = cols[colIdx ?? (fallback >= 0 ? fallback : cols.length - 1)];
-      const state = col ? targetState(col, item, types) : null;
+      const col = colIdx == null ? null : workflowColumns(config, types)[colIdx];
+      const state = col ? targetState(col, item, types) : finishState(config, types, item.type);
       if (!state) {
-        toast.error(`"${col?.name || 'That column'}" has no state for a ${item.type}`, { description: 'Check Settings → Workflow.' });
+        toast.error(col ? `"${col.name}" has no state for a ${item.type}` : `No finished state is set for a ${item.type}`, { description: 'Check Settings → Workflow.' });
         return;
       }
       const before = { state: item.state, ...laneIds(focus) };
@@ -593,6 +609,13 @@ export function App() {
   const sessionsIdx = useMemo(() => sessionsByItem(sessions), [sessions]);
   const [releaseOpen, setReleaseOpen] = useState(() => new URLSearchParams(location.search).has('release-note'));
   const [view, setView] = useState(() => parseView(urlView) || load('view', 'sprint'));
+  niceKey.current = view === 'board' ? 'board' : iterationId === 'backlog' ? 'backlog' : 'tree';
+  viewSig.current = `${team}|${view}|${iterationId}`;
+  // Switching views brings back that view's Hide nice-to-haves; with Priority off it never applies.
+  useEffect(() => {
+    const on = !!config?.usePriority && !!load('hideNiceToHave', {})[niceKey.current];
+    setFilters((f) => (f.hideNice === on ? f : { ...f, hideNice: on }));
+  }, [niceKey.current, config?.usePriority]);
   // Hides the counts row and Now/Next above the tree and board, for more room.
   const [headerCollapsed, setHeaderCollapsed] = useState(() => load('headerCollapsed', false));
   const [pushesCollapsed, setPushesCollapsed] = useState(() => load('pushesCollapsed', false));
@@ -975,6 +998,9 @@ export function App() {
       .filter((v) => v.key !== scopeKey)
       .map((v) => ({ id: `scope-${v.key}`, label: v.label, icon: <User size={15} className="text-ink-3" />, run: () => changeScope(v.key) })),
     { id: 'done', label: filters.hideDone ? 'Show done items' : 'Hide done items', icon: <EyeOff size={15} className="text-ink-3" />, run: () => setFilter('hideDone', !filters.hideDone) },
+    ...(config?.usePriority
+      ? [{ id: 'nice', label: filters.hideNice ? 'Show nice-to-haves' : 'Hide nice-to-haves (priority 4)', icon: <EyeOff size={15} className="text-ink-3" />, run: () => setFilter('hideNice', !filters.hideNice) }]
+      : []),
     { id: 'drive', label: filters.needsDrive ? 'Show all items' : 'Show items with Drive files to attach', icon: <Paperclip size={15} className="text-ink-3" />, run: () => setFilter('needsDrive', !filters.needsDrive) },
     { id: 'expand', label: 'Expand all', icon: <ChevronsUpDown size={15} className="text-ink-3" />, run: expandAll },
     { id: 'collapse', label: 'Collapse all', icon: <ChevronsDownUp size={15} className="text-ink-3" />, run: collapseAll },
@@ -1077,7 +1103,14 @@ export function App() {
                   }}
                 />
               ) : flight && !flight.selector ? (
-                <SprintDropZones key="flight" heading={`${flight.verb} to`} targets={flightTargets} aimKey={flight.targetKey} landedKey={landedKey} />
+                <SprintDropZones
+                  key="flight"
+                  heading={flight.reverse ? 'Back from' : `${flight.verb} to`}
+                  targets={flightTargets}
+                  aimKey={flight.reverse ? null : flight.targetKey}
+                  sourceKey={flight.reverse ? flight.targetKey : null}
+                  landedKey={landedKey}
+                />
               ) : null}
             </AnimatePresence>
           }
@@ -1158,6 +1191,7 @@ export function App() {
                 anyFolded={rows.some((r) => r.hasKids && !r.open)}
                 onRefresh={() => sprintQ.refetch()}
                 refreshing={sprintQ.isFetching}
+                usePriority={!!config?.usePriority}
                 searchRef={searchRef}
               />
               {view !== 'board' && treeCards.length > 0 && <GroupChips cards={treeCards} value={filters.group} onChange={(g) => setFilter('group', g)} />}
@@ -1267,7 +1301,8 @@ export function App() {
                 onCollapse={togglePushes}
                 onDragRow={dragPaneRow}
                 onMove={(ids, t) => bulk.moveTo(ids, t)}
-                aim={!!flight?.selector && flight.targetKey === paneIteration?.id}
+                aim={!!flight?.selector && !flight.reverse && flight.targetKey === paneIteration?.id}
+                released={!!flight?.selector && !!flight.reverse && flight.targetKey === paneIteration?.id}
                 landed={!!flight?.selector && landedKey === paneIteration?.id}
                 caught={paneCaught}
                 onDropRows={(ids, t) => {

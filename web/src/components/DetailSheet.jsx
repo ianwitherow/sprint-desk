@@ -7,6 +7,7 @@ import { branchName, cx, displayName, fmtSize, sanitize, timeAgo } from '../lib/
 import { Avatar, Button, CopyId, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { IterationMenu, MenuItem, MenuPopover } from './IterationMenu.jsx';
+import { PriorityMenu } from './Priority.jsx';
 import { StateMenu } from './StateMenu.jsx';
 import { SessionsSection } from './Sessions.jsx';
 import { LogHours, TimerButton } from './Time.jsx';
@@ -267,7 +268,8 @@ function Body({ item, onOpen }) {
     ['Iteration', <IterationMenu item={item} />],
     item.effort != null && ['Effort', item.effort],
     item.remainingWork != null && ['Remaining', `${item.remainingWork}h`],
-    item.priority != null && ['Priority', item.priority],
+    // Only for teams that use Priority (Settings > Workflow); otherwise it's a default nobody chose.
+    config?.usePriority && item.priority != null && ['Priority', <PriorityMenu item={item} />],
     ['Updated', <Tip content={new Date(item.changedDate).toLocaleString()}><span>{timeAgo(item.changedDate)} · {displayName(item.changedBy).split(' ')[0]}</span></Tip>],
   ].filter(Boolean);
   const unattached = item.driveLinks.filter((l) => !l.attachments.length && l.kind !== 'folder').length;

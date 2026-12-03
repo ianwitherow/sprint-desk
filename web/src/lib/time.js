@@ -151,9 +151,9 @@ export function useTimerActions() {
   const invalidate = useInvalidateTime();
   const start = useMutation({
     mutationFn: (b) => post('/api/timer/start', b),
-    onMutate: ({ key, meta }) =>
+    onMutate: ({ key, meta, start }) =>
       qc.setQueryData(['timer'], (old) => ({
-        timer: { key, start: new Date().toISOString() },
+        timer: { key, start: start || new Date().toISOString() },
         timers: [{ key, at: new Date().toISOString(), meta: meta || old?.timers?.find((t) => t.key === key)?.meta || null }, ...(old?.timers || []).filter((t) => t.key !== key)],
       })),
     onSettled: invalidate,
@@ -172,7 +172,13 @@ export function useTimerActions() {
   const discard = useMutation({ mutationFn: () => post('/api/timer/discard', {}), onSettled: invalidate });
   const snooze = useMutation({ mutationFn: () => post('/api/timer/snooze', {}), onSettled: invalidate });
   const shift = useMutation({ mutationFn: (ms) => post('/api/timer/shift', { ms }), onSettled: invalidate });
-  return { start, stop, discard, snooze, shift, remove };
+  // Moves the running timer's start; `restore` (Undo) puts back a run the move had trimmed.
+  const startAt = useMutation({
+    mutationFn: (b) => post('/api/timer/start-at', b),
+    onMutate: ({ start }) => qc.setQueryData(['timer'], (old) => (old?.timer ? { ...old, timer: { ...old.timer, start } } : old)),
+    onSettled: invalidate,
+  });
+  return { start, stop, discard, snooze, shift, remove, startAt };
 }
 
 /** Hours logged this week per row key, for chips on the tray. */

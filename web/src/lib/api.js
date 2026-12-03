@@ -140,6 +140,31 @@ export function useSetAssignee() {
   });
 }
 
+/** Changes Priority, showing it right away; the refetch settles anything that failed. */
+export function useSetPriority() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, priority }) => api(`/api/workitem/${id}/priority`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ priority }) }),
+    onMutate: async ({ id, priority }) => {
+      await qc.cancelQueries({ queryKey: ['sprint'] });
+      const sprints = qc.getQueriesData({ queryKey: ['sprint'] });
+      const detail = qc.getQueryData(['workitem', id]);
+      qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old ? { ...old, items: old.items.map((i) => (i.id === id ? { ...i, priority } : i)) } : old));
+      if (detail) qc.setQueryData(['workitem', id], { ...detail, priority });
+      return { sprints, detail };
+    },
+    onError: (_e, { id }, ctx) => {
+      ctx?.sprints?.forEach(([key, data]) => qc.setQueryData(key, data));
+      if (ctx?.detail) qc.setQueryData(['workitem', id], ctx.detail);
+    },
+    onSettled: (_d, _e, { id }) => {
+      qc.invalidateQueries({ queryKey: ['workitem', id] });
+      qc.invalidateQueries({ queryKey: ['sprint'] });
+      qc.invalidateQueries({ queryKey: ['items'] });
+    },
+  });
+}
+
 export function useSetState() {
   const qc = useQueryClient();
   return useMutation({

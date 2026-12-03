@@ -62,10 +62,10 @@ export function IterationMenu({ item }) {
       { id: item.id, to, team },
       {
         onSuccess: (r) => {
-          if (start && flyTo) flyTo({ from: start, targetKey: to === 'current' ? current.id : 'backlog', item, verb: to === 'current' ? 'Added' : 'Moved' });
+          const trip = start && flyTo ? flyTo({ from: start, targetKey: to === 'current' ? current.id : 'backlog', item, verb: to === 'current' ? 'Added' : 'Moved' }) : null;
           record(
             `Moved #${item.id} to ${r.label}`,
-            { undo: () => move.mutate({ id: item.id, to: from, team }), redo: () => move.mutate({ id: item.id, to, team }) },
+            { undo: () => (trip?.back(), move.mutate({ id: item.id, to: from, team })), redo: () => (trip?.again(), move.mutate({ id: item.id, to, team })) },
             { title: `#${item.id} moved to ${r.label}`, description: item.title },
           );
         },

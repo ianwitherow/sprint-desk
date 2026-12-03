@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { motion, useReducedMotion } from 'motion/react';
@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { api } from '../lib/api.js';
 import { record } from '../lib/undo.js';
 import { cx, fmtDate, sprintRels } from '../lib/util.js';
+import { priorityLabel } from '../lib/priority.js';
 import { childrenMap, isDone, stateInfo } from '../lib/workitems.js';
 import { quickStates, workflowColumns } from '../lib/workflow.js';
 import { isItemDrag, readDrag } from './FocusTray.jsx';
@@ -163,11 +164,11 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
       const mainItems = done.filter((i) => pickedIds.includes(i.id));
       // The card shows what was picked, or for an Epic or Feature, the work that moved in its place.
       const shown = mainItems.length ? mainItems : done;
-      if (origin) flyTo?.({ from: origin, targetKey: target.key, item: shown.length === 1 ? shown[0] : null, count: shown.length, verb: 'Moved' });
+      const trip = origin ? flyTo?.({ from: origin, targetKey: target.key, item: shown.length === 1 ? shown[0] : null, count: shown.length, verb: 'Moved' }) : null;
       const direct = done.length - along;
       record(
         `Moved ${plural(done.length, 'item')} to ${where}`,
-        { undo: () => go(done, (i) => from.get(i.id)), redo: () => go(done, () => target.to) },
+        { undo: () => (trip?.back(), go(done, (i) => from.get(i.id))), redo: () => (trip?.again(), go(done, () => target.to)) },
         expanded.length && !direct
           ? {
               title: `Moved the open work under ${under} to ${where}`,
@@ -200,6 +201,29 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
         `Moved ${plural(done.length, 'item')} to ${state}`,
         { undo: () => go(done, (i) => from.get(i.id)), redo: () => go(done, () => state) },
         { title: `Moved ${plural(done.length, 'item')} to ${state}`, description: failureNote(failed) },
+      );
+    },
+    [byId, qc, run],
+  );
+
+  // Items without a Priority field (null) are left out.
+  const setPriority = useCallback(
+    async (pickedIds, priority) => {
+      const list = pickedIds.map((id) => byId.get(id)).filter((i) => i && i.priority != null && i.priority !== priority);
+      if (!list.length) return toast(`Already priority ${priority}`);
+      const from = new Map(list.map((i) => [i.id, i.priority]));
+      const show = (map) => qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old ? { ...old, items: old.items.map((i) => (map.has(i.id) ? { ...i, priority: map.get(i.id) } : i)) } : old));
+      const go = (items, pick) => {
+        show(new Map(items.map((i) => [i.id, pick(i)])));
+        return run(items.map((i) => ({ id: i.id, fn: () => post(`/api/workitem/${i.id}/priority`, { priority: pick(i) }) })));
+      };
+      const failed = await go(list, () => priority);
+      const done = list.filter((i) => !failed.some((f) => f.id === i.id));
+      if (!done.length) return toast.error(`Couldn't change the priority of ${plural(list.length, 'item')}`, { description: failed[0]?.error });
+      record(
+        `Set ${plural(done.length, 'item')} to priority ${priority}`,
+        { undo: () => go(done, (i) => from.get(i.id)), redo: () => go(done, () => priority) },
+        { title: `Set ${plural(done.length, 'item')} to priority ${priority}, ${priorityLabel(priority).toLowerCase()}`, description: failureNote(failed) },
       );
     },
     [byId, qc, run],
@@ -247,19 +271,23 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
       states,
       moveTo,
       setState,
+      setPriority,
+      hasPriority: selected.some((i) => i.priority != null),
       assign,
       copy,
       pinNext: () => pinMany(ids, 'next'),
       selectAll: () => setChecked(new Set(rows.filter((r) => r.item.inSprint).map((r) => r.item.id))),
       clear: () => setChecked(new Set()),
     }),
-    [ids, rows, checked, targets, dropTargets, states, moveTo, setState, assign, copy, pinMany, setChecked],
+    [ids, rows, checked, targets, dropTargets, states, moveTo, setState, setPriority, selected, assign, copy, pinMany, setChecked],
   );
 }
 
-function BarButton({ icon: Icon, children, ...props }) {
+// forwardRef: the State, Assign and Move to menus anchor to this button; without the ref their popups opened off screen.
+const BarButton = forwardRef(function BarButton({ icon: Icon, children, ...props }, ref) {
   return (
     <button
+      ref={ref}
       type="button"
       className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium whitespace-nowrap text-ink-2 transition-colors hover:bg-hover hover:text-ink data-[state=open]:bg-hover data-[state=open]:text-ink"
       {...props}
@@ -268,7 +296,7 @@ function BarButton({ icon: Icon, children, ...props }) {
       {children}
     </button>
   );
-}
+});
 
 function MoveMenu({ bulk }) {
   const [open, setOpen] = useState(false);
@@ -276,10 +304,11 @@ function MoveMenu({ bulk }) {
     <MenuPopover open={open} onOpenChange={setOpen} heading="Move to" align="center" trigger={<BarButton icon={CalendarDays}>Move to</BarButton>}>
       {bulk.targets.map((t) => {
         const Icon = targetIcon(t);
+        const current = t.rel === 'current';
         return (
           <MenuItem
             key={t.key}
-            icon={<Icon size={15} className="shrink-0 text-ink-3" />}
+            icon={<Icon size={15} className={cx('shrink-0', current ? 'text-accent-text' : 'text-ink-3')} />}
             hint={t.disabled ? 'Viewing now' : [t.rel, t.hint].filter(Boolean).join(' · ')}
             disabled={t.disabled}
             onClick={(e) => {
@@ -288,7 +317,8 @@ function MoveMenu({ bulk }) {
               bulk.moveTo(bulk.ids, t, { from });
             }}
           >
-            {t.label}
+            {/* The current sprint stands out a little. */}
+            <span className={current ? 'font-semibold' : undefined}>{t.label}</span>
           </MenuItem>
         );
       })}
@@ -381,8 +411,14 @@ export function BulkBar({ bulk }) {
 
 // The zone's body language: it leans in under a dragged row, opens up just before a flying card arrives, then gulps
 // it (squash flat, rebound tall, settle).
-export const zoneMotion = ({ over, aim, landed, caught, reduce }) => {
+export const zoneMotion = ({ over, aim, landed, caught, source, reduce }) => {
   if (reduce) return { animate: { scaleX: 1, scaleY: 1 }, transition: { duration: 0 } };
+  // Undo: the card pops back out of this zone as the panel settles (the gulp, played the other way).
+  if (source)
+    return {
+      animate: { scaleX: [1, 1.07, 0.97, 1], scaleY: [1, 0.9, 1.04, 1] },
+      transition: { delay: 0.3, duration: 0.45, times: [0, 0.3, 0.65, 1], ease: 'easeOut' },
+    };
   // A drop gets a smaller thank-you than a fly-in: a quick waggle, wide then tall, settling down.
   if (caught)
     return {
@@ -431,17 +467,17 @@ function RelBadge({ rel, small, className }) {
   );
 }
 
-function DropZone({ target, onDrop, aim, landed, caught, wide }) {
+function DropZone({ target, onDrop, aim, landed, caught, source, wide }) {
   const [over, setOver] = useState(false);
   const reduce = useReducedMotion();
   const Icon = targetIcon(target);
-  const lit = over || aim;
+  const lit = over || aim || source;
   // The card arrives ~1.08s after the panel opens; the target fills in about a third of a second before that.
   const warm = useWarm(aim);
   return (
     <motion.div
       data-drop-key={target.key}
-      {...zoneMotion({ over, aim, landed, caught, reduce })}
+      {...zoneMotion({ over, aim, landed, caught, source, reduce })}
       onDragOver={(e) => {
         if (!onDrop || target.disabled || !isItemDrag(e)) return;
         e.preventDefault();
@@ -459,7 +495,7 @@ function DropZone({ target, onDrop, aim, landed, caught, wide }) {
       className={cx(
         'relative flex items-center gap-2.5 rounded-lg border px-3 py-2.5 transition-colors duration-300',
         wide && 'w-[200px] min-w-0 shrink',
-        landed || caught || warm ? 'border-accent-text bg-accent-soft' : lit ? 'border-dashed border-accent-text bg-accent-soft/60' : 'border-dashed',
+        landed || caught || warm || source ? 'border-accent-text bg-accent-soft' : lit ? 'border-dashed border-accent-text bg-accent-soft/60' : 'border-dashed',
         !lit && !landed && !caught && (target.disabled ? 'border-line opacity-45' : 'border-line-strong'),
       )}
     >
@@ -501,7 +537,7 @@ function DropZone({ target, onDrop, aim, landed, caught, wide }) {
  * The panel under the sprint picker: drop targets while tree rows are dragged (onDrop), or, after something was added
  * or moved elsewhere, the sprints with the destination marked (aimKey) while a card flies in (landedKey on arrival).
  */
-export function SprintDropZones({ targets, heading, onDrop, aimKey, landedKey, caughtKey, horizontal = false }) {
+export function SprintDropZones({ targets, heading, onDrop, aimKey, landedKey, caughtKey, sourceKey, horizontal = false }) {
   return (
     <motion.div
       data-sprint-zones
@@ -520,7 +556,7 @@ export function SprintDropZones({ targets, heading, onDrop, aimKey, landedKey, c
       <div className={cx('text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase', horizontal ? 'w-[64px] shrink-0 px-1 leading-snug' : 'px-1 pb-2')}>{heading}</div>
       <div className={horizontal ? 'contents' : 'space-y-1.5'}>
         {targets.map((t) => (
-          <DropZone key={t.key} target={t} onDrop={onDrop} aim={t.key === aimKey} landed={t.key === landedKey} caught={t.key === caughtKey} wide={horizontal} />
+          <DropZone key={t.key} target={t} onDrop={onDrop} aim={t.key === aimKey} landed={t.key === landedKey} caught={t.key === caughtKey} source={t.key === sourceKey} wide={horizontal} />
         ))}
       </div>
     </motion.div>
@@ -538,18 +574,25 @@ const bezier = (a, b, c, d, t) => {
   return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
 };
 
+const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+
 /**
  * The flight as evenly timed keyframes along a curve. Motion eases each segment between keyframes separately, so a
  * path with one middle keyframe slowed to a near stop halfway; here the easing is applied once, to where along the
- * curve each frame sits, and the frames play linearly. The curve sweeps out to the side away from the target first,
- * then comes up and into it from that side, banking a little into the turn.
+ * curve each frame sits, and the frames play linearly. Each flight is a little different: it swings out to a random
+ * side by a random amount, rising, level or dipping as it goes, then comes up into the target, usually from that same
+ * side and now and then from the other (an S-curve), banking into its turns by a random amount.
  */
-function flightPath(sx, sy, ex, ey, land) {
+function flightPath(sx, sy, ex, ey, land, start = 1.03) {
   const dist = Math.hypot(ex - sx, ey - sy);
-  const away = ex <= sx ? 1 : -1; // swing out on the side away from the target
-  const swing = Math.min(Math.max(dist * 0.28, 60), 200);
-  const c1 = { x: sx + away * swing, y: sy - swing * 0.15 };
-  const c2 = { x: ex + away * swing * 1.1, y: ey + swing * 0.55 };
+  const side = Math.random() < 0.5 ? 1 : -1;
+  const back = Math.random() < 0.25 ? -side : side;
+  const swing = Math.min(Math.max(dist * 0.28, 60), 200) * rand(0.7, 1.35);
+  // Keep the curve's pull on screen, so a wide swing can't carry the card off the edge.
+  const onScreen = (x) => Math.min(Math.max(x, 8), window.innerWidth - CARD_W - 8);
+  const c1 = { x: onScreen(sx + side * swing * rand(0.6, 1.2)), y: sy - swing * rand(-0.15, 0.45) };
+  const c2 = { x: onScreen(ex + back * swing * rand(0.8, 1.3)), y: ey + swing * rand(0.35, 0.8) };
+  const bank = rand(6, 12);
   const N = 32;
   const x = [];
   const y = [];
@@ -558,11 +601,11 @@ function flightPath(sx, sy, ex, ey, land) {
     const t = easeInOutCubic(k / N);
     x.push(bezier(sx, c1.x, c2.x, ex, t));
     y.push(bezier(sy, c1.y, c2.y, ey, t));
-    scale.push(1.03 + (land - 1.03) * t);
+    scale.push(start + (land - start) * t);
   }
   // Bank with the horizontal speed, levelling out on arrival.
   const step = Math.max(...x.slice(1).map((v, k) => Math.abs(v - x[k])), 1);
-  const rotate = x.map((v, k) => (k === 0 || k === N ? 0 : Math.max(-9, Math.min(9, ((x[k + 1] - x[k - 1]) / (2 * step)) * 9))));
+  const rotate = x.map((v, k) => (k === 0 || k === N ? 0 : Math.max(-bank, Math.min(bank, ((x[k + 1] - x[k - 1]) / (2 * step)) * bank))));
   return { x, y, scale, rotate, times: x.map((_, k) => k / N) };
 }
 
@@ -574,39 +617,65 @@ function flightPath(sx, sy, ex, ey, land) {
  *   swallow  it squishes flat into the target as the target gulps it (onLand starts the gulp)
  * With reduced motion it skips straight to the landing.
  */
+/**
+ * Undo's way back: the item's row if it's in the list again and on screen, else the spot the flight left from, when
+ * that's still on screen. Null skips the animation.
+ */
+function backRect(flight) {
+  // `from` can be a point (where the right-click was), with no size.
+  const visible = (r) => !!r && r.top + (r.height || 0) >= 0 && r.top <= window.innerHeight && r.left <= window.innerWidth && r.left + (r.width || 0) >= 0;
+  const row = flight.item && document.querySelector(`[data-id="${CSS.escape(String(flight.item.id))}"]`)?.getBoundingClientRect();
+  if (row?.width && visible(row)) return row;
+  return visible(flight.from) ? flight.from : null;
+}
+
+/**
+ * Forward (`flight.reverse` unset): lift, fly into the sprint, swallowed as the sprint gulps it (onLand starts the
+ * gulp). Reverse (Undo): the card pops back out of that sprint, flies home along its own curve, and settles where it
+ * came from (onLand when done).
+ */
 export function FlightCard({ flight, onLand }) {
   const reduce = useReducedMotion();
+  const rev = !!flight.reverse;
   const [to, setTo] = useState(null);
-  const [phase, setPhase] = useState('lift');
+  const [home, setHome] = useState(null);
+  const [phase, setPhase] = useState(rev ? 'wait' : 'lift');
   useEffect(() => {
     // The panel takes ~240ms to slide in; aim once it has settled.
     const t = setTimeout(() => {
       // flight.selector: a different landing spot (the sprint pane's card) than the panel under the picker.
       const el = document.querySelector(flight.selector || `[data-drop-key="${CSS.escape(String(flight.targetKey))}"]`);
-      if (el && !reduce) {
+      const back = rev ? backRect(flight) : null;
+      if (el && !reduce && (!rev || back)) {
         setTo(el.getBoundingClientRect());
-        setPhase('fly');
+        if (rev) setHome(back);
+        setPhase(rev ? 'emerge' : 'fly');
       } else onLand();
     }, 280);
     return () => clearTimeout(t);
   }, [flight]);
-  const f = flight.from;
+  const f = rev ? home || flight.from : flight.from;
   const sx = Math.min(Math.max(f.left + f.width / 2 - CARD_W / 2, 8), window.innerWidth - CARD_W - 8);
   const sy = f.top + f.height / 2 - CARD_H / 2;
   const ex = to ? to.left + to.width / 2 - CARD_W / 2 : sx;
   const ey = to ? to.top + to.height / 2 - CARD_H / 2 : sy;
   // Arrive just smaller than the target, so it visibly drops into it.
   const land = to ? Math.min(0.82, (to.width - 28) / CARD_W, (to.height - 10) / CARD_H) : 1;
-  const path = useMemo(() => (to ? flightPath(sx, sy - LIFT, ex, ey, land) : null), [to]);
-  if (reduce) return null;
+  const path = useMemo(() => (to ? (rev ? flightPath(ex, ey, sx, sy, 1, land) : flightPath(sx, sy - LIFT, ex, ey, land)) : null), [to]);
+  if (reduce || (rev && phase === 'wait')) return null;
   const flyTiming = (delay) => ({ duration: FLY_SECONDS, delay, ease: 'linear', times: path.times });
   // The card scales with scaleX/scaleY only (Motion multiplies `scale` into them), so it can squish when swallowed.
   const card = {
     // Rises for the whole wait, so it's still moving when the flight takes over.
     lift: { animate: { x: sx, y: sy - LIFT, scaleX: 1.03, scaleY: 1.03, rotate: 0, opacity: 1 }, transition: { duration: 0.28, ease: 'easeOut' } },
+    // Undo: unsquishes out of the sprint it went into.
+    emerge: { animate: { x: ex, y: ey, scaleX: land, scaleY: land, rotate: 0, opacity: 1 }, transition: { duration: 0.24, ease: [0.2, 0.8, 0.3, 1] } },
     fly: path && { animate: { x: path.x, y: path.y, scaleX: path.scale, scaleY: path.scale, rotate: path.rotate, opacity: 1 }, transition: flyTiming(0) },
     swallow: { animate: { x: ex, y: ey, scaleX: land * 0.6, scaleY: 0.08, rotate: 0, opacity: 0 }, transition: { duration: 0.18, ease: [0.55, 0, 1, 0.45] } },
+    // Undo: back where it came from, it sinks in and fades.
+    settle: { animate: { x: sx, y: sy + 3, scaleX: 0.98, scaleY: 0.98, rotate: 0, opacity: 0 }, transition: { duration: 0.32, ease: 'easeOut' } },
   }[phase];
+  const initial = rev ? { x: ex, y: ey, scaleX: land * 0.6, scaleY: 0.08, opacity: 0 } : { x: sx, y: sy + 6, scaleX: 0.92, scaleY: 0.92, opacity: 0 };
   return createPortal(
     <>
       {/* Two faint copies a beat behind make a short trail while it flies; they fade out before it lands. */}
@@ -621,7 +690,7 @@ export function FlightCard({ flight, onLand }) {
             aria-hidden
             className="pointer-events-none fixed top-0 left-0 z-[199] rounded-lg border border-accent-text/60 bg-accent-soft"
             style={{ width: CARD_W, height: CARD_H }}
-            initial={{ x: sx, y: sy - LIFT, scaleX: 1.03, scaleY: 1.03, opacity: 0 }}
+            initial={{ x: path.x[0], y: path.y[0], scaleX: path.scale[0], scaleY: path.scale[0], opacity: 0 }}
             animate={{ x: path.x, y: path.y, scaleX: path.scale, scaleY: path.scale, rotate: path.rotate, opacity: path.times.map((t) => (t < 0.8 ? g.opacity : g.opacity * (1 - (t - 0.8) / 0.2))) }}
             transition={flyTiming(g.delay)}
           />
@@ -630,11 +699,14 @@ export function FlightCard({ flight, onLand }) {
         aria-hidden
         className="pointer-events-none fixed top-0 left-0 z-[200] flex items-center gap-2 rounded-lg border border-accent-text/50 bg-raised px-3 text-[13px] text-ink shadow-2xl shadow-black/30"
         style={{ width: CARD_W, height: CARD_H }}
-        initial={{ x: sx, y: sy + 6, scaleX: 0.92, scaleY: 0.92, opacity: 0 }}
+        initial={initial}
         animate={card.animate}
         transition={card.transition}
         onAnimationComplete={() => {
+          if (phase === 'emerge') return setPhase('fly');
+          if (phase === 'settle') return onLand();
           if (phase !== 'fly') return;
+          if (rev) return setPhase('settle');
           setPhase('swallow');
           onLand();
         }}

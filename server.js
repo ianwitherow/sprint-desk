@@ -164,7 +164,7 @@ async function rowMeta(key, meta) {
   };
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'usePriority', 'finishStates'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /**
@@ -706,6 +706,11 @@ const routes = [
   ],
   ["POST", /^\/api\/timer\/discard$/, () => timesheet.discardTimer()],
   [
+    "POST",
+    /^\/api\/timer\/start-at$/,
+    async (req) => timesheet.setTimerStart(await json(req)),
+  ],
+  [
     "GET",
     /^\/api\/items$/,
     (req, url) => {
@@ -881,6 +886,15 @@ const routes = [
       const { to } = await json(req);
       if (typeof to !== "string") throw new AdoError(400, 'to must be a uniqueName, or "" to unassign');
       return ado().setAssignee(Number(m[1]), to.trim().slice(0, 256));
+    },
+  ],
+  [
+    "POST",
+    /^\/api\/workitem\/(\d+)\/priority$/,
+    async (req, url, m) => {
+      const { priority } = await json(req);
+      if (![1, 2, 3, 4].includes(priority)) throw new AdoError(400, "priority must be 1, 2, 3 or 4");
+      return ado().setPriority(Number(m[1]), priority);
     },
   ],
   [

@@ -80,6 +80,17 @@ function isClipped(el) {
 }
 
 const TEXT_DELAY = 500;
+// Tooltips open on focus only when it comes from the keyboard (Tab). Popups and menus move focus by themselves as they
+// open and close (to their first button, or back to the one that opened them), and that shouldn't pop a tooltip.
+const keyboardFocusOnly = (e) => {
+  let keyboard = true;
+  try {
+    keyboard = e.target.matches(':focus-visible');
+  } catch {
+    // An older browser without :focus-visible keeps the usual behavior.
+  }
+  if (!keyboard) e.preventDefault();
+};
 const ICON_DELAY = 1000;
 const CLAMP = { 2: 'line-clamp-2', 3: 'line-clamp-3' };
 
@@ -97,7 +108,7 @@ export const Truncate = forwardRef(function Truncate({ as: Tag = 'span', lines, 
   };
   return (
     <RTooltip.Root delayDuration={TEXT_DELAY} open={text != null} onOpenChange={(o) => setText(o && own.current && isClipped(own.current) ? (tip ?? own.current.textContent.trim()) : null)}>
-      <RTooltip.Trigger asChild>
+      <RTooltip.Trigger asChild onFocus={keyboardFocusOnly}>
         <Tag ref={setRef} className={cx(CLAMP[lines] || 'truncate', className)} {...props}>
           {children}
         </Tag>
@@ -116,7 +127,9 @@ export function Tip({ content, children, side = 'top', icon = false, delay = ico
   if (!content) return children;
   return (
     <RTooltip.Root delayDuration={delay}>
-      <RTooltip.Trigger asChild>{children}</RTooltip.Trigger>
+      <RTooltip.Trigger asChild onFocus={keyboardFocusOnly}>
+        {children}
+      </RTooltip.Trigger>
       <RTooltip.Portal>
         <RTooltip.Content
           side={side}
@@ -235,11 +248,14 @@ export const IconButton = forwardRef(function IconButton({ label, className, chi
   );
 });
 
-export function Chip({ on, onClick, children, tone = 'accent', count }) {
+// forwardRef and the rest of the props: a Tip around a Chip anchors to it and listens for hover through them.
+export const Chip = forwardRef(function Chip({ on, onClick, children, tone = 'accent', count, ...props }, ref) {
   return (
     <button
+      ref={ref}
       type="button"
       aria-pressed={on}
+      {...props}
       onClick={onClick}
       className={cx(
         'inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium transition-all',
@@ -257,7 +273,7 @@ export function Chip({ on, onClick, children, tone = 'accent', count }) {
       )}
     </button>
   );
-}
+});
 
 export function SectionLabel({ children, className, right }) {
   return (

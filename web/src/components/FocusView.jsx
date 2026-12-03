@@ -8,12 +8,12 @@ import { CommentText, KIND, kindOf, whoName } from './Feed.jsx';
 import { fmtElapsed, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
 import { cx, displayName, firstName, fmtDate, load, save, timeAgo } from '../lib/util.js';
 import { isDone, stateInfo } from '../lib/workitems.js';
-import { columnColor, columnIndex, targetState, workflowColumns } from '../lib/workflow.js';
+import { columnColor, columnIndex, finishState, targetState, workflowColumns } from '../lib/workflow.js';
 import { buildCards, hashColor } from './SprintBoard.jsx';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
 import { CommitMessage, RefText } from './PushFeed.jsx';
 import { SprintLink } from './SprintHeader.jsx';
-import { LogHours, useTimerControl } from './Time.jsx';
+import { LogHours, StartEarlier, StartedAt, useTimerControl } from './Time.jsx';
 import { Avatar, CopyId, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ColumnMenu, ItemContextMenu } from './ItemContextMenu.jsx';
 import { EntryEditor, SOURCES, range } from './EntryLog.jsx';
@@ -128,19 +128,24 @@ function TodayEntries({ itemId }) {
   );
 }
 
-/** "Mark done" with a menu to move the item to any workflow column instead; the default is set in Settings. */
+/**
+ * "Mark done": moves the item to its type's finished state (Settings > Workflow), with a menu to move it to any
+ * workflow column instead.
+ */
 function FinishButton({ item, onDone }) {
   const { types, config } = useApp();
   const [open, setOpen] = useState(false);
   const columns = workflowColumns(config, types);
-  const set = columns.findIndex((c) => c.name === config.focusFinishColumn);
-  const main = set >= 0 ? set : columns.length - 1;
+  const finish = finishState(config, types, item.type);
+  const main = finish ? columnIndex(columns, { type: item.type, state: finish }, types) : -1;
   const current = columnIndex(columns, item, types);
-  const label = main === columns.length - 1 ? 'Mark done' : `Move to ${columns[main]?.name}`;
+  // A finished state that isn't a completed one (Resolved, say) is named, so the button says what it will do.
+  const completed = types?.[item.type]?.states?.[finish]?.category === 'Completed';
+  const label = !finish || completed ? 'Mark done' : `Move to ${finish}`;
   const base = 'glass inline-flex h-11 items-center border border-hero-ink/30 text-[14px] font-medium transition-colors';
   return (
     <div className="flex">
-      <button type="button" onClick={() => onDone(main)} className={cx(base, 'gap-2 rounded-l-xl border-r-0 px-4')}>
+      <button type="button" onClick={() => onDone(null)} className={cx(base, 'gap-2 rounded-l-xl border-r-0 px-4')}>
         <Check size={15} /> {label}
       </button>
       <Popover.Root open={open} onOpenChange={setOpen}>
@@ -215,7 +220,9 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stac
   const timer = useTimerControl();
   const key = itemKey(item.id);
   const running = timer?.isRunning(key);
-  const now = useNow(running);
+  // A clock running on something else (Now changed without moving it).
+  const other = !running && timer?.timer ? timer.timer : null;
+  const now = useNow(running || !!other);
   const elapsed = running ? fmtElapsed(now - new Date(timer.timer.start).getTime()) : '0:00:00';
   const [h, m, s] = elapsed.split(':').length === 3 ? elapsed.split(':') : ['0', ...elapsed.split(':')];
   const clock = `${h.padStart(2, '0')}:${m.padStart(2, '0')}:${(s || '00').padStart(2, '0')}`;
@@ -270,10 +277,26 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stac
           </span>
         )}
       </div>
+      {other && (
+        <div className="relative mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-spot/40 bg-hero-ink/[0.04] px-3.5 py-2.5 text-[13px]">
+          <span className="live-dot size-2 shrink-0 rounded-full bg-spot" />
+          <span className="min-w-0 flex-1">
+            The clock is still running on <span className="font-semibold">{timer.titleFor(other.key)}</span>
+            <span className="ml-1.5 font-mono text-[12px] opacity-70 tabular-nums">{fmtElapsed(now - new Date(other.start).getTime())}</span>
+          </span>
+          <button type="button" onClick={() => timer.startTimer(key, rowMeta(item))} className="h-8 rounded-lg bg-spot px-3 text-[12.5px] font-semibold text-spot-ink transition-opacity hover:opacity-90">
+            Switch to this
+          </button>
+          <button type="button" onClick={timer.stopTimer} className="h-8 rounded-lg border border-hero-ink/30 px-3 text-[12.5px] font-medium transition-colors hover:bg-hero-ink/[0.06]">
+            Stop it
+          </button>
+        </div>
+      )}
       <div className="relative mt-6 flex flex-wrap items-end gap-x-4 gap-y-4 border-t border-hero-ink/15 pt-5">
         <div className="mr-auto">
           <div className={cx('font-mono text-[52px] leading-none tracking-tight tabular-nums', !running && 'opacity-80')}>{clock}</div>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            {running && <StartedAt className="text-[12px] opacity-70 hover:opacity-100" />}
             <button type="button" onClick={onShowLog} className="text-[12px] opacity-70 hover:underline hover:opacity-100">
               {fmtHours(weekHours)}h logged this week
             </button>
@@ -281,14 +304,24 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stac
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => timer?.toggle(key, rowMeta(item))}
-          className="inline-flex h-11 items-center gap-2 rounded-xl bg-spot px-5 text-[14px] font-semibold text-spot-ink transition-opacity hover:opacity-90"
-        >
-          {running ? <Square size={15} className="fill-current" /> : <Play size={15} className="fill-current" />}
-          {running ? 'Stop clock' : 'Start clock'}
-        </button>
+        <span className="inline-flex">
+          <button
+            type="button"
+            onClick={() => timer?.toggle(key, rowMeta(item))}
+            className={cx('inline-flex h-11 items-center gap-2 bg-spot px-5 text-[14px] font-semibold text-spot-ink transition-opacity hover:opacity-90', running ? 'rounded-xl' : 'rounded-l-xl')}
+          >
+            {running ? <Square size={15} className="fill-current" /> : <Play size={15} className="fill-current" />}
+            {running ? 'Stop clock' : 'Start clock'}
+          </button>
+          {/* Already working on it? Start the clock from when you began. */}
+          {!running && (
+            <StartEarlier rowKey={key} meta={rowMeta(item)}>
+              <button type="button" aria-label="Start from an earlier time" className="inline-flex h-11 items-center rounded-r-xl border-l border-spot-ink/20 bg-spot px-2.5 text-spot-ink transition-opacity hover:opacity-90">
+                <ChevronDown size={15} />
+              </button>
+            </StartEarlier>
+          )}
+        </span>
         <LogHours targets={[{ key, label: item.title, title: item.title, meta: rowMeta(item) }]} weekHours={weekHours}>
           <button type="button" className="glass h-11 rounded-xl border border-hero-ink/30 px-4 text-[14px] font-medium transition-colors">
             Log time
@@ -1091,17 +1124,14 @@ function TeamFeed({ repo }) {
 export function FocusView({ items, iteration, currentSprint, onIteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, repo, onOpen, onFocus: swapIn, nowAdded, onDone: markDone }) {
   const { types, config, me, unpin, pin } = useApp();
   const timer = useTimerControl();
-  // Starting something swaps it into Now; a running clock moves with it, logging the time so far to the old item.
-  const onFocus = (id) => {
-    swapIn(id);
-    const item = lookupItem(id).item;
-    if (timer?.timer && item && !timer.isRunning(itemKey(id))) timer.startTimer(itemKey(id), rowMeta(item));
-  };
-  // From the "Now is empty" card, starting an item also starts its clock.
+  // Changing what's in Now leaves the timer alone: a clock running on something else says so on the Now card, which
+  // offers to switch it over or stop it.
+  const onFocus = (id) => swapIn(id);
+  // From the "Now is empty" card, starting an item also starts its clock, unless one is running on something else.
   const startNow = (id) => {
     swapIn(id);
     const item = lookupItem(id).item;
-    if (item && !timer?.isRunning(itemKey(id))) timer?.startTimer(itemKey(id), rowMeta(item));
+    if (item && !timer?.timer) timer?.startTimer(itemKey(id), rowMeta(item));
   };
   const onDone = (item, colIdx) => {
     if (timer?.isRunning(itemKey(item.id))) timer.stopTimer();

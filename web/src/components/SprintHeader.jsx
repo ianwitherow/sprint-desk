@@ -164,8 +164,9 @@ export function SprintHeader({ team, iteration, stats, scopeLabel, collapsed = f
     iteration.timeFrame === 'backlog' ? 'Open work not in any sprint' : !iteration.startDate ? 'Iteration' : { current: 'Current sprint', past: 'Past sprint' }[iteration.timeFrame] || 'Upcoming sprint';
   return (
     <div className="animate-rise">
-      <div className="flex min-w-0 items-center gap-3">
-        {iteration.timeFrame === 'current' && <span className="live-dot size-1.5 shrink-0 rounded-full bg-accent" />}
+      {/* Baseline-aligned: the small caps sit on the title's baseline instead of floating at its middle. */}
+      <div className="flex min-w-0 items-baseline gap-3">
+        {iteration.timeFrame === 'current' && <span className="live-dot size-1.5 shrink-0 self-center rounded-full bg-accent" />}
         <h1 className="shrink-0 font-display text-[22px] leading-tight font-medium tracking-[-0.01em] text-ink">
           <SprintLink team={team} iteration={iteration} />
         </h1>
@@ -179,7 +180,7 @@ export function SprintHeader({ team, iteration, stats, scopeLabel, collapsed = f
           )}
         </span>
         {onToggle && (
-          <IconButton label={collapsed ? 'Show your work and Desk' : 'Hide your work and Desk for more room'} className="ml-auto size-7" onClick={onToggle}>
+          <IconButton label={collapsed ? 'Show your work and Desk' : 'Hide your work and Desk for more room'} className="ml-auto size-7 self-center" onClick={onToggle}>
             {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
           </IconButton>
         )}

@@ -1,3 +1,4 @@
+import { isNiceToHave } from './priority.js';
 import { columnIndex } from './workflow.js';
 import { BookOpen, Bug, ClipboardCheck, Crown, Target, Trophy, TriangleAlert } from 'lucide-react';
 
@@ -100,6 +101,7 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
     if (filters.group && groupKey(groupNodeOf(item, byId)) !== filters.group) return false;
     if (!ignoreScope && !inScope(scope, item)) return false;
     if (filters.hideDone && isDone(types, item)) return false;
+    if (filters.hideNice && isNiceToHave(item, byId)) return false;
     if (filters.needsDrive && !item.driveLinks.some((l) => !l.attachments.length)) return false;
     if (text && !`${item.id} ${item.title} ${item.tags.join(' ')} ${item.assignedTo?.displayName || ''}`.toLowerCase().includes(text)) return false;
     return true;
@@ -159,7 +161,7 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
 const EMPTY_SET = new Set();
 
 export function isFiltering(filters) {
-  return filters.hideDone || filters.needsDrive || !!filters.group || filters.column != null || !!filters.text.trim();
+  return filters.hideDone || filters.hideNice || filters.needsDrive || !!filters.group || filters.column != null || !!filters.text.trim();
 }
 
 const CONTAINER_TYPES = new Set(['Epic', 'Feature']);

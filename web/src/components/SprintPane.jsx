@@ -7,6 +7,7 @@ import { cx, displayName, fmtDate, load, save } from '../lib/util.js';
 import { isDone, sprintStats, stateInfo, visibleRows } from '../lib/workitems.js';
 import { columnColor, columnIndex, workflowColumns } from '../lib/workflow.js';
 import { isDragFrom, readDrag } from './FocusTray.jsx';
+import { PriorityMark } from './Priority.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { useWarm, zoneMotion } from './Bulk.jsx';
 import { Avatar, Chip, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -290,6 +291,7 @@ function PaneRow({ row, types, flat, byId, lit, onOpen, onToggle, onDragRow }) {
               <TypeIcon type={item.type} size={10} tip={false} />
               <span className="wi-id shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.id}</span>
               <span className={cx('truncate', titleClass)}>{item.title}</span>
+              <PriorityMark item={item} />
             </span>
           </Tip>
         ) : (
@@ -297,6 +299,7 @@ function PaneRow({ row, types, flat, byId, lit, onOpen, onToggle, onDragRow }) {
             <TypeIcon type={item.type} size={10} />
             <span className="wi-id shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.id}</span>
             <Truncate className={titleClass}>{item.title}</Truncate>
+            <PriorityMark item={item} />
           </>
         )}
         {item.inSprint && !done && item.remainingWork > 0 && <span className="shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.remainingWork}h</span>}
@@ -313,7 +316,7 @@ function PaneRow({ row, types, flat, byId, lit, onOpen, onToggle, onDragRow }) {
  *
  * iteration: the sprint picked (App resolves `pick`); landed / caught: a card just flew in, or rows were just dropped.
  */
-export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, switcher, onOpen, onCollapse, onDragRow, onDropRows, onMove, aim, landed, caught }) {
+export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, switcher, onOpen, onCollapse, onDragRow, onDropRows, onMove, aim, landed, caught, released }) {
   const { types, config } = useApp();
   const reduce = useReducedMotion();
   const q = useSprint(team, iteration?.id);
@@ -495,14 +498,15 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
           <motion.div
             data-sprint-pane-card
             style={{ transformOrigin: 'center' }}
-            {...zoneMotion({ over, aim: false, landed, caught, reduce })}
+            {...zoneMotion({ over, aim: false, landed, caught, source: released, reduce })}
             className={cx(
               'rounded-xl border px-3.5 py-3 transition-colors duration-300',
-              landed || caught || warm ? 'border-accent-text bg-accent-soft' : over ? 'border-dashed border-accent-text bg-accent-soft/60' : 'border-line bg-raised/60',
+              landed || caught || warm || released ? 'border-accent-text bg-accent-soft' : over ? 'border-dashed border-accent-text bg-accent-soft/60' : 'border-line bg-raised/60',
             )}
           >
-            <div className="flex items-center gap-2">
-              {pick === 'current' ? <CalendarCheck size={15} className="text-accent-text" /> : <CalendarDays size={15} className="text-ink-3" />}
+            {/* Baseline-aligned, like the sprint header: the dates and days left sit on the name's baseline. */}
+            <div className="flex items-baseline gap-2">
+              {pick === 'current' ? <CalendarCheck size={15} className="self-center text-accent-text" /> : <CalendarDays size={15} className="self-center text-ink-3" />}
               <span className="font-display text-[17px] font-medium">{iteration.name}</span>
               <span className="text-[12px] text-ink-3">
                 {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
@@ -512,7 +516,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
             <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-sunken">
               <motion.div className="h-full rounded-full bg-accent" initial={false} animate={{ width: `${pct}%` }} transition={{ duration: 0.4 }} />
             </div>
-            <div className="mt-1.5 flex text-[11.5px] text-ink-3">
+            <div className="mt-1.5 flex items-baseline text-[11.5px] text-ink-3">
               {stats ? (
                 <>
                   <span>

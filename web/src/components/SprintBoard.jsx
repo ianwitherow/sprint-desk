@@ -7,6 +7,8 @@ import { cx, load, save } from '../lib/util.js';
 import { childrenMap, groupKey, groupNodeOf, inScope, isDone } from '../lib/workitems.js';
 import { columnColor, columnIndex, targetState, workflowColumns } from '../lib/workflow.js';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
+import { PriorityMark } from './Priority.jsx';
+import { isNiceToHave } from '../lib/priority.js';
 import { NewMark } from './Feed.jsx';
 import { Avatar, CopyId, IconButton, ItemLink, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
@@ -44,6 +46,7 @@ export function buildCards(items, { mode, types, scope, filters }) {
     if (!people.some((p) => inScope(scope, p))) continue;
     if (!matchesText(item, text) && !(mode === 'stories' && children.some((c) => matchesText(c, text)))) continue;
     if (filters.hideDone && isDone(types, item)) continue;
+    if (filters.hideNice && isNiceToHave(item, byId)) continue;
     if (filters.needsDrive && !item.driveLinks.some((l) => !l.attachments.length)) continue;
     cards.push({
       item,
@@ -97,6 +100,7 @@ function Card({ card, columns, col, onOpen, onMove, showOwner }) {
       <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         <TypeIcon type={item.type} size={11} />
         {item.state !== columns[col].states[0] && <StateLabel item={item} className="text-[11.5px]" />}
+        <PriorityMark item={item} />
         {card.progress && (
           <span className="font-mono text-[11px] text-ink-3">
             {card.progress.done}/{card.progress.total} tasks

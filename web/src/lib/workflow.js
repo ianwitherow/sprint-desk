@@ -33,6 +33,18 @@ export function targetState(column, item, types) {
   return column.states.find((s) => stateOf(types, item.type, s)) || null;
 }
 
+/**
+ * The state that means finished for a type: the one picked for it in Settings > Workflow, else the first of the old
+ * finish column's states (or the last column's) that the type has. The Now card's Mark done and the MCP both use it.
+ */
+export function finishState(config, types, type) {
+  const picked = config?.finishStates?.[type];
+  if (picked && stateOf(types, type, picked)) return picked;
+  const cols = workflowColumns(config, types);
+  const col = cols.find((c) => c.name === config?.focusFinishColumn) || cols.at(-1);
+  return col ? targetState(col, { type }, types) : null;
+}
+
 /** Index of the column an item sits in: the first that lists its state, else the last one holding its state's category. */
 export function columnIndex(columns, item, types) {
   const direct = columns.findIndex((c) => c.states.includes(item.state));

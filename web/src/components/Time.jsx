@@ -1,23 +1,39 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronDown, Play, Square, Timer as TimerIcon, X } from 'lucide-react';
+import { ChevronDown, Pencil, Play, Square, Timer as TimerIcon, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { DAY_LABELS, DAYS, fmtElapsed, fmtHours, recordLogged, slotOf, useAdjust, useEntries, useNow, useTimer, useTimerActions, useTimerList, weekOf } from '../lib/time.js';
 import { cx, load } from '../lib/util.js';
+import { record } from '../lib/undo.js';
 import { TimerCheckIn } from './TimerCheckIn.jsx';
 import { Button, IconButton, ItemLink, Tip, Truncate } from './ui.jsx';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
 
 const LONG_TIMER_HOURS = 10;
+const clock = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const pad = (n) => String(n).padStart(2, '0');
+const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmtDur = (ms) => {
+  const m = Math.max(0, Math.round(ms / 60000));
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+};
+/** A typed "14:05" as the latest such moment that isn't in the future: today, or yesterday if it's still to come. */
+function lastAt(value) {
+  const [h, m] = value.split(':').map(Number);
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  if (d.getTime() > Date.now()) d.setDate(d.getDate() - 1);
+  return d;
+}
 const TimerCtx = createContext(null);
 export const useTimerControl = () => useContext(TimerCtx);
 
 /** Owns the single running timer: start/stop, undo toasts, and the "left it running?" check. */
 export function TimerProvider({ enabled, titleFor, switchTargets = [], children }) {
   const timer = useTimer(enabled).data || null;
-  const { start, stop, discard, snooze, shift, remove } = useTimerActions();
+  const { start, stop, discard, snooze, shift, remove, startAt } = useTimerActions();
   const tick = useNow(!!timer, 15000);
   // Hides a check-in right away once answered, before the server's new check-in time arrives.
   const [answered, setAnswered] = useState(null);
@@ -36,13 +52,23 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
   };
   const elapsedHours = () => (timer ? (Date.now() - new Date(timer.start).getTime()) / 3600000 : 0);
 
-  const doStart = (key, meta) =>
+  // What a backdated start changed beyond the timer itself: time taken off the run before it, or where it had to stop.
+  const startNotes = (r) =>
+    [
+      r.trimmed?.hours > 0 && `Took ${fmtDur(r.trimmed.hours * 3600000)} off ${titleFor(r.trimmed.key)}, which was running then.`,
+      r.limit?.why === 'start' && `It can't start before ${clock(r.limit.at)}, when ${titleFor(r.limit.key)} started.`,
+      r.limit?.why === 'end' && `It can't start before ${clock(r.limit.at)}: ${titleFor(r.limit.key)} has hours set by hand up to then.`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  // `at` backdates the start ("I started 15 minutes ago").
+  const doStart = (key, meta, at) =>
     start.mutate(
-      { key, meta },
+      { key, meta, ...(at ? { start: at.toISOString() } : {}) },
       {
         onSuccess: (r) => {
           reportStopped(r.stopped);
-          toast('Timer started', { description: titleFor(key) });
+          toast('Timer started', { description: at ? [`${titleFor(key)}, from ${clock(r.timer.start)}.`, startNotes(r)].filter(Boolean).join(' ') : titleFor(key) });
         },
         onError: (e) => toast.error("Couldn't start the timer", { description: e.message }),
       },
@@ -53,12 +79,32 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
       onError: (e) => toast.error("Couldn't stop the timer", { description: e.message }),
     });
 
-  const startTimer = (key, meta) => {
+  const startTimer = (key, meta, at) => {
     if (timer && elapsedHours() > LONG_TIMER_HOURS) {
-      setConfirm({ hours: Math.round(elapsedHours() * 4) / 4, then: () => doStart(key, meta) });
+      setConfirm({ hours: Math.round(elapsedHours() * 4) / 4, then: () => doStart(key, meta, at) });
       return;
     }
-    doStart(key, meta);
+    doStart(key, meta, at);
+  };
+  // Moves the running timer's start, with Undo (which also gives back any time taken off the run before it).
+  const setStart = (date) => {
+    if (!timer) return;
+    const from = timer.start;
+    const again = (b) => startAt.mutateAsync(b).catch((e) => toast.error("Couldn't move the timer's start", { description: e.message }));
+    startAt.mutate(
+      { start: date.toISOString() },
+      {
+        onSuccess: (r) => {
+          const to = r.timer.start;
+          record(
+            `Moved the timer's start to ${clock(to)}`,
+            { undo: () => again({ start: from, restore: r.trimmed?.before }), redo: () => again({ start: to }) },
+            { title: `Timer started at ${clock(to)}`, description: startNotes(r) || titleFor(r.timer.key) },
+          );
+        },
+        onError: (e) => toast.error("Couldn't move the timer's start", { description: e.message }),
+      },
+    );
   };
   const stopTimer = () => {
     if (!timer) return;
@@ -111,9 +157,11 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
   const value = {
     due,
     timer,
+    titleFor,
     isRunning: (key) => timer?.key === key,
     startTimer,
     stopTimer,
+    setStart,
     toggle: (key, meta) => (timer?.key === key ? stopTimer() : startTimer(key, meta)),
     removeTimer: (key) =>
       remove.mutate(key, {
@@ -241,6 +289,117 @@ export function TimerButton({ rowKey, meta, compact = false, className }) {
   );
 }
 
+/**
+ * Picks when you really started: steps back from `base`, or a typed time (yesterday if that's still to come today).
+ * `onSet(date)` applies it.
+ */
+function StartEditor({ base, verb, suffix, note, onSet }) {
+  const [draft, setDraft] = useState(() => new Date(base));
+  const now = useNow(true, 15000);
+  const back = (min) => setDraft((d) => new Date(Math.max(d.getTime() - min * 60000, Date.now() - 24 * 3600000 + 60000)));
+  const yesterday = draft.toDateString() !== new Date(now).toDateString();
+  const chip = 'h-7 flex-1 rounded-md border border-line-strong font-mono text-[12px] text-ink-2 tabular-nums transition-colors hover:border-accent-text hover:text-accent-text';
+  return (
+    <form
+      className="w-[264px]"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSet(draft);
+      }}
+    >
+      <div className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">When did you start?</div>
+      <div className="mt-2 flex gap-1.5">
+        {[5, 15, 30, 60].map((m) => (
+          <button key={m} type="button" onClick={() => back(m)} className={chip}>
+            −{m < 60 ? `${m}m` : '1h'}
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 flex items-center gap-2">
+        <input
+          type="time"
+          value={hhmm(draft)}
+          onChange={(e) => e.target.value && setDraft(lastAt(e.target.value))}
+          aria-label="Start time"
+          className="h-8 rounded-lg border border-line-strong bg-panel px-2 font-mono text-[13px] outline-none focus:border-accent-text"
+        />
+        <span className="text-[12px] text-ink-3 tabular-nums">
+          {yesterday && 'yesterday · '}
+          {fmtDur(now - draft)} {suffix}
+        </span>
+      </div>
+      {note && <p className="mt-2 text-[11.5px] leading-relaxed text-ink-3">{note}</p>}
+      <Button variant="primary" size="sm" type="submit" className="mt-3 w-full justify-center">
+        {verb} {clock(draft)}
+      </Button>
+    </form>
+  );
+}
+
+const editorBox = 'z-[70] rounded-xl border border-line-strong bg-raised p-3 text-ink shadow-2xl shadow-black/25 data-[state=open]:animate-rise';
+
+/** "Started 9:42" by a running clock. Opens the editor to move the start, for when you began before pressing Start. */
+export function StartedAt({ className }) {
+  const ctl = useTimerControl();
+  const [open, setOpen] = useState(false);
+  if (!ctl?.timer) return null;
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Tip content="Started before you pressed Start? Change it">
+        <Popover.Trigger asChild>
+          <button type="button" className={cx('group/started inline-flex items-center gap-1 hover:underline', className)}>
+            Started {clock(ctl.timer.start)}
+            <Pencil size={10} className="opacity-50 group-hover/started:opacity-100" />
+          </button>
+        </Popover.Trigger>
+      </Tip>
+      <Popover.Portal>
+        <Popover.Content sideOffset={6} align="start" collisionPadding={16} onCloseAutoFocus={(e) => e.preventDefault()} className={editorBox}>
+          <StartEditor
+            key={ctl.timer.start}
+            base={ctl.timer.start}
+            verb="Set start to"
+            suffix="so far"
+            note="If another timer was running then, the overlap comes off it."
+            onSet={(d) => {
+              setOpen(false);
+              ctl.setStart(d);
+            }}
+          />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** Beside a Start button: start the clock from when you actually began. `children` is the trigger. */
+export function StartEarlier({ rowKey, meta, children }) {
+  const ctl = useTimerControl();
+  const [open, setOpen] = useState(false);
+  if (!ctl) return null;
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>{children}</Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content sideOffset={6} align="end" collisionPadding={16} onCloseAutoFocus={(e) => e.preventDefault()} className={editorBox}>
+          {open && (
+            <StartEditor
+              base={Date.now()}
+              verb="Start from"
+              suffix="ago"
+              note={ctl.timer ? 'The timer running now stops at that time instead.' : 'If another timer was running then, the overlap comes off it.'}
+              onSet={(d) => {
+                setOpen(false);
+                ctl.startTimer(rowKey, meta, d);
+              }}
+            />
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 /** Today's logged hours per row key, from this week's entries. */
 function useTodayHours() {
   const week = weekOf();
@@ -276,7 +435,8 @@ function TimerRow({ t, running, now, todayHours, titleFor }) {
         {item ? <ItemLink item={item} iconSize={9} className="text-[13px] font-medium text-ink" /> : <Truncate as="div" className="text-[13px] font-medium text-ink">{t.meta?.label || titleFor(t.key)}</Truncate>}
         <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-ink-3 tabular-nums">
           {running && <span className="text-accent-text">{fmtElapsed(now - new Date(ctl.timer.start).getTime())}</span>}
-          <span>{logged ? `${fmtHours(logged)}h logged today` : 'nothing logged today'}</span>
+          {running && <StartedAt className="font-sans hover:text-ink" />}
+          <span>{logged ? `${fmtHours(logged)}h logged today` : running ? '' : 'nothing logged today'}</span>
         </div>
       </div>
       <IconButton

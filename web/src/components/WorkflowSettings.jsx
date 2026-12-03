@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowDown, ArrowUp, Check, Plus, RotateCcw, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, RotateCcw, TriangleAlert, X } from 'lucide-react';
 import { useSaveConfig } from '../lib/api.js';
 import { cx } from '../lib/util.js';
-import { defaultColumns, targetState } from '../lib/workflow.js';
+import { columnIndex, defaultColumns, finishState, targetState } from '../lib/workflow.js';
 import { toast } from 'sonner';
-import { Button, IconButton, Truncate, useApp } from './ui.jsx';
+import { Button, IconButton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 
 const CATEGORY_ORDER = ['Proposed', 'InProgress', 'Resolved', 'Completed', 'Removed'];
 const CATEGORY_LABEL = { Proposed: 'Not started', InProgress: 'In progress', Resolved: 'Resolved', Completed: 'Completed', Removed: 'Removed' };
@@ -26,7 +26,9 @@ function useAllStates(types) {
   }, [types]);
 }
 
-function StatePicker({ column, groups, onToggle }) {
+/** Adds a state to a column. Only states no column has yet are offered: a state lives in one column. */
+function StatePicker({ groups, used, onToggle }) {
+  const open = groups.map((g) => ({ ...g, states: g.states.filter((s) => !used.has(s.name)) })).filter((g) => g.states.length);
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
@@ -36,11 +38,11 @@ function StatePicker({ column, groups, onToggle }) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="start" sideOffset={6} className="z-[80] max-h-[340px] w-[280px] overflow-y-auto rounded-xl border border-line-strong bg-raised p-1.5 shadow-2xl data-[state=open]:animate-rise">
-          {groups.map((g) => (
+          {!open.length && <div className="px-2 py-2 text-[12px] text-ink-3">Every state is in a column. Remove one from its column to move it here.</div>}
+          {open.map((g) => (
             <div key={g.category} className="pb-1">
               <div className="px-2 pt-1.5 pb-1 text-[10.5px] font-semibold tracking-[0.1em] text-ink-3 uppercase">{CATEGORY_LABEL[g.category] || g.category}</div>
               {g.states.map((s) => {
-                const on = column.states.includes(s.name);
                 return (
                   <button
                     key={s.name}
@@ -51,7 +53,6 @@ function StatePicker({ column, groups, onToggle }) {
                     <span className="size-2 shrink-0 rounded-full" style={{ background: s.color }} />
                     <Truncate className="min-w-0 flex-1">{s.name}</Truncate>
                     <Truncate className="text-[11px] text-ink-3">{s.types.filter((t) => SHOWN_TYPES.includes(t)).join(', ')}</Truncate>
-                    {on && <Check size={13} className="shrink-0 text-accent-text" />}
                   </button>
                 );
               })}
@@ -107,8 +108,24 @@ export function WorkflowSettings({ config, onDirty }) {
       .map((t) => [t, targetState(c, { type: t }, types)])
       .filter(([, s]) => s);
 
-  const finishCol = cols.find((c) => c.name === config.focusFinishColumn) || cols[cols.length - 1];
-  const finishLands = finishCol ? landing(finishCol) : [];
+  // The first column holding each state: items in that state show there, so a copy in a later column does nothing.
+  const used = useMemo(() => {
+    const m = new Map();
+    cols.forEach((c, i) => c.states.forEach((st) => !m.has(st) && m.set(st, i)));
+    return m;
+  }, [cols]);
+  const inColumns = (st) => cols.flatMap((c, i) => (c.states.includes(st) ? [i] : []));
+  // States the board's work types have that no column lists (Removed ones aside: those items never show). Their items
+  // fall back to the last column holding a state of the same category, if any.
+  const missing = groups
+    .flatMap((g) => g.states)
+    .filter((st) => st.category !== 'Removed' && !used.has(st.name) && st.types.some((t) => SHOWN_TYPES.includes(t)))
+    .map((st) => {
+      const at = columnIndex(cols, { type: st.types.find((t) => SHOWN_TYPES.includes(t)), state: st.name }, types);
+      return { ...st, fallsTo: at >= 0 ? cols[at].name : null };
+    });
+  // Each type the team has, for its own finished state.
+  const finishTypes = SHOWN_TYPES.filter((t) => types?.[t]);
 
   return (
     <div className="space-y-2">
@@ -138,16 +155,30 @@ export function WorkflowSettings({ config, onDirty }) {
               </IconButton>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {c.states.map((s) => (
-                <span key={s} className="inline-flex h-6 items-center gap-1.5 rounded-md border border-line bg-raised pr-1 pl-2 text-[11.5px] text-ink-2">
-                  <span className="size-1.5 rounded-full" style={{ background: colorOf(s) }} />
-                  {s}
-                  <button type="button" aria-label={`Remove ${s}`} onClick={() => toggleState(i, s)} className="rounded p-0.5 text-ink-3 hover:text-ink">
-                    <X size={11} />
-                  </button>
-                </span>
-              ))}
-              <StatePicker column={c} groups={groups} onToggle={(name) => toggleState(i, name)} />
+              {c.states.map((s) => {
+                // A state in more than one column: items in it show in the first, so the others are dead weight.
+                const also = inColumns(s).filter((j) => j !== i);
+                const chip = (
+                  <span key={s} className={cx('inline-flex h-6 items-center gap-1.5 rounded-md border pr-1 pl-2 text-[11.5px]', also.length ? 'border-warn/50 bg-warn-soft text-ink' : 'border-line bg-raised text-ink-2')}>
+                    <span className="size-1.5 rounded-full" style={{ background: colorOf(s) }} />
+                    {s}
+                    <button type="button" aria-label={`Remove ${s}`} onClick={() => toggleState(i, s)} className="rounded p-0.5 text-ink-3 hover:text-ink">
+                      <X size={11} />
+                    </button>
+                  </span>
+                );
+                return also.length ? (
+                  <Tip
+                    key={s}
+                    content={`Also in ${also.map((j) => cols[j].name || 'another column').join(', ')}. Items in ${s} show in ${cols[used.get(s)].name || 'the first one'}, the first column that lists it, so remove it from the other.`}
+                  >
+                    {chip}
+                  </Tip>
+                ) : (
+                  chip
+                );
+              })}
+              <StatePicker groups={groups} used={used} onToggle={(name) => toggleState(i, name)} />
             </div>
             {lands.length > 0 && (
               <div className={cx('mt-1.5 text-[11px] text-ink-3')}>
@@ -157,6 +188,26 @@ export function WorkflowSettings({ config, onDirty }) {
           </div>
         );
       })}
+      {missing.length > 0 && (
+        <div className="rounded-xl border border-warn/40 bg-warn-soft/60 p-2.5">
+          <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
+            <TriangleAlert size={13} className="text-warn" />
+            {missing.length === 1 ? 'A state is in no column' : `${missing.length} states are in no column`}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {missing.map((st) => (
+              <Tip key={st.name} content={`${st.types.filter((t) => SHOWN_TYPES.includes(t)).join(', ')}. ${st.fallsTo ? `Items in it show in ${st.fallsTo}, the last column with a state of the same kind.` : "Items in it don't show on the board."}`}>
+                <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-line bg-raised px-2 text-[11.5px] text-ink-2">
+                  <span className="size-1.5 rounded-full" style={{ background: st.color }} />
+                  {st.name}
+                  <span className="text-ink-3">{st.fallsTo ? `→ ${st.fallsTo}` : '→ hidden'}</span>
+                </span>
+              </Tip>
+            ))}
+          </div>
+          <p className="mt-2 text-[11.5px] text-ink-3">Add them to a column with + State, so they land where you expect.</p>
+        </div>
+      )}
       <div className="flex items-center gap-2">
         <Button size="sm" onClick={() => setCols((cs) => [...cs, { name: 'New column', states: [] }])}>
           <Plus size={14} /> Add column
@@ -165,21 +216,35 @@ export function WorkflowSettings({ config, onDirty }) {
           <RotateCcw size={13} /> Reset to defaults
         </Button>
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
-        <span>Finished work goes to</span>
-        <select
-          value={cols.some((c) => c.name === config.focusFinishColumn) ? config.focusFinishColumn : cols[cols.length - 1]?.name || ''}
-          onChange={(e) => save.mutate({ focusFinishColumn: e.target.value })}
-          className="h-8 rounded-lg border border-line-strong bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text"
-        >
-          {cols.map((c, i) => (
-            <option key={c.name + i} value={c.name}>
-              {c.name}
-            </option>
+      <div className="border-t border-line pt-4 text-[12.5px] text-ink-2">
+        <div>Finished work goes to</div>
+        <div className="mt-2 grid max-w-[440px] grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+          {finishTypes.map((t) => (
+            <Fragment key={t}>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <TypeIcon type={t} size={12} tip={false} />
+                <Truncate>{t}</Truncate>
+              </span>
+              <select
+                aria-label={`Finished state for ${t}`}
+                value={finishState(config, types, t) || ''}
+                onChange={(e) => save.mutate({ finishStates: { ...(config.finishStates || {}), [t]: e.target.value } })}
+                className="h-8 rounded-lg border border-line-strong bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text"
+              >
+                {!finishState(config, types, t) && <option value="">Not set</option>}
+                {/* Every state the type has in Azure DevOps, in its workflow order; Removed isn't finishing anything. */}
+                {Object.entries(types[t].states)
+                  .filter(([, v]) => v.category !== 'Removed')
+                  .map(([s]) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+              </select>
+            </Fragment>
           ))}
-        </select>
-        <span className="text-ink-3">{finishLands.length > 0 && `(${finishLands.map(([t, s]) => `${t} → ${s}`).join(' · ')})`}</span>
-        <p className="basis-full text-[12px] text-ink-3">The Now card's main button and Claude both use this when work is finished. The button's menu offers the other columns.</p>
+        </div>
+        <p className="mt-2 text-[12px] text-ink-3">The Now card's Mark done button and Claude both use these when work is finished. The button's menu offers the workflow columns too.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
         <span>Upcoming sprints in lists</span>
@@ -197,6 +262,15 @@ export function WorkflowSettings({ config, onDirty }) {
           How many future sprints the sprint picker, search and Move to menus offer. Later sprints stay in Azure DevOps and show up as their turn comes.
         </p>
       </div>
+      <label className="flex items-start gap-3 border-t border-line pt-4 text-[12.5px] text-ink-2">
+        <input type="checkbox" checked={!!config.usePriority} onChange={(e) => save.mutate({ usePriority: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" />
+        <span>
+          <span className="text-ink">Use Priority</span>
+          <span className="mt-1 block text-[12px] text-ink-3">
+            For teams that set Priority on their work: 1 urgent, 2 normal, 3 can wait, 4 nice to have. Rows and cards mark priority 3 and 4, the tree and board get a Hide nice-to-haves filter, and Priority can be changed from the item panel and right-click menus. Off, Sprint Desk shows nothing about Priority, Claude's work item summaries included.
+          </span>
+        </span>
+      </label>
     </div>
   );
 }

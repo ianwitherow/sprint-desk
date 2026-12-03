@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import * as CM from '@radix-ui/react-context-menu';
-import { CalendarCheck, CalendarDays, Check, ChevronRight, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pin, PinOff, Play, Square, User, X } from 'lucide-react';
+import { CalendarCheck, CalendarDays, Check, ChevronRight, Flag, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pin, PinOff, Play, Square, User, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { useIterations, useSetAssignee, useSetIteration, useSetState } from '../lib/api.js';
@@ -10,6 +10,8 @@ import { stateInfo } from '../lib/workitems.js';
 import { quickStates, workflowColumns } from '../lib/workflow.js';
 import { useTimerControl } from './Time.jsx';
 import { Avatar, useApp } from './ui.jsx';
+import { useChangePriority } from './Priority.jsx';
+import { PRIORITIES } from '../lib/priority.js';
 
 const PANEL = 'glass-panel z-[95] min-w-[220px] rounded-xl border border-line-strong p-1.5 text-[13px] text-ink data-[state=open]:animate-rise';
 const ROW =
@@ -80,6 +82,21 @@ function AssignSub({ app, current, onPick }) {
   );
 }
 
+/** Priority 1 to 4, for teams that use it. `current` is checked (undefined in the bulk menu). */
+function PrioritySub({ current, onPick }) {
+  return (
+    <Sub icon={Flag} label="Priority">
+      {PRIORITIES.map((p) => (
+        <CM.Item key={p.value} className={ROW} disabled={p.value === current} onSelect={() => onPick(p.value)}>
+          <span className="w-3 shrink-0 font-mono text-[11.5px] text-ink-3">{p.value}</span>
+          <span className="flex-1">{p.label}</span>
+          {p.value === current && <Check size={13} className="text-accent-text" />}
+        </CM.Item>
+      ))}
+    </Sub>
+  );
+}
+
 async function copy(text, label) {
   try {
     await navigator.clipboard.writeText(text);
@@ -139,7 +156,7 @@ function BulkMenuBody({ bulk, origin }) {
   return (
     <>
       <CM.Label className="px-2.5 pt-1 pb-1.5 text-[11.5px] text-ink-3">{bulk.count} items selected</CM.Label>
-      {/* Same order as the single-item menu (Next, then State, Assign, Move, Copy), for muscle memory. */}
+      {/* Same order as the single-item menu (Next, then State, Assign, Priority, Move, Copy), for muscle memory. */}
       <Item icon={Hourglass} hint="N" onSelect={bulk.pinNext}>
         Add to Next
       </Item>
@@ -155,6 +172,7 @@ function BulkMenuBody({ bulk, origin }) {
         </Sub>
       )}
       <AssignSub app={app} current={undefined} onPick={(p) => bulk.assign(bulk.ids, p)} />
+      {app.config?.usePriority && bulk.hasPriority && <PrioritySub onPick={(p) => bulk.setPriority(bulk.ids, p)} />}
       <Sub icon={CalendarDays} label="Move to">
         {bulk.targets.map((t) => (
           <Item
@@ -164,7 +182,7 @@ function BulkMenuBody({ bulk, origin }) {
             disabled={t.disabled}
             onSelect={() => bulk.moveTo(bulk.ids, t, { from: origin.current })}
           >
-            {t.label}
+            <span className={t.rel === 'current' ? 'font-semibold' : undefined}>{t.label}</span>
           </Item>
         ))}
       </Sub>
@@ -185,6 +203,7 @@ function MenuBody({ item, app, origin }) {
   const setState = useSetState();
   const move = useSetIteration();
   const assign = useSetAssignee();
+  const changePriority = useChangePriority();
   const iterations = useIterations(team).data || [];
   const current = iterations.find((i) => i.timeFrame === 'current');
   const inCurrent = !!current && item.iterationPath === current.path;
@@ -215,10 +234,10 @@ function MenuBody({ item, app, origin }) {
     const start = origin?.current;
     move.mutateAsync({ id: item.id, to, team }).then(
       (r) => {
-        if (start && flyTo) flyTo({ from: start, targetKey: to === 'current' ? current.id : 'backlog', item, verb: to === 'current' ? 'Added' : 'Moved' });
+        const trip = start && flyTo ? flyTo({ from: start, targetKey: to === 'current' ? current.id : 'backlog', item, verb: to === 'current' ? 'Added' : 'Moved' }) : null;
         record(
           `Moved #${item.id} to ${r.label}`,
-          { undo: () => move.mutate({ id: item.id, to: from, team }), redo: () => move.mutate({ id: item.id, to, team }) },
+          { undo: () => (trip?.back(), move.mutate({ id: item.id, to: from, team })), redo: () => (trip?.again(), move.mutate({ id: item.id, to, team })) },
           { title: `#${item.id} moved to ${r.label}`, description: item.title },
         );
       },
@@ -293,6 +312,7 @@ function MenuBody({ item, app, origin }) {
         </Sub>
       )}
       <AssignSub app={app} current={item.assignedTo || null} onPick={changeAssignee} />
+      {config?.usePriority && item.priority != null && <PrioritySub current={item.priority} onPick={(p) => changePriority(item, p)} />}
       {current && item.iterationPath && (
         inCurrent ? (
           <Item icon={Inbox} onSelect={() => changeSprint('backlog')}>

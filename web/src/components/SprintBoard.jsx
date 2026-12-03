@@ -161,14 +161,15 @@ export function GroupChips({ cards, value, onChange, className }) {
   const groups = useMemo(() => {
     const m = new Map();
     for (const c of cards) {
-      const g = m.get(c.groupKey) || { key: c.groupKey, title: c.group, count: 0 };
+      const g = m.get(c.groupKey) || { key: c.groupKey, title: c.group, node: c.groupNode, count: 0 };
       g.count++;
       m.set(c.groupKey, g);
     }
     return [...m.values()].sort((a, b) => (a.key === 'none') - (b.key === 'none') || a.title.localeCompare(b.title));
   }, [cards]);
   const active = groups.some((g) => g.key === value) ? value : null;
-  const chip = (key, label, count, color) => (
+  const chip = (key, label, count, color, node) => (
+    <ItemContextMenu key={key ?? 'all'} item={node}>
     <button
       key={key ?? 'all'}
       type="button"
@@ -183,6 +184,7 @@ export function GroupChips({ cards, value, onChange, className }) {
       <Truncate>{label}</Truncate>
       <span className={cx('font-mono text-[11px]', active === key ? 'opacity-70' : 'text-ink-3')}>{count}</span>
     </button>
+    </ItemContextMenu>
   );
   return (
     <div
@@ -192,7 +194,7 @@ export function GroupChips({ cards, value, onChange, className }) {
       }}
     >
       {chip(null, 'All work', cards.length)}
-      {groups.map((g) => chip(g.key, g.title, g.count, hashColor(g.title)))}
+      {groups.map((g) => chip(g.key, g.title, g.count, hashColor(g.title), g.node))}
     </div>
   );
 }

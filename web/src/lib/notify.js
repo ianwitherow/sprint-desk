@@ -106,12 +106,12 @@ const snippet = (text, n = 140) => {
   const t = (text || '').replace(/\s+/g, ' ').trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** What one event says, as a notification title and body. */
 function describe(e, me) {
   const who = e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName);
   const { item } = e;
+  if (e.kind === 'assigned') return [`${who} assigned you #${item.id}`, `${item.title}${featureOf(item) ? `\n${featureOf(item).title}` : ''}`];
   if (e.kind === 'mention') return [`${who} mentioned you on #${item.id}`, `${item.title}\n${snippet(e.text)}`];
   if (e.kind === 'comment') return [`${who} commented on #${item.id}`, `${item.title}\n${snippet(e.text)}`];
   if (e.kind === 'attachment') return [`${who} attached ${e.attachment.name}`, `#${item.id} ${item.title}`];
@@ -130,13 +130,17 @@ export function notifyEvents(events, me, onClick) {
   } else {
     const count = (k) => events.filter((e) => (e.kind || 'added') === k).length;
     const parts = [
-      [count('mention'), 'mention'],
-      [count('comment'), 'comment'],
-      [count('attachment'), 'attachment'],
-      [count('added'), 'item added'],
-      [count('removed'), 'item taken out'],
+      [count('assigned'), 'assigned to you', 'assigned to you'],
+      [count('mention'), 'mention', 'mentions'],
+      [count('comment'), 'comment', 'comments'],
+      [count('attachment'), 'attachment', 'attachments'],
+      [count('added'), 'item added', 'items added'],
+      [count('removed'), 'item taken out', 'items taken out'],
     ].filter(([n]) => n);
-    title = parts.length === 1 && count('added') ? `${events.length} items added to ${events[0].iteration.name}` : `${events.length} updates: ${parts.map(([n, w]) => plural(n, w)).join(', ')}`;
+    title =
+      parts.length === 1 && count('added')
+        ? `${events.length} items added to ${events[0].iteration.name}`
+        : `${events.length} updates: ${parts.map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ')}`;
     const people = [...new Set(events.map((e) => (e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName))))];
     const titles = [...new Set(events.map((e) => e.item.title))];
     body = `From ${people.slice(0, 3).join(', ')}${people.length > 3 ? ` and ${people.length - 3} more` : ''}\n${titles.slice(0, 2).join(', ')}${titles.length > 2 ? `, +${titles.length - 2} more` : ''}`;

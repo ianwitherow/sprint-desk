@@ -98,7 +98,7 @@ function HiddenNote({ note, noun, onReveal }) {
         <span key={i} className="absolute inset-y-0 w-px bg-line" style={{ left: i * INDENT + 17 }} />
       ))}
       <span>
-        {note.revealed ? 'Showing' : `${note.count} more`} {note.revealed ? `${note.count} ${noun}` : noun}
+        {note.count} more {noun}
       </span>
       <span aria-hidden>·</span>
       <button type="button" onClick={() => onReveal(note.parentId)} className="font-medium text-accent-text hover:underline">

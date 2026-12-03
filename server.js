@@ -164,7 +164,7 @@ async function rowMeta(key, meta) {
   };
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'upcomingSprints'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /**
@@ -224,6 +224,7 @@ async function runSprintCheck(team, force) {
       iteration: { id: iteration.id, name: iteration.name, path: iteration.path },
       by: { id: by.id, displayName: by.displayName, uniqueName: by.uniqueName || "", imageUrl: by.imageUrl || "" },
       mine: by.id === me.id,
+      forMe: by.id !== me.id && isMe(me, item.assignedTo),
       at: change.fields?.["System.ChangedDate"]?.newValue || checkedAt,
       batch: checkedAt,
       seen: false,
@@ -275,14 +276,21 @@ async function runSprintCheck(team, force) {
     team,
     iteration,
     inSprint,
-    [...(kinds.added ? [...added, ...removed] : []), ...(activity || []).map((e) => (prevActivity ? e : quiet(e)))],
+    [...[...added, ...removed].filter((e) => kinds.added || (kinds.assigned && e.forMe)), ...(activity || []).map((e) => (prevActivity ? e : quiet(e)))],
     // A failed read leaves the old time, so the next check covers the gap.
     { activityAt: activity ? checkedAt : null },
   );
   return { baseline, iteration: { id: iteration.id, name: iteration.name }, events: events.filter((e) => !e.seen), feed: feedView() };
 }
 
-const DEFAULT_KINDS = { added: true, mention: true, commentMine: true, commentSprint: false, attachment: true };
+const DEFAULT_KINDS = { assigned: true, added: true, mention: true, commentMine: true, commentSprint: false, attachment: true };
+
+/** Whether an identity (an object, or "Name <email>" text) is the signed-in user. */
+function isMe(me, p) {
+  if (!p) return false;
+  if (typeof p === "string") return !!me.uniqueName && p.toLowerCase().includes(me.uniqueName.toLowerCase());
+  return p.id === me.id || (!!p.uniqueName && p.uniqueName.toLowerCase() === me.uniqueName?.toLowerCase());
+}
 
 /** Comment HTML as plain text, with mentions as @Name. */
 function commentText(html, me) {
@@ -299,12 +307,12 @@ function commentText(html, me) {
 
 /**
  * Comments and attachments others added since `from` to items assigned to you, in the sprint, or mentioning you
- * (@RecentMentions covers the last 30 days, whatever the item).
+ * (@RecentMentions covers the last 30 days, whatever the item), and items others assigned to you in any sprint.
  */
 async function recentActivity(a, me, iteration, from, kinds, batch) {
   const path = iteration.path.toLowerCase();
   const scope = [];
-  if (kinds.commentMine || kinds.attachment) scope.push("[System.AssignedTo] = @Me");
+  if (kinds.commentMine || kinds.attachment || kinds.assigned) scope.push("[System.AssignedTo] = @Me");
   if (kinds.commentSprint) scope.push(`[System.IterationPath] = '${iteration.path.replace(/'/g, "''")}'`);
   if (kinds.mention) scope.push("[System.Id] IN (@RecentMentions)");
   if (!scope.length) return [];
@@ -315,7 +323,7 @@ async function recentActivity(a, me, iteration, from, kinds, batch) {
   if (!ids.length) return [];
   const items = await a.summaries(ids);
   const since = from.toISOString();
-  const mine = (p) => p && (p.id === me.id || (p.uniqueName && p.uniqueName.toLowerCase() === me.uniqueName?.toLowerCase()));
+  const mine = (p) => isMe(me, p);
   const person = (p) => ({ id: p?.id || "", displayName: p?.displayName || "Someone", uniqueName: p?.uniqueName || "", imageUrl: p?.imageUrl || "" });
   const out = [];
   const queue = [...items];
@@ -328,7 +336,7 @@ async function recentActivity(a, me, iteration, from, kinds, batch) {
         const base = { itemId: item.id, item: snap, iteration: { id: iteration.id, name: iteration.name, path: iteration.path }, batch, seen: false, dismissed: null };
         const [comments, updates] = await Promise.all([
           a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/comments?$top=50&api-version=7.1-preview.4`).catch(() => null),
-          kinds.attachment && assigned ? a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/updates?$top=200&api-version=7.1`).catch(() => null) : null,
+          (kinds.attachment || kinds.assigned) && assigned ? a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/updates?$top=200&api-version=7.1`).catch(() => null) : null,
         ]);
         for (const cm of comments?.comments || []) {
           if (cm.createdDate <= since || mine(cm.createdBy) || cm.isDeleted) continue;
@@ -339,6 +347,12 @@ async function recentActivity(a, me, iteration, from, kinds, batch) {
         }
         for (const u of updates?.value || []) {
           if (mine(u.revisedBy)) continue;
+          const to = u.fields?.["System.AssignedTo"];
+          const changed = u.fields?.["System.ChangedDate"]?.newValue;
+          if (kinds.assigned && to && mine(to.newValue) && !mine(to.oldValue) && changed > since) {
+            out.push({ ...base, id: `as:${item.id}:${u.rev}`, kind: "assigned", reason: "assigned", by: person(u.revisedBy), at: changed });
+          }
+          if (!kinds.attachment) continue;
           for (const rel of u.relations?.added || []) {
             if (rel.rel !== "AttachedFile") continue;
             const at = rel.attributes?.authorizedDate || u.fields?.["System.ChangedDate"]?.newValue;

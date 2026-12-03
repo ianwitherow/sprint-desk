@@ -1,16 +1,139 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { CalendarCheck, CalendarDays, ChevronRight, GitBranch, List, ListTree, PanelRightClose, RefreshCw } from 'lucide-react';
+import * as Popover from '@radix-ui/react-popover';
+import { ArrowUpDown, CalendarCheck, CalendarDays, Check, ChevronRight, GitBranch, List, ListTree, PanelRightClose, RefreshCw } from 'lucide-react';
 import { useSprint } from '../lib/api.js';
 import { cx, displayName, fmtDate, load, save } from '../lib/util.js';
 import { isDone, sprintStats, stateInfo, visibleRows } from '../lib/workitems.js';
-import { workflowColumns } from '../lib/workflow.js';
+import { columnColor, columnIndex, workflowColumns } from '../lib/workflow.js';
 import { isDragFrom, readDrag } from './FocusTray.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { useWarm, zoneMotion } from './Bulk.jsx';
 import { Avatar, Chip, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 
 const CONTAINERS = new Set(['Epic', 'Feature']);
+
+// Ways to order the List view. Anything but the default groups the items under small headings, keeping the
+// default (tree) order inside each group.
+const SORTS = [
+  { id: 'default', label: 'Default', hint: 'Tree order' },
+  { id: 'person', label: 'Person' },
+  { id: 'epic', label: 'Epic' },
+  { id: 'feature', label: 'Feature' },
+  { id: 'state', label: 'State', hint: 'By workflow column' },
+];
+
+/** The nearest ancestor of `type`, or null. */
+function ancestorOf(item, type, byId) {
+  for (let p = byId.get(item.parentId), n = 0; p && n < 10; p = byId.get(p.parentId), n++) if (p.type === type) return p;
+  return null;
+}
+
+/**
+ * Rows grouped for a sort, as [{ key, label, ...heading info, rows }]. Groups without a value (unassigned,
+ * no epic) go last; the rest are alphabetical, or in workflow order for State.
+ */
+function groupRows(rows, sort, { byId, columns, types }) {
+  const groups = new Map();
+  for (const r of rows) {
+    const i = r.item;
+    let g;
+    if (sort === 'person') g = i.assignedTo ? { key: i.assignedTo.uniqueName || i.assignedTo.displayName, label: displayName(i.assignedTo.displayName), person: i.assignedTo } : { key: '', label: 'Unassigned', person: null, none: true };
+    else if (sort === 'state') {
+      const c = columnIndex(columns, i, types);
+      g = c >= 0 ? { key: `c${c}`, label: columns[c].name, order: c, color: columnColor(columns[c], types) } : { key: `s:${i.state}`, label: i.state, order: 99, color: stateInfo(types, i).color };
+    } else {
+      const a = ancestorOf(i, sort === 'epic' ? 'Epic' : 'Feature', byId);
+      g = a ? { key: a.id, label: a.title, item: a } : { key: '', label: sort === 'epic' ? 'No epic' : 'No feature', none: true };
+    }
+    if (!groups.has(g.key)) groups.set(g.key, { ...g, rows: [] });
+    groups.get(g.key).rows.push(r);
+  }
+  return [...groups.values()].sort((a, b) => !!a.none - !!b.none || (a.order ?? 0) - (b.order ?? 0) || a.label.localeCompare(b.label));
+}
+
+function SortMenu({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const current = SORTS.find((s) => s.id === value) || SORTS[0];
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Tip content="Sort the items">
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            className={cx(
+              'flex h-7 items-center gap-1 rounded-lg px-1.5 text-[11.5px] font-medium transition-colors data-[state=open]:bg-sunken',
+              value === 'default' ? 'text-ink-3 hover:text-ink' : 'bg-accent-soft text-accent-text',
+            )}
+          >
+            <ArrowUpDown size={12} />
+            {value === 'default' ? 'Sort' : current.label}
+          </button>
+        </Popover.Trigger>
+      </Tip>
+      <Popover.Portal>
+        <Popover.Content align="end" sideOffset={4} className="z-[80] w-[200px] rounded-xl border border-line-strong bg-raised p-1 shadow-2xl shadow-black/20 data-[state=open]:animate-rise">
+          <div role="radiogroup" aria-label="Sort items by">
+            {SORTS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                aria-checked={value === s.id}
+                onClick={() => (onChange(s.id), setOpen(false))}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-ink hover:bg-hover"
+              >
+                <span className="min-w-0 flex-1">
+                  {s.label}
+                  {s.hint && <span className="ml-1.5 text-[11.5px] text-ink-3">{s.hint}</span>}
+                </span>
+                {value === s.id && <Check size={13} className="shrink-0 text-accent-text" />}
+              </button>
+            ))}
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** A group's heading in a sorted list: the chevron (or the heading itself) folds the group; Epic and Feature titles open the item. */
+function GroupHeading({ group, sort, folded, onFold, onOpen }) {
+  const label = (
+    <>
+      {sort === 'person' && <Avatar person={group.person} size={14} />}
+      {sort === 'state' && <span className="size-1.5 shrink-0 rounded-full" style={{ background: group.color }} />}
+      {group.item && <TypeIcon type={group.item.type} size={9} />}
+      <Truncate className="min-w-0">{group.label}</Truncate>
+    </>
+  );
+  return (
+    <div className="mt-2 mb-0.5 flex h-6 min-w-0 items-center gap-1 text-[11.5px] font-semibold text-ink-2 first:mt-0">
+      <button
+        type="button"
+        aria-expanded={!folded}
+        aria-label={folded ? `Show ${group.label}` : `Fold ${group.label}`}
+        title="Alt+click to fold or unfold every group"
+        onClick={onFold}
+        className="flex size-5 shrink-0 items-center justify-center rounded text-ink-3 hover:bg-sunken hover:text-ink"
+      >
+        <ChevronRight size={13} className={cx('transition-transform', !folded && 'rotate-90')} />
+      </button>
+      {group.item ? (
+        <ItemContextMenu item={group.item}>
+          <button type="button" onClick={() => onOpen(group.item.id)} className="flex min-w-0 items-center gap-1.5 rounded-md hover:text-ink hover:underline">
+            {label}
+          </button>
+        </ItemContextMenu>
+      ) : (
+        <button type="button" onClick={onFold} className="flex min-w-0 items-center gap-1.5 hover:text-ink">
+          {label}
+        </button>
+      )}
+      <span className="shrink-0 font-normal text-ink-3 tabular-nums">{group.rows.length}</span>
+    </div>
+  );
+}
 
 /**
  * The tree row the pointer has settled on, for the pane to light up what's under it. Settling takes a moment, and
@@ -204,9 +327,26 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
   const picked = who == null ? null : people.find((p) => (p.person?.uniqueName || '') === who) || null;
   const scope = picked ? (picked.person ? { kind: 'person', person: picked.person } : { kind: 'unassigned' }) : null;
   const [hideDone, setHideDone] = useState(() => load('paneHideDone', false));
+  const [peopleOpen, setPeopleOpen] = useState(() => load('panePeopleOpen', true));
   const [collapsed, setCollapsed] = useState(() => new Set());
   // List: only what's actually in the sprint, without the parents shown for context, in tree order.
   const [flat, setFlat] = useState(() => load('paneFlat', false));
+  const [sort, setSort] = useState(() => load('paneSort', 'default'));
+  const sorted = flat && sort !== 'default';
+  // Folded group headings, as "sort:key", so each sort keeps its own.
+  const [folded, setFolded] = useState(() => new Set(load('paneFolded', [])));
+  const changeFolded = (fn) =>
+    setFolded((f) => {
+      const n = fn(new Set(f));
+      save('paneFolded', [...n]);
+      return n;
+    });
+  const toggleGroup = (id) => changeFolded((n) => (n.has(id) ? n.delete(id) : n.add(id), n));
+  const changeSort = (s) => {
+    setSort(s);
+    save('paneSort', s);
+    if (s !== 'default' && !flat) (setFlat(true), save('paneFlat', true));
+  };
   const rows = useMemo(() => {
     if (!items) return [];
     const filters = { text: '', column: null, group: null, hideDone, needsDrive: false };
@@ -270,6 +410,11 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
   const pct = total ? (doneN / total) * 100 : 0;
   // Days left only means something for the sprint under way.
   const left = iteration?.finishDate && pick === 'current' ? daysLeft(iteration.finishDate) : null;
+
+  const groups = sorted ? groupRows(rows, sort, { byId, columns, types }) : [{ key: 'all', rows }];
+  const groupIds = sorted ? groups.map((g) => `${sort}:${g.key}`) : [];
+  const allFolded = groupIds.length > 0 && groupIds.every((id) => folded.has(id));
+  const foldAll = () => changeFolded((n) => (groupIds.forEach((id) => (allFolded ? n.delete(id) : n.add(id))), n));
 
   return (
     <section
@@ -399,9 +544,21 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
                   )
                 }
               >
-                People
+                <button
+                  type="button"
+                  aria-expanded={peopleOpen}
+                  onClick={() => setPeopleOpen((v) => (save('panePeopleOpen', !v), !v))}
+                  className="-my-1 -ml-1 flex items-center gap-1 rounded pr-1 uppercase hover:text-ink"
+                >
+                  <span className="flex size-5 items-center justify-center">
+                    <ChevronRight size={13} className={cx('transition-transform', peopleOpen && 'rotate-90')} />
+                  </span>
+                  People
+                  {!peopleOpen && <span className="font-mono font-normal tracking-normal normal-case">{people.length}</span>}
+                </button>
               </SectionLabel>
-              {people.map((p) => {
+              {/* Folded, the person being filtered on stays visible so the filter isn't hidden. */}
+              {(peopleOpen ? people : people.filter((p) => p === picked)).map((p) => {
                 const key = p.person?.uniqueName || '';
                 const on = picked === p;
                 return (
@@ -427,7 +584,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
           )}
           <div>
             <SectionLabel
-              className="mb-1"
+              className="sticky -top-4 z-10 -mx-4 -mt-1.5 mb-1 bg-panel px-4 py-1.5"
               right={
                 <span className="flex items-center gap-1.5">
                   <span role="radiogroup" aria-label="Show items as" className="flex rounded-lg bg-sunken p-0.5">
@@ -441,7 +598,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
                           role="radio"
                           aria-checked={flat === o.id}
                           aria-label={o.label}
-                          onClick={() => (save('paneFlat', o.id), setFlat(o.id))}
+                          onClick={() => (save('paneFlat', o.id), setFlat(o.id), !o.id && changeSort('default'))}
                           className={cx('flex size-6 items-center justify-center rounded-md', flat === o.id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink')}
                         >
                           <o.icon size={13} />
@@ -449,12 +606,26 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
                       </Tip>
                     ))}
                   </span>
+                  <SortMenu value={flat ? sort : 'default'} onChange={changeSort} />
                   <Chip on={hideDone} onClick={() => setHideDone((v) => (save('paneHideDone', !v), !v))}>
                     Hide done
                   </Chip>
                 </span>
               }
             >
+              {sorted && groups.length > 1 && (
+                <Tip content={allFolded ? 'Expand all groups' : 'Collapse all groups'}>
+                  <button
+                    type="button"
+                    aria-label={allFolded ? 'Expand all groups' : 'Collapse all groups'}
+                    aria-expanded={!allFolded}
+                    onClick={foldAll}
+                    className="-my-1 -mr-1 flex size-5 shrink-0 items-center justify-center rounded text-ink-3 hover:bg-sunken hover:text-ink"
+                  >
+                    <ChevronRight size={13} className={cx('transition-transform', !allFolded && 'rotate-90')} />
+                  </button>
+                </Tip>
+              )}
               Items
             </SectionLabel>
             {!q.data ? (
@@ -465,24 +636,29 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
               </div>
             ) : rows.length ? (
               <div role="tree" aria-label={`${iteration.name} items`}>
-                {rows.map((r) => (
-                  <PaneRow
-                    key={r.item.id}
-                    row={r}
-                    types={types}
-                    flat={flat}
-                    byId={byId}
-                    lit={lit.has(r.item.id)}
-                    onOpen={onOpen}
-                    onDragRow={onDragRow}
-                    onToggle={(id) =>
-                      setCollapsed((c) => {
-                        const n = new Set(c);
-                        n.has(id) ? n.delete(id) : n.add(id);
-                        return n;
-                      })
-                    }
-                  />
+                {groups.map((g) => (
+                  <div key={g.key} role="group" aria-label={sorted ? g.label : undefined}>
+                    {sorted && <GroupHeading group={g} sort={sort} folded={folded.has(`${sort}:${g.key}`)} onFold={(e) => (e?.altKey ? foldAll() : toggleGroup(`${sort}:${g.key}`))} onOpen={onOpen} />}
+                    {(sorted && folded.has(`${sort}:${g.key}`) ? [] : g.rows).map((r) => (
+                    <PaneRow
+                      key={r.item.id}
+                      row={r}
+                      types={types}
+                      flat={flat}
+                      byId={byId}
+                      lit={lit.has(r.item.id)}
+                      onOpen={onOpen}
+                      onDragRow={onDragRow}
+                      onToggle={(id) =>
+                        setCollapsed((c) => {
+                          const n = new Set(c);
+                          n.has(id) ? n.delete(id) : n.add(id);
+                          return n;
+                        })
+                      }
+                    />
+                    ))}
+                  </div>
                 ))}
               </div>
             ) : (

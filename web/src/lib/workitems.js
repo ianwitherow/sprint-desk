@@ -86,7 +86,8 @@ export function inScope(scope, item) {
  *
  * Children that only the person filter hides (they'd show under Everyone) are counted on their parent: the last row
  * of that parent's subtree gets `after: [{ parentId, depth, count, revealed }]` so the tree can say "2 more not
- * assigned to you". Parents in `revealed` show those children anyway, dimmed (`row.dim`), with their own subtrees.
+ * assigned to you". Parents in `revealed` show those children anyway, dimmed (`row.dim`), with their own subtrees,
+ * after the note.
  */
 export function visibleRows(items, { types, scope, filters, collapsed, columns = [], revealed = EMPTY_SET }) {
   const text = filters.text.trim().toLowerCase().replace(/^#(?=\d+$)/, '');
@@ -126,10 +127,17 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
     const all = kids.get(pid) || [];
     const hidden = loose || !pid ? [] : all.filter((c) => !isVisible(c) && isVisibleAll(c));
     const reveal = hidden.length > 0 && revealed.has(pid);
-    const list = all.filter((c) => (loose || reveal ? isVisibleAll(c) : isVisible(c)));
+    // Revealed children follow the note, so its Show/Hide toggle stays where it was clicked.
+    const own = all.filter((c) => (loose ? isVisibleAll(c) : isVisible(c)));
+    const list = reveal ? [...own, ...hidden] : own;
+    const addNote = () => {
+      const end = rows.at(-1);
+      if (end) end.after = [...(end.after || []), { parentId: pid, depth, count: hidden.length, revealed: reveal }];
+    };
     list.forEach((item, idx) => {
-      const last = idx === list.length - 1 && !hidden.length;
-      const dim = loose || (reveal && !isVisible(item));
+      if (reveal && idx === own.length) addNote();
+      const last = idx === list.length - 1 && (reveal || !hidden.length);
+      const dim = loose || (reveal && idx >= own.length);
       const shown = (kids.get(item.id) || []).some(isVisibleAll);
       const note = awayNote(item, shown, depth + 1);
       const hasKids = shown || !!note;
@@ -141,9 +149,8 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
         if (note) end.after = [...(end.after || []), note];
       }
     });
-    // The note goes after the parent's whole subtree (or right after the parent when nothing else shows).
-    const end = rows.at(-1);
-    if (hidden.length && end) end.after = [...(end.after || []), { parentId: pid, depth, count: hidden.length, revealed: reveal }];
+    // Hidden: the note goes after the parent's whole subtree (or right after the parent when nothing else shows).
+    if (hidden.length && !reveal) addNote();
   };
   walk(0, 0, [], false);
   return rows;

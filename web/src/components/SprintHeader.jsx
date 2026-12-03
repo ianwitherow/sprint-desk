@@ -19,8 +19,8 @@ function sprintDays(start, finish) {
   return days;
 }
 
-/** Day ruler across the sprint with a "today" marker, and the progress bar with a pace marker under it. */
-function Timeline({ iteration, stats, scopeLabel, compact }) {
+/** The progress bar with a "today" marker, and (unless collapsed) the counts by workflow column under it. */
+function Timeline({ iteration, stats, scopeLabel, collapsed }) {
   const { types, config } = useApp();
   const columns = workflowColumns(config, types);
   const days = useMemo(() => sprintDays(iteration.startDate, iteration.finishDate), [iteration.startDate, iteration.finishDate]);
@@ -43,61 +43,39 @@ function Timeline({ iteration, stats, scopeLabel, compact }) {
   const n = days.length;
 
   return (
-    <div className={compact ? 'mt-2' : 'mt-5'}>
-      <div className={cx('relative h-9', compact && 'hidden')}>
-        {days.map((d, i) => {
-          const left = (i / (n - 1)) * 100;
-          const isToday = i === todayIdx;
-          const edge = i === 0 || i === n - 1;
-          const nearToday = todayIdx >= 0 && Math.abs(i - todayIdx) <= 2;
-          const showLabel = !nearToday && (edge || (d.date.getUTCDay() === 1 && i > 1 && i < n - 3));
-          const align = i === 0 ? 'left-0' : i === n - 1 ? 'right-0' : 'left-1/2 -translate-x-1/2';
-          return (
-            <div key={d.t} className="absolute bottom-0 -translate-x-1/2" style={{ left: `${left}%` }}>
-              {showLabel && !isToday && (
-                <div className={`absolute bottom-4 whitespace-nowrap font-mono text-[10px] text-ink-3 ${align}`}>
-                  {fmtDate(d.date.toISOString(), { month: 'short', day: 'numeric' })}
-                </div>
-              )}
-              <div className={d.weekend ? 'h-1.5 w-px bg-line-strong/60' : showLabel ? 'h-3 w-px bg-ink-3' : 'h-2 w-px bg-ink-3/60'} />
-            </div>
-          );
-        })}
+    <div className="mt-2">
+      <div className="relative">
+        <Tip content={Object.entries(stats.byState).map(([k, v]) => `${k}: ${v}`).join('\n')} side="bottom">
+          <div className="relative h-2 overflow-hidden rounded-full bg-sunken">
+            <motion.div
+              className="absolute inset-y-0 left-0 rounded-full bg-ok"
+              initial={{ width: 0 }}
+              animate={{ width: `${donePct}%` }}
+              transition={{ duration: 0.9, ease: [0.2, 0.8, 0.2, 1] }}
+            />
+            <motion.div
+              className="absolute inset-y-0 rounded-r-full bg-info/70"
+              initial={{ width: 0, left: 0 }}
+              animate={{ left: `${donePct}%`, width: `${doingPct}%` }}
+              transition={{ duration: 0.9, delay: 0.1, ease: [0.2, 0.8, 0.2, 1] }}
+            />
+          </div>
+        </Tip>
         {todayIdx >= 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3 }}
-            className="absolute bottom-0 -translate-x-1/2"
-            style={{ left: `${(todayIdx / (n - 1)) * 100}%` }}
-          >
-            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-accent px-2 py-0.5 text-[10.5px] font-semibold text-accent-ink shadow-sm">
-              Today
+          <Tip content={`Today, ${fmtDate(now.toISOString(), { weekday: 'short', month: 'short', day: 'numeric' })}`} side="top" delay={0}>
+            {/* A wider invisible strip around the marker makes it easy to hover. */}
+            <div
+              className="group/today absolute -top-1.5 -bottom-1.5 flex w-4 -translate-x-1/2 cursor-default justify-center"
+              style={{ left: `${(todayIdx / (n - 1)) * 100}%` }}
+            >
+              <div className="h-full w-[3px] rounded-full bg-accent shadow-[0_0_0_1.5px_var(--panel)] transition-all duration-150 group-hover/today:-my-0.5 group-hover/today:h-[calc(100%+4px)] group-hover/today:w-[5px] group-hover/today:shadow-[0_0_0_1.5px_var(--panel),0_0_0_5px_color-mix(in_oklab,var(--accent)_25%,transparent)]" />
             </div>
-            <div className="mx-auto h-4 w-0.5 rounded-full bg-accent" />
-          </motion.div>
+          </Tip>
         )}
       </div>
 
-      <Tip content={Object.entries(stats.byState).map(([k, v]) => `${k}: ${v}`).join('\n')} side="bottom">
-        <div className={cx('relative overflow-hidden rounded-full bg-sunken', compact ? 'h-1.5' : 'mt-1.5 h-2.5')}>
-          <motion.div
-            className="absolute inset-y-0 left-0 rounded-full bg-ok"
-            initial={{ width: 0 }}
-            animate={{ width: `${donePct}%` }}
-            transition={{ duration: 0.9, ease: [0.2, 0.8, 0.2, 1] }}
-          />
-          <motion.div
-            className="absolute inset-y-0 rounded-r-full bg-info/70"
-            initial={{ width: 0, left: 0 }}
-            animate={{ left: `${donePct}%`, width: `${doingPct}%` }}
-            transition={{ duration: 0.9, delay: 0.1, ease: [0.2, 0.8, 0.2, 1] }}
-          />
-          {todayIdx >= 0 && <div className="absolute inset-y-0 w-0.5 bg-ink/70" style={{ left: `${(todayIdx / (n - 1)) * 100}%` }} />}
-        </div>
-      </Tip>
-
-      <div className={cx('flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-ink-2', compact ? 'mt-2' : 'mt-3')}>
+      {!collapsed && (
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-ink-2">
         {scopeLabel && <span className="font-medium text-ink">{scopeLabel}:</span>}
         {columns.map((c, i) =>
           stats.byColumn[i] ? (
@@ -131,6 +109,7 @@ function Timeline({ iteration, stats, scopeLabel, compact }) {
           </span>
         )}
       </div>
+      )}
     </div>
   );
 }
@@ -147,16 +126,13 @@ function Legend({ color, n, label, border }) {
 /** Same footprint as the loaded header, so nothing jumps when the sprint arrives. */
 export function SprintHeaderSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Loading sprint" className="h-[150px]">
-      <Skeleton className="h-3 w-64" />
-      <Skeleton className="mt-3 h-9 w-72" />
-      <div className="mt-6 flex justify-between">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} className="h-2.5 w-12" />
-        ))}
+    <div aria-busy="true" aria-label="Loading sprint">
+      <div className="flex items-center gap-3">
+        <Skeleton className="h-6 w-44" />
+        <Skeleton className="h-3 w-64" />
       </div>
       <Skeleton className="mt-3 h-2 w-full rounded-full" />
-      <div className="mt-4 flex gap-4">
+      <div className="mt-3 flex gap-4">
         <Skeleton className="h-3.5 w-20" />
         <Skeleton className="h-3.5 w-24" />
         <Skeleton className="h-3.5 w-16" />
@@ -181,54 +157,34 @@ export function SprintLink({ team, iteration, className }) {
   );
 }
 
-export function SprintHeader({ team, iteration, stats, scopeLabel, compact = false, onToggleCompact }) {
+/** `collapsed` hides the counts row (and the app hides Now and Next) to leave more room for the items. */
+export function SprintHeader({ team, iteration, stats, scopeLabel, collapsed = false, onToggle }) {
   if (!iteration) return null;
   const status =
     iteration.timeFrame === 'backlog' ? 'Open work not in any sprint' : !iteration.startDate ? 'Iteration' : { current: 'Current sprint', past: 'Past sprint' }[iteration.timeFrame] || 'Upcoming sprint';
-  const toggle = onToggleCompact && (
-    <IconButton label={compact ? 'Show the full sprint header' : 'Make the sprint header compact'} className="ml-auto size-7" onClick={onToggleCompact}>
-      {compact ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
-    </IconButton>
-  );
-  if (compact) {
-    return (
-      <div className="animate-rise">
-        <div className="flex min-w-0 items-center gap-3">
-          {iteration.timeFrame === 'current' && <span className="live-dot size-1.5 shrink-0 rounded-full bg-accent" />}
-          <h1 className="shrink-0 font-display text-[22px] leading-tight font-medium tracking-[-0.01em] text-ink">
-            <SprintLink team={team} iteration={iteration} />
-          </h1>
-          <span className="truncate text-[11px] font-semibold tracking-[0.14em] text-ink-3 uppercase">
-            {team} · {status}
-            {iteration.startDate && (
-              <span className="font-mono tracking-normal normal-case">
-                {' '}
-                · {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
-              </span>
-            )}
-          </span>
-          {toggle}
-        </div>
-        {iteration.startDate ? <Timeline iteration={iteration} stats={stats} scopeLabel={scopeLabel} compact /> : null}
-      </div>
-    );
-  }
   return (
     <div className="animate-rise">
-      <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-3">
-        {iteration.timeFrame === 'current' && <span className="live-dot size-1.5 rounded-full bg-accent" />}
-        {team} · {status}
-        {iteration.startDate && (
-          <span className="font-mono normal-case tracking-normal">
-            · {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
-          </span>
+      <div className="flex min-w-0 items-center gap-3">
+        {iteration.timeFrame === 'current' && <span className="live-dot size-1.5 shrink-0 rounded-full bg-accent" />}
+        <h1 className="shrink-0 font-display text-[22px] leading-tight font-medium tracking-[-0.01em] text-ink">
+          <SprintLink team={team} iteration={iteration} />
+        </h1>
+        <span className="truncate text-[11px] font-semibold tracking-[0.14em] text-ink-3 uppercase">
+          {team} · {status}
+          {iteration.startDate && (
+            <span className="font-mono tracking-normal normal-case">
+              {' '}
+              · {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
+            </span>
+          )}
+        </span>
+        {onToggle && (
+          <IconButton label={collapsed ? 'Show your work and Desk' : 'Hide your work and Desk for more room'} className="ml-auto size-7" onClick={onToggle}>
+            {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+          </IconButton>
         )}
-        {toggle}
       </div>
-      <h1 className="mt-1 font-display text-[38px] font-medium leading-[1.05] tracking-[-0.02em] text-ink [font-variation-settings:'opsz'_96,'SOFT'_50]">
-        <SprintLink team={team} iteration={iteration} />
-      </h1>
-      {iteration.startDate ? <Timeline iteration={iteration} stats={stats} scopeLabel={scopeLabel} /> : null}
+      {iteration.startDate ? <Timeline iteration={iteration} stats={stats} scopeLabel={scopeLabel} collapsed={collapsed} /> : null}
     </div>
   );
 }

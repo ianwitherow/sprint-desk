@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQueryClient } from '@tanstack/react-query';
-import { AtSign, Bell, BellOff, CircleCheck, ListMinus, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, X } from 'lucide-react';
+import { AtSign, Bell, BellOff, CircleCheck, ListMinus, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, UserCheck, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { attachmentUrl, useFeed, useFeedActions, useSaveConfig } from '../lib/api.js';
@@ -15,6 +15,20 @@ const when = (iso) => `${dayLabel(iso)} ${clock(iso)}`;
 const featureOf = (item) => [...(item.path || [])].reverse().find((p) => p.type === 'Feature') || item.path?.at(-1);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// Off unless turned on; every other kind is on unless turned off.
+const OFF_BY_DEFAULT = { feed: new Set(['commentSprint']), notify: new Set(['commentSprint', 'added']) };
+const isOn = (settings, k, which) => (OFF_BY_DEFAULT[which].has(k) ? settings?.[k] === true : settings?.[k] !== false);
+
+/** The Settings rows an event falls under (the server's lib/feed.js has the same rule for the feed). */
+function settingKeys(e) {
+  if (!e.kind || e.kind === 'added' || e.kind === 'removed') return e.forMe ? ['added', 'assigned'] : ['added'];
+  if (e.kind === 'assigned' || e.kind === 'mention' || e.kind === 'attachment') return [e.kind];
+  return [e.reason === 'assigned' ? 'commentMine' : 'commentSprint'];
+}
+
+/** Whether an event pops up a notification: some row it falls under has both Feed and Notify on. */
+const alerts = (e, config) => settingKeys(e).some((k) => isOn(config?.notifyKinds, k, 'feed') && isOn(config?.notifyAlerts, k, 'notify'));
+
 /** Checks the team's sprint on the configured interval while any tab is open, and shows notifications. */
 export function useFeedWatcher({ config, team, onNotificationClick }) {
   const qc = useQueryClient();
@@ -24,7 +38,7 @@ export function useFeedWatcher({ config, team, onNotificationClick }) {
   const myTeam = config?.team || team;
   const every = (config?.notifyMinutes || 30) * 60000;
   const latest = useRef();
-  latest.current = { feed: feedQ.data, me: config?.me, onNotificationClick, check };
+  latest.current = { feed: feedQ.data, me: config?.me, config, onNotificationClick, check };
   const attempted = useRef(0);
 
   useEffect(trackTab, []);
@@ -33,7 +47,10 @@ export function useFeedWatcher({ config, team, onNotificationClick }) {
     () =>
       onFeedMessage((msg, shouldNotify) => {
         if (msg.from !== TAB_ID) qc.invalidateQueries({ queryKey: ['feed'] });
-        if (shouldNotify) notifyEvents(msg.events, latest.current.me, (id) => latest.current.onNotificationClick(id));
+        if (shouldNotify) {
+          const { me, config: cfg } = latest.current;
+          notifyEvents(msg.events.filter((e) => alerts(e, cfg)), me, (id) => latest.current.onNotificationClick(id));
+        }
       }),
     [qc],
   );
@@ -88,6 +105,7 @@ export function useCheckNow() {
 }
 
 export const KIND = {
+  assigned: { icon: UserCheck, verb: () => 'assigned you an item' },
   added: { icon: ListPlus, verb: (n) => `added ${n === 1 ? 'an item' : plural(n, 'item')}` },
   removed: { icon: ListMinus, verb: (n) => `took ${n === 1 ? 'an item' : plural(n, 'item')} out` },
   mention: { icon: AtSign, verb: () => 'mentioned you' },
@@ -274,7 +292,7 @@ export function FeedButton({ feed, open, onOpenChange, lookup }) {
                     <Avatar person={g.by} size={22} ring={false} />
                     <Truncate className="min-w-0 text-[12.5px] text-ink-2">
                       <span className="font-medium text-ink">{whoName(g.events[0], me)}</span> {KIND[g.kind].verb(g.events.length)}
-                      {REASON[g.events[0].reason] && g.kind !== 'mention' && <span className="text-ink-3"> {REASON[g.events[0].reason]}</span>}
+                      {REASON[g.events[0].reason] && g.kind !== 'mention' && g.kind !== 'assigned' && <span className="text-ink-3"> {REASON[g.events[0].reason]}</span>}
                     </Truncate>
                     <Tip content={`${when(g.events[0].at)}${g.events[0].how === 'created' ? ' (created in the sprint)' : ''}`}>
                       <span className="ml-auto shrink-0 text-[11.5px] text-ink-3">{when(g.events[0].at)}</span>
@@ -330,11 +348,12 @@ const INTERVALS = [
 ];
 
 const KIND_OPTIONS = [
-  ['added', 'Items added to or taken out of the sprint (yours too)'],
+  ['assigned', 'Work assigned to you', 'Assigned to you by someone else, or your items moved in or out of the sprint'],
   ['mention', 'Comments that mention you'],
   ['commentMine', 'Comments on items assigned to you'],
-  ['commentSprint', 'Comments on other items in the sprint'],
   ['attachment', 'Attachments added to items assigned to you'],
+  ['added', 'Anything added to or taken out of the sprint', 'Everyone on the team, any item'],
+  ['commentSprint', 'Comments on other items in the sprint'],
 ];
 
 export function FeedSettings() {
@@ -346,29 +365,51 @@ export function FeedSettings() {
   const myTeam = config.team || team;
   const allow = async () => setPerm(await Notification.requestPermission());
   const kinds = config.notifyKinds || {};
+  const alertsOn = config.notifyAlerts || {};
+  const refresh = { onSuccess: () => qc.invalidateQueries({ queryKey: ['feed'] }) };
+  // Notify needs Feed: a notification opens the feed, so turning Notify on turns Feed on, and Feed off turns Notify off.
+  const setFeed = (k, on) => saveConfig.mutate({ notifyKinds: { ...kinds, [k]: on }, ...(on ? {} : { notifyAlerts: { ...alertsOn, [k]: false } }) }, refresh);
+  const setNotify = (k, on) => saveConfig.mutate({ notifyAlerts: { ...alertsOn, [k]: on }, ...(on ? { notifyKinds: { ...kinds, [k]: true } } : {}) }, refresh);
   return (
     <div className="space-y-5 text-[13px]">
       <p className="text-[12.5px] leading-relaxed text-ink-3">
-        Sprint Desk can tell you when others change things you care about in {myTeam ? <span className="text-ink-2">{myTeam}</span> : 'your team'}'s current sprint. The notification
+        Sprint Desk can tell you when others change things you care about: work assigned to you, and {myTeam ? <span className="text-ink-2">{myTeam}</span> : 'your team'}'s current sprint. The notification
         stays up until you close it, and clicking it opens the list under the bell, where updates stay until you dismiss them. Checks run while any Sprint Desk tab is open, and
         catch up on whatever happened while it was closed (up to two weeks; mentions up to 30 days).
       </p>
       <label className="flex cursor-pointer items-center gap-3">
         <input type="checkbox" checked={!!config.notifySprintAdds} onChange={(e) => saveConfig.mutate({ notifySprintAdds: e.target.checked })} className="accent-[var(--accent)]" />
-        <span className="text-ink-2">Check for updates and notify me</span>
+        <span className="text-ink-2">Check for updates</span>
       </label>
-      <fieldset disabled={!config.notifySprintAdds} className="space-y-2 pl-7 disabled:opacity-50">
-        {KIND_OPTIONS.map(([k, label]) => (
-          <label key={k} className="flex cursor-pointer items-center gap-3">
-            <input
-              type="checkbox"
-              checked={k === 'commentSprint' ? kinds[k] === true : kinds[k] !== false}
-              onChange={(e) => saveConfig.mutate({ notifyKinds: { ...kinds, [k]: e.target.checked } }, { onSuccess: () => qc.invalidateQueries({ queryKey: ['feed'] }) })}
-              className="accent-[var(--accent)]"
-            />
-            <span className="text-ink-2">{label}</span>
-          </label>
-        ))}
+      <fieldset disabled={!config.notifySprintAdds} className="pl-7 disabled:opacity-50">
+        <div role="table" aria-label="What to collect and what to notify about" className="grid grid-cols-[1fr_60px_60px] items-center">
+          <div role="row" className="contents text-[10.5px] font-semibold tracking-[0.1em] text-ink-3 uppercase">
+            <span role="columnheader" className="pb-1.5">Update</span>
+            <span role="columnheader" className="pb-1.5 text-center">Feed</span>
+            <span role="columnheader" className="pb-1.5 text-center">Notify</span>
+          </div>
+          {KIND_OPTIONS.map(([k, label, detail]) => (
+            <div key={k} role="row" className="contents">
+              <span role="cell" className="border-t border-line py-2 pr-2">
+                <span className="text-ink-2">{label}</span>
+                {detail && <span className="block text-[11.5px] text-ink-3">{detail}</span>}
+              </span>
+              <span role="cell" className="flex h-full justify-center border-t border-line pt-2.5">
+                <input type="checkbox" aria-label={`${label}: show in the feed`} checked={isOn(kinds, k, 'feed')} onChange={(e) => setFeed(k, e.target.checked)} className="accent-[var(--accent)]" />
+              </span>
+              <span role="cell" className="flex h-full justify-center border-t border-line pt-2.5">
+                <input
+                  type="checkbox"
+                  aria-label={`${label}: send a notification`}
+                  checked={isOn(kinds, k, 'feed') && isOn(alertsOn, k, 'notify')}
+                  onChange={(e) => setNotify(k, e.target.checked)}
+                  className="accent-[var(--accent)]"
+                />
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-[12px] text-ink-3">Feed collects updates under the bell. Notify also pops up a browser notification, so it turns Feed on too.</p>
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
         <span className="w-[160px] text-ink-2">Check every</span>

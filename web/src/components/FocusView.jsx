@@ -804,15 +804,29 @@ function FeatureCard({ group, node, cards, onOpen, open, onToggle }) {
   );
 }
 
-function SprintRing({ iteration, columns, counts, loading }) {
+/**
+ * The sprint clock and your counts. Browsing an iteration without dates (the team backlog, say), the clock
+ * keeps showing the current sprint, since that deadline still applies, with a way back to it.
+ */
+function SprintRing({ iteration, currentSprint, onIteration, columns, counts, loading }) {
   const { types, team } = useApp();
-  const w = workdays(iteration);
+  const undated = !!iteration && !iteration.startDate;
+  const clockOf = undated ? currentSprint : iteration;
+  const w = workdays(clockOf);
   const r = 70;
   const c = 2 * Math.PI * r;
   const frac = w ? w.left / Math.max(w.total, 1) : 0;
   return (
     <section className="shadow-card rounded-3xl border border-line bg-raised p-5">
-      {(loading || !w) && (
+      {undated && !w && !loading && (
+        <div className="text-center">
+          <div className="text-[14px] font-semibold text-ink">
+            <SprintLink team={team} iteration={iteration} />
+          </div>
+          <div className="text-[12px] text-ink-3">{iteration.timeFrame === 'backlog' ? 'Open work not in any sprint' : 'An iteration without dates'}</div>
+        </div>
+      )}
+      {(loading || (!w && !undated)) && (
         <div aria-busy="true" className="flex flex-col items-center">
           <svg viewBox="0 0 180 180" className="size-[180px] animate-pulse">
             <circle cx="90" cy="90" r={r} fill="none" stroke="var(--sunken)" strokeWidth="16" />
@@ -832,11 +846,20 @@ function SprintRing({ iteration, columns, counts, loading }) {
             <div className="mt-1 text-[11.5px] text-ink-3">workdays left</div>
           </div>
           <div className="text-[14px] font-semibold text-ink">
-            <SprintLink team={team} iteration={iteration} />
+            <SprintLink team={team} iteration={clockOf} />
+            {undated && <span className="ml-1.5 text-[12px] font-normal text-ink-3">current sprint</span>}
           </div>
           <div className="text-[12px] text-ink-3">
-            Day {Math.min(w.done + 1, w.total)} of {w.total} · {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
+            Day {Math.min(w.done + 1, w.total)} of {w.total} · {fmtDate(clockOf.startDate)} - {fmtDate(clockOf.finishDate)}
           </div>
+          {undated && (
+            <div className="mt-2 rounded-lg bg-sunken px-2.5 py-1 text-[12px] text-ink-3">
+              Viewing {iteration.timeFrame === 'backlog' ? 'the team backlog' : iteration.name} ·{' '}
+              <button type="button" onClick={() => onIteration(clockOf.id)} className="font-medium text-accent-text hover:underline">
+                Back to {clockOf.name}
+              </button>
+            </div>
+          )}
         </div>
       )}
       <div className="mt-4 grid grid-cols-2 gap-2">
@@ -1012,7 +1035,7 @@ function TeamFeed({ repo }) {
   );
 }
 
-export function FocusView({ items, iteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, repo, onOpen, onFocus: swapIn, nowAdded, onDone: markDone }) {
+export function FocusView({ items, iteration, currentSprint, onIteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, repo, onOpen, onFocus: swapIn, nowAdded, onDone: markDone }) {
   const { types, config, me, unpin, pin } = useApp();
   const timer = useTimerControl();
   // Starting something swaps it into Now; a running clock moves with it, logging the time so far to the old item.
@@ -1267,7 +1290,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
       </div>
 
       <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
-        <SprintRing iteration={iteration} columns={columns} counts={counts} loading={dataLoading} />
+        <SprintRing iteration={iteration} currentSprint={currentSprint} onIteration={onIteration} columns={columns} counts={counts} loading={dataLoading} />
         <TeamFeed repo={repo} />
       </aside>
     </div>

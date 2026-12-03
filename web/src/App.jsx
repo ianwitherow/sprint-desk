@@ -592,7 +592,8 @@ export function App() {
   const sessionsIdx = useMemo(() => sessionsByItem(sessions), [sessions]);
   const [releaseOpen, setReleaseOpen] = useState(() => new URLSearchParams(location.search).has('release-note'));
   const [view, setView] = useState(() => parseView(urlView) || load('view', 'sprint'));
-  const [headerCompact, setHeaderCompact] = useState(() => load('headerCompact', false));
+  // Hides the counts row and Now/Next above the tree and board, for more room.
+  const [headerCollapsed, setHeaderCollapsed] = useState(() => load('headerCollapsed', false));
   const [pushesCollapsed, setPushesCollapsed] = useState(() => load('pushesCollapsed', false));
   const togglePushes = () => {
     save('pushesSeen', new Date().toISOString());
@@ -1020,6 +1021,8 @@ export function App() {
             <FocusView
               items={items}
               iteration={iteration}
+              currentSprint={iterations.find((i) => i.timeFrame === 'current' && i.startDate)}
+              onIteration={setIterationId}
               focus={shownFocus}
               lookupItem={lookupItem}
               weekTotals={weekTotals}
@@ -1054,21 +1057,28 @@ export function App() {
               <div className="paper-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-6">{weekFull ? null : weekView('panel')}</div>
             ) : (
             <>
-            <div className={cx('border-b border-line px-6', headerCompact ? 'space-y-3 pt-4 pb-3' : 'space-y-5 pt-5 pb-4')}>
-              {iteration && sprintQ.data ? <SprintHeader team={team} iteration={iteration} stats={stats} scopeLabel={scope.label} compact={headerCompact} onToggleCompact={() => (setHeaderCompact((c) => !c), save('headerCompact', !headerCompact))} /> : <SprintHeaderSkeleton />}
-              {config && (
+            <div className="space-y-3 border-b border-line px-6 pt-4 pb-3">
+              {iteration && sprintQ.data ? (
+                <SprintHeader
+                  team={team}
+                  iteration={iteration}
+                  stats={stats}
+                  scopeLabel={scope.label}
+                  collapsed={headerCollapsed}
+                  onToggle={() => (setHeaderCollapsed((c) => !c), save('headerCollapsed', !headerCollapsed))}
+                />
+              ) : (
+                <SprintHeaderSkeleton />
+              )}
+              {config && !headerCollapsed && (
                 <FocusTray
                   focus={shownFocus}
                   lookupItem={lookupItem}
-                  selectedId={selectedId}
-                  weekTotals={weekTotals}
                   weekTotal={weekTotal}
                   sprintItems={items.filter((i) => i.inSprint)}
                   onOpen={openItem}
                   onPin={pin}
                   onUnpin={unpin}
-                  onCopyBranch={copyBranch}
-                  compact={headerCompact}
                 />
               )}
               <SprintToolbar

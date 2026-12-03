@@ -86,7 +86,14 @@ export function announceChange() {
 }
 
 export const canNotify = () => typeof Notification === 'function';
-export const permission = () => (canNotify() ? Notification.permission : 'unsupported');
+// Browsers only allow notifications in a secure context: https, or localhost and *.localhost even over plain http
+// (Chrome still labels those "not secure"). On other http addresses (a name from the hosts file, a LAN IP) they refuse
+// without asking, and the permission reads as denied; 'insecure' says why.
+export const permission = () => (!canNotify() ? 'unsupported' : !window.isSecureContext ? 'insecure' : Notification.permission);
+
+/** What to tell someone on an address where notifications can't work. */
+export const insecureHint = () =>
+  `Browsers only allow notifications over https or on a localhost address (even though Chrome still labels plain http localhost "not secure"). ${location.origin} is neither, so no setting here or in the browser will turn them on. Open Sprint Desk at a localhost address on the computer that runs it, like http://sprint.localhost, or over https, and allow them there.`;
 
 /** Browsers only show the permission prompt reliably in response to a click, so ask on the first one. */
 export function askOnFirstClick() {

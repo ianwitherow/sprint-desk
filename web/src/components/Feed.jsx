@@ -5,7 +5,7 @@ import { AtSign, Bell, BellOff, CircleCheck, ListMinus, ListPlus, MessageSquare,
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { attachmentUrl, useFeed, useFeedActions, useSaveConfig } from '../lib/api.js';
-import { TAB_ID, announceNew, askOnFirstClick, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
+import { TAB_ID, announceNew, askOnFirstClick, insecureHint, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
 import { cx, dayLabel, displayName } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
 import { Avatar, Button, CopyId, IconButton, ItemLink, StateLabel, Tip, Truncate, useApp } from './ui.jsx';
@@ -212,7 +212,8 @@ export function FeedButton({ feed, open, onOpenChange, lookup }) {
   const myTeam = config.team || team;
   const checked = feed?.checked?.[myTeam];
   const off = !config.notifySprintAdds;
-  const blocked = permission() === 'denied';
+  const perm = permission();
+  const blocked = perm === 'denied' || perm === 'insecure';
 
   useEffect(() => {
     if (open && unseen) seen.mutate();
@@ -325,9 +326,10 @@ export function FeedButton({ feed, open, onOpenChange, lookup }) {
                 </button>
               </>
             ) : (
-              <Truncate className="min-w-0">
+              // The blocked note goes first, so it's the part that survives truncation.
+              <Truncate className="min-w-0" tip={perm === 'insecure' ? insecureHint() : undefined}>
+                {blocked && (perm === 'insecure' ? 'No notifications on this address · ' : 'Notifications blocked · ')}
                 {checkNow.result || (checked?.at ? `Checked ${clock(checked.at)} · every ${config.notifyMinutes || 30} min` : 'Not checked yet')}
-                {blocked && ' · notifications blocked in the browser'}
               </Truncate>
             )}
             <Button size="sm" variant="ghost" className="ml-auto shrink-0" disabled={checkNow.pending} onClick={checkNow.run}>
@@ -440,6 +442,8 @@ export function FeedSettings() {
           <span className="inline-flex items-center gap-1.5 text-ink-2">
             <CircleCheck size={14} className="text-ok" /> Allowed
           </span>
+        ) : perm === 'insecure' ? (
+          <span className="min-w-0 flex-1 text-[12px] leading-relaxed text-ink-3">{insecureHint()}</span>
         ) : perm === 'denied' ? (
           <span className="text-[12px] leading-relaxed text-ink-3">Blocked. Click the icon left of the address bar, set Notifications to Allow, then reload.</span>
         ) : perm === 'unsupported' ? (

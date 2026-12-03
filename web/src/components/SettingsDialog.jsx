@@ -15,6 +15,7 @@ import { DataSettings } from './DataSettings.jsx';
 import { evalMath } from '../lib/math.js';
 import { FeedSettings } from './Feed.jsx';
 import { ConnectionSettings } from './PatPrompt.jsx';
+import { insecureHint, permission } from '../lib/notify.js';
 
 const TABS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -211,6 +212,7 @@ function TimeSettings({ config }) {
   const [eod, setEod] = useState(config.timerEndOfDay ?? '18:00');
   const [target, setTarget] = useState(() => String(config.weekTargetHours ?? 40));
   const hours = config.timerCheckInHours ?? 2;
+  const insecure = permission() === 'insecure';
   const toggleNotify = async (on) => {
     if (on && 'Notification' in window && Notification.permission !== 'granted') {
       const p = await Notification.requestPermission();
@@ -269,10 +271,11 @@ function TimeSettings({ config }) {
           </button>
         )}
       </div>
-      <label className="flex cursor-pointer items-center gap-3">
-        <input type="checkbox" checked={notify} onChange={(e) => toggleNotify(e.target.checked)} className="accent-[var(--accent)]" />
+      <label className={cx('flex items-center gap-3', insecure ? 'opacity-60' : 'cursor-pointer')}>
+        <input type="checkbox" checked={notify && !insecure} disabled={insecure} onChange={(e) => toggleNotify(e.target.checked)} className="accent-[var(--accent)]" />
         <span className="text-ink-2">Show a browser notification when a check-in is due and Sprint Desk is in the background</span>
       </label>
+      {insecure && <p className="-mt-2 pl-7 text-[12px] leading-relaxed text-ink-3">{insecureHint()}</p>}
       <p className="text-[12px] text-ink-3">New settings apply from the next check-in or the next timer you start.</p>
     </div>
   );

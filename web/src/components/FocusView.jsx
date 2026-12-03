@@ -9,7 +9,7 @@ import { fmtElapsed, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } fro
 import { cx, displayName, firstName, fmtDate, load, save, timeAgo } from '../lib/util.js';
 import { isDone, stateInfo } from '../lib/workitems.js';
 import { columnColor, columnIndex, finishState, targetState, workflowColumns } from '../lib/workflow.js';
-import { buildCards, hashColor } from './SprintBoard.jsx';
+import { buildCards } from './SprintBoard.jsx';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
 import { CommitMessage, RefText } from './PushFeed.jsx';
 import { SprintLink } from './SprintHeader.jsx';
@@ -831,8 +831,8 @@ function FeatureCard({ group, node, cards, open, onToggle }) {
   return (
     <div className="shadow-card rounded-2xl border border-line bg-raised p-4">
       <div {...(node?.id ? dragProps(node.id) : {})} className={cx('flex items-start gap-2.5', node?.id && 'cursor-grab active:cursor-grabbing')}>
-        <span className="mt-2 size-2.5 shrink-0 rounded-[3px]" style={{ background: hashColor(group) }} />
         <div className="min-w-0">
+          {/* No color dot before the title: the type icon is enough, and the title gets the room. */}
           {node?.id ? (
             <ItemLink item={node} iconSize={11} className="font-display text-[18px] font-medium text-ink" />
           ) : (

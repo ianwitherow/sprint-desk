@@ -80,11 +80,13 @@ export function WorkflowSettings({ config, onDirty }) {
     onDirty?.(
       dirty
         ? {
-            save: () => {
+            // Resolves once stored, throws if it couldn't be: Settings closes only after a save that worked.
+            save: async () => {
               const next = clean(latest.current);
-              save.mutate({ boardColumns: next }, { onSuccess: () => toast.success('Workflow columns saved') });
+              await save.mutateAsync({ boardColumns: next });
               setSaved(next);
               setCols(next);
+              toast.success('Workflow columns saved');
             },
             discard: () => setCols(saved),
           }

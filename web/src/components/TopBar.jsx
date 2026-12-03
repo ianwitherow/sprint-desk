@@ -2,6 +2,7 @@ import { CalendarDays, Inbox, Moon, Rocket, Search, Settings, Sun, Users } from 
 import { cx, fmtDate, sprintRels } from '../lib/util.js';
 import { IconButton, Tip, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
+import { MOD_KEY, shortcut } from '../lib/keys.js';
 
 export function Brand() {
   return (
@@ -97,16 +98,16 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
       {personPicker}
       <div className="flex-1" />
       {timerPill}
-      <Tip content="Search (Ctrl+K)" icon>
+      <Tip content={`Search (${shortcut('K')})`} icon>
       <button
         type="button"
         onClick={onPalette}
-        aria-label="Search (Ctrl+K)"
+        aria-label={`Search (${shortcut('K')})`}
         className="group flex h-9 w-9 max-w-full items-center justify-center gap-2.5 rounded-lg border border-line bg-raised/70 text-[13px] text-ink-3 transition-colors hover:border-line-strong hover:text-ink-2 min-[1560px]:w-[280px] min-[1560px]:justify-start min-[1560px]:px-3"
       >
         <Search size={15} className="shrink-0" />
         <Truncate className="hidden flex-1 text-left min-[1560px]:inline">Jump to item, sprint, repo...</Truncate>
-        <kbd className="hidden min-[1560px]:inline">Ctrl</kbd>
+        <kbd className="hidden min-[1560px]:inline">{MOD_KEY}</kbd>
         <kbd className="-ml-1.5 hidden min-[1560px]:inline">K</kbd>
       </button>
       </Tip>

@@ -369,13 +369,10 @@ export function ConnectionSettings({ config, onDirty }) {
         ? {
             save: async () => {
               const next = { org: latest.current.org.trim(), project: latest.current.project.trim() };
-              try {
-                await api('/api/pat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
-                toast.success(`Switched to ${next.org} / ${next.project}`, { description: 'Reloading...' });
-                setTimeout(() => window.location.reload(), 600);
-              } catch (e) {
-                toast.error("Couldn't switch", { description: e.message });
-              }
+              // Throws on failure, so Settings stays open and shows why.
+              await api('/api/pat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
+              toast.success(`Switched to ${next.org} / ${next.project}`, { description: 'Reloading...' });
+              setTimeout(() => window.location.reload(), 600);
             },
             discard: () => setPlace(saved),
           }

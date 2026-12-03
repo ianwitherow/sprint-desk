@@ -4,6 +4,7 @@ import { ALL_REPOS, FAVORITE_REPOS, useSaveConfig } from '../lib/api.js';
 import { cx, timeAgo } from '../lib/util.js';
 import { Picker } from './Picker.jsx';
 import { Truncate } from './ui.jsx';
+import { IS_MAC, MOD_KEY } from '../lib/keys.js';
 
 const ACTIVE_DAYS = 30;
 
@@ -60,11 +61,13 @@ export function RepoPicker({ repos, value, onChange, config }) {
       onSelect={onChange}
       width={400}
       placeholder={`Search ${repos.length} repositories...`}
-      triggerClassName="w-full"
+      // A label with a chevron, like the team and sprint pickers in the top bar; -ml-2 lines its icon up with the panel.
+      variant="inline"
+      triggerClassName="-ml-2 max-w-full"
       trigger={
-        <span className="flex items-center gap-2">
+        <span className="flex min-w-0 items-center gap-2">
           {triggerIcon}
-          <Truncate className="">{label}</Truncate>
+          <Truncate>{label}</Truncate>
         </span>
       }
       renderAction={(item, highlighted) =>
@@ -94,7 +97,7 @@ export function RepoPicker({ repos, value, onChange, config }) {
       }}
       footer={
         <span className="flex items-center gap-1.5">
-          <Star size={12} /> Click the star or press <kbd>Ctrl</kbd>+<kbd>S</kbd> to favorite. Favorites stay on top.
+          <Star size={12} /> Click the star or press <kbd>{MOD_KEY}</kbd>{IS_MAC ? '' : '+'}<kbd>S</kbd> to favorite. Favorites stay on top.
         </span>
       }
     />

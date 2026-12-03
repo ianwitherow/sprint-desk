@@ -11,6 +11,7 @@ import { PriorityMark } from './Priority.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { useWarm, zoneMotion } from './Bulk.jsx';
 import { Avatar, Chip, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { altClick } from '../lib/keys.js';
 
 const CONTAINERS = new Set(['Epic', 'Feature']);
 
@@ -114,7 +115,7 @@ function GroupHeading({ group, sort, folded, onFold, onOpen }) {
         type="button"
         aria-expanded={!folded}
         aria-label={folded ? `Show ${group.label}` : `Fold ${group.label}`}
-        title="Alt+click to fold or unfold every group"
+        title={`${altClick} to fold or unfold every group`}
         onClick={onFold}
         className="flex size-5 shrink-0 items-center justify-center rounded text-ink-3 hover:bg-sunken hover:text-ink"
       >

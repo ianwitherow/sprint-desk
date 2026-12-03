@@ -244,7 +244,6 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse, titl
               <Radio size={11} className="text-accent-text" /> Live
             </span>
           </Tip>
-          {q.data?.repo?.all && <span className="text-[12px] text-ink-3">{q.data.repo.count} repos</span>}
           <IconButton label="Refresh pushes" className="ml-auto" onClick={() => q.refetch()}>
             <RefreshCw size={15} className={q.isFetching ? 'animate-spin' : ''} />
           </IconButton>
@@ -254,7 +253,10 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse, titl
             </IconButton>
           )}
         </div>
-        {repos ? <RepoPicker repos={repos} value={repo} onChange={onRepo} config={config} /> : <Skeleton className="h-9 w-full" />}
+        <div className="-my-1 flex min-w-0 items-center gap-2">
+          {repos ? <RepoPicker repos={repos} value={repo} onChange={onRepo} config={config} /> : <Skeleton className="my-1.5 h-5 w-48" />}
+          {q.data?.repo?.all && <span className="ml-auto shrink-0 text-[12px] text-ink-3">{q.data.repo.count} repos</span>}
+        </div>
         <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />

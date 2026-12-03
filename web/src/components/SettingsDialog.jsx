@@ -164,10 +164,12 @@ function ExtrasSettings({ config, onDirty }) {
     onDirty?.(
       dirty
         ? {
-            save: () => {
+            // Resolves once stored, throws if it couldn't be: Settings closes only after a save that worked.
+            save: async () => {
               const next = latest.current;
-              save.mutate(next, { onSuccess: () => toast.success('Extras saved') });
+              await save.mutateAsync(next);
               setSaved(next);
+              toast.success('Extras saved');
             },
             discard: () => setX(saved),
           }
@@ -453,6 +455,27 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
   // Tabs with typed settings (Workflow, Branch names) keep a draft; this holds how to save or discard it.
   const [dirty, setDirty] = useState(null);
   const [pending, setPending] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  useEffect(() => {
+    if (!dirty) setSaveError(null);
+  }, [dirty]);
+  // Saves the draft, then carries on (closing Settings, or switching tabs). A failed save keeps the dialog open and says why.
+  const saveThen = async (then) => {
+    if (!dirty) return then?.();
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await dirty.save();
+    } catch (e) {
+      setSaveError(e?.message || 'Something went wrong');
+      return;
+    } finally {
+      setSaving(false);
+    }
+    setDirty(null);
+    then?.();
+  };
   const guard = (action) => (dirty ? setPending(() => action) : action());
   const chooseTab = (t) => t !== tab && guard(() => (setTab(t), save('settingsTab', t)));
   const close = () => guard(() => onOpenChange(false));
@@ -659,14 +682,22 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
           <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-6 py-4">
             {dirty ? (
               <>
-                <span className="mr-auto flex items-center gap-2 text-[12.5px] text-ink-2">
-                  <span className="size-2 rounded-full bg-warn" /> Unsaved changes to {tabLabel}
-                </span>
-                <Button variant="ghost" onClick={dirty.discard}>
+                {saveError ? (
+                  <span className="mr-auto flex min-w-0 items-center gap-2 text-[12.5px] text-danger">
+                    <CircleAlert size={14} className="shrink-0" />
+                    <Truncate>Couldn't save {tabLabel}: {saveError}</Truncate>
+                  </span>
+                ) : (
+                  <span className="mr-auto flex items-center gap-2 text-[12.5px] text-ink-2">
+                    <span className="size-2 rounded-full bg-warn" /> Unsaved changes to {tabLabel}
+                  </span>
+                )}
+                <Button variant="ghost" disabled={saving} onClick={dirty.discard}>
                   Discard
                 </Button>
-                <Button variant="primary" onClick={dirty.save}>
-                  Save
+                {/* Save also closes Settings, once the save has worked. */}
+                <Button variant="primary" disabled={saving} onClick={() => saveThen(() => onOpenChange(false))}>
+                  {saving ? 'Saving...' : 'Save'}
                 </Button>
               </>
             ) : (
@@ -689,11 +720,9 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
           then?.();
         }}
         onSave={() => {
-          dirty?.save();
-          setDirty(null);
           const then = pending;
           setPending(null);
-          then?.();
+          saveThen(then);
         }}
       />
     </Dialog.Root>

@@ -13,6 +13,7 @@ import { quickStates, workflowColumns } from '../lib/workflow.js';
 import { isItemDrag, readDrag } from './FocusTray.jsx';
 import { MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { Avatar, IconButton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { shortcut } from '../lib/keys.js';
 
 // Stories, bugs and tasks take their open children along when moved; Epics and Features move alone.
 const CONTAINERS = new Set(['Epic', 'Feature']);
@@ -382,7 +383,7 @@ export function BulkBar({ bulk }) {
     >
       <span className="inline-flex h-8 items-center pl-2.5 text-[13px] font-semibold whitespace-nowrap text-ink tabular-nums">{bulk.count} selected</span>
       {bulk.count < bulk.visible ? (
-        <Tip content="Ctrl+A">
+        <Tip content={shortcut('A')}>
           <button type="button" onClick={bulk.selectAll} className="ml-0.5 inline-flex h-8 items-center rounded-lg px-2 text-[13px] font-medium whitespace-nowrap text-accent-text tabular-nums hover:bg-hover">
             Select all {bulk.visible}
           </button>

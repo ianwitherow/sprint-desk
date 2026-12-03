@@ -210,11 +210,13 @@ export function BranchSettings({ config, sampleItems = [], onDirty }) {
     onDirty?.(
       dirty
         ? {
-            save: () => {
+            // Resolves once stored, throws if it couldn't be: Settings closes only after a save that worked.
+            save: async () => {
               const next = normalize(latest.current);
-              save.mutate(next, { onSuccess: () => toast.success('Branch name settings saved') });
+              await save.mutateAsync(next);
               setSaved(next);
               setB(next);
+              toast.success('Branch name settings saved');
             },
             discard: () => setB(saved),
           }

@@ -22,6 +22,30 @@ export function dayLabel(iso) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
 
+/**
+ * The team's iterations with future sprints cut to the next `upcoming` (Settings > Workflow; 0 or missing keeps them
+ * all). keepId (the sprint being viewed) always stays.
+ */
+/**
+ * Where each dated sprint sits relative to today, by id: 'current', 'previous' (the last one to finish), 'next' (the
+ * first one coming), or 'past' / 'future' for the rest.
+ */
+export function sprintRels(iterations) {
+  const dated = iterations.filter((i) => i.startDate).sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const past = dated.filter((i) => i.timeFrame === 'past');
+  const prev = past[past.length - 1];
+  const next = dated.find((i) => i.timeFrame === 'future');
+  return new Map(dated.map((i) => [i.id, i.timeFrame === 'current' ? 'current' : i === prev ? 'previous' : i === next ? 'next' : i.timeFrame === 'past' ? 'past' : 'future']));
+}
+
+export function limitUpcoming(iterations, upcoming, keepId) {
+  if (!upcoming) return iterations;
+  const future = iterations.filter((i) => i.startDate && i.timeFrame === 'future').sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const hide = new Set(future.slice(upcoming).map((i) => i.id));
+  hide.delete(keepId);
+  return hide.size ? iterations.filter((i) => !hide.has(i.id)) : iterations;
+}
+
 export function fmtDate(iso, opts = { month: 'short', day: 'numeric' }) {
   return new Date(iso).toLocaleDateString(undefined, { ...opts, timeZone: 'UTC' });
 }

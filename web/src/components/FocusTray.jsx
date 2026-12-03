@@ -15,8 +15,9 @@ import { AddToDesk } from './AddToDesk.jsx';
 export const DRAG_TYPE = 'application/x-sprint-desk-item';
 
 /** Starts a drag of a work item. `from` is 'tree', 'now' or 'next'. */
-export function dragItem(e, id, from) {
-  e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ id, from }));
+/** `ids` (optional) is every item travelling together when several checked rows are dragged; `id` is the row grabbed. */
+export function dragItem(e, id, from, ids) {
+  e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ id, from, ...(ids?.length > 1 ? { ids } : {}) }));
   // Drop targets can only read type names during dragover, so the source travels in one too.
   e.dataTransfer.setData(`${DRAG_TYPE}-from-${from}`, '');
   e.dataTransfer.effectAllowed = 'move';

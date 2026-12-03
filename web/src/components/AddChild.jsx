@@ -3,7 +3,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { api } from '../lib/api.js';
+import { api, useIterations } from '../lib/api.js';
 import { cx } from '../lib/util.js';
 import { Button, IconButton, TypeIcon, useApp } from './ui.jsx';
 import { MathInput } from './MathInput.jsx';
@@ -12,36 +12,86 @@ import { evalMath } from '../lib/math.js';
 // The child types offered under each parent type, the first being the usual one.
 export const CHILD_TYPES = { Epic: ['Feature', 'User Story', 'Bug'], Feature: ['User Story', 'Bug'], 'User Story': ['Task', 'Bug'], Bug: ['Task'] };
 
-/** A row button that adds a new item under `parent`, in the sprint being viewed (or the backlog). */
+const DESCRIPTION_FIELDS = ['System.Description', 'Microsoft.VSTS.TCM.ReproSteps'];
+const toHtml = (text) =>
+  text
+    .trim()
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\n/g, '<br>');
+
+/**
+ * A row button that adds a new item under `parent`. It goes into the sprint being viewed, or the backlog; "Add to the
+ * current sprint" (on by default while viewing the current sprint) sends it there instead.
+ */
 export function AddChild({ parent, iteration, onCreated }) {
-  const { config, team } = useApp();
+  const { config, team, types, flyTo } = useApp();
   const kinds = CHILD_TYPES[parent.type];
   const [open, setOpen] = useState(false);
   const [type, setType] = useState(kinds?.[0]);
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
   const [mine, setMine] = useState(true);
   const [estimate, setEstimate] = useState('');
   const categories = config.taskCategories || [];
   const [category, setCategory] = useState(categories[0] || '');
   const input = useRef(null);
+  const descriptionRef = useRef(null);
+  const panel = useRef(null);
   const qc = useQueryClient();
+
+  const current = (useIterations(team).data || []).find((i) => i.timeFrame === 'current');
+  const backlog = !iteration || iteration.timeFrame === 'backlog';
+  const viewingCurrent = !!current && iteration?.path === current.path;
+  const [toCurrent, setToCurrent] = useState(viewingCurrent);
   useEffect(() => {
-    if (open) setTimeout(() => input.current?.focus(), 0);
+    if (!open) return;
+    setToCurrent(viewingCurrent);
+    setTimeout(() => input.current?.focus(), 0);
   }, [open]);
 
-  const backlog = !iteration || iteration.timeFrame === 'backlog';
+  // Where it goes: the current sprint when checked; otherwise the sprint being viewed, or the backlog when that is the
+  // current sprint (unchecking means "not this sprint").
+  const dest =
+    toCurrent && current
+      ? { path: current.path, name: current.name, key: current.id }
+      : backlog || viewingCurrent
+        ? { path: 'backlog', name: 'the team backlog', key: 'backlog' }
+        : { path: iteration.path, name: iteration.name, key: iteration.id };
+  const elsewhere = dest.path !== (backlog ? 'backlog' : iteration.path);
+
+  // Bugs show Repro Steps where other types show Description; the server fills in whichever the type has.
+  const descLabel = type === 'Bug' ? 'Repro steps' : 'Description';
+  const needsDescription = (types[type]?.required || []).some((f) => DESCRIPTION_FIELDS.includes(f));
+  const ready = title.trim() && (!needsDescription || description.trim());
+
   const create = useMutation({
     mutationFn: () =>
       api('/api/workitems', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, title, parentId: parent.id, team, iteration: backlog ? 'backlog' : iteration.path, assignToMe: mine, estimate: Math.max(0, evalMath(estimate) || 0), category }),
+        body: JSON.stringify({
+          type,
+          title,
+          description: description.trim() ? toHtml(description) : undefined,
+          parentId: parent.id,
+          team,
+          iteration: dest.path,
+          assignToMe: mine,
+          estimate: Math.max(0, evalMath(estimate) || 0),
+          category,
+        }),
       }),
     onSuccess: (s) => {
       qc.invalidateQueries({ queryKey: ['sprint'] });
       qc.invalidateQueries({ queryKey: ['workitem', parent.id] });
-      toast.success(`Created ${s.type} #${s.id}`, { description: s.title });
+      // Landing somewhere off screen: the new card flies from this form into that sprint under the picker.
+      const from = panel.current?.getBoundingClientRect();
+      if (elsewhere && from && flyTo) flyTo({ from, targetKey: dest.key, item: { id: s.id, type: s.type, title: s.title }, verb: 'Added' });
+      toast.success(`Created ${s.type} #${s.id}`, { description: elsewhere ? `${s.title} · in ${dest.name}` : s.title });
       setTitle('');
+      setDescription('');
       setEstimate('');
       setOpen(false);
       onCreated?.(s.id);
@@ -50,8 +100,10 @@ export function AddChild({ parent, iteration, onCreated }) {
   });
   if (!kinds) return null;
   const submit = (e) => {
-    e.preventDefault();
-    if (title.trim() && !create.isPending) create.mutate();
+    e?.preventDefault();
+    if (create.isPending || !title.trim()) return;
+    if (needsDescription && !description.trim()) return descriptionRef.current?.focus();
+    create.mutate();
   };
 
   return (
@@ -63,6 +115,7 @@ export function AddChild({ parent, iteration, onCreated }) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          ref={panel}
           align="end"
           sideOffset={6}
           onClick={(e) => e.stopPropagation()}
@@ -97,6 +150,17 @@ export function AddChild({ parent, iteration, onCreated }) {
               maxLength={255}
               className="h-9 w-full rounded-lg border border-line bg-raised px-3 text-[13.5px] text-ink outline-none placeholder:text-ink-3 focus:border-accent"
             />
+            <textarea
+              ref={descriptionRef}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && submit(e)}
+              rows={2}
+              aria-label={descLabel}
+              aria-required={needsDescription}
+              placeholder={needsDescription ? `${descLabel} (your process requires it)` : `${descLabel} (optional)`}
+              className="block max-h-40 min-h-[52px] w-full resize-y rounded-lg border border-line bg-raised px-3 py-2 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-accent"
+            />
             {type === 'Task' && (
               <div className="flex gap-2">
                 {categories.length > 0 && (
@@ -117,13 +181,22 @@ export function AddChild({ parent, iteration, onCreated }) {
                 </label>
               </div>
             )}
-            <label className="flex items-center gap-2 text-[12.5px] text-ink-2">
-              <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} className="accent-accent" />
-              Assign to me
-            </label>
+            <div className="space-y-1.5">
+              <label className="flex items-center gap-2 text-[12.5px] text-ink-2">
+                <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} className="accent-accent" />
+                Assign to me
+              </label>
+              {current && (
+                <label className="flex min-w-0 items-center gap-2 text-[12.5px] text-ink-2">
+                  <input type="checkbox" checked={toCurrent} onChange={(e) => setToCurrent(e.target.checked)} className="accent-accent" />
+                  Add to the current sprint
+                  <span className="truncate text-ink-3">({current.name})</span>
+                </label>
+              )}
+            </div>
             <div className="flex items-center gap-2 border-t border-line pt-3">
-              <span className="min-w-0 truncate text-[11.5px] text-ink-3">Goes into {backlog ? 'the team backlog' : iteration.name}</span>
-              <Button type="submit" variant="primary" size="sm" className="ml-auto shrink-0" disabled={!title.trim() || create.isPending}>
+              <span className="min-w-0 truncate text-[11.5px] text-ink-3">Goes into {dest.name}</span>
+              <Button type="submit" variant="primary" size="sm" className="ml-auto shrink-0" disabled={!ready || create.isPending}>
                 {create.isPending ? 'Creating...' : `Create ${type}`}
               </Button>
             </div>

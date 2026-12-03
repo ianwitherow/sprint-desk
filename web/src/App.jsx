@@ -5,7 +5,7 @@ import { ChevronsDownUp, ChevronsUpDown, EyeOff, Moon, Paperclip, RefreshCw, Roc
 import { ALL_REPOS, FAVORITE_REPOS, api, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
 import { targetState, workflowColumns } from './lib/workflow.js';
 import { fmtHours, itemKey, useWeek, useWeekTotals, weekOf } from './lib/time.js';
-import { branchName, cx, displayName, load, save } from './lib/util.js';
+import { branchName, cx, displayName, limitUpcoming, load, save, sprintRels } from './lib/util.js';
 import { childrenMap, isDone, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
 import { AppContext, Button, Empty } from './components/ui.jsx';
@@ -18,7 +18,10 @@ import { DetailSheet } from './components/DetailSheet.jsx';
 import { CommandPalette } from './components/CommandPalette.jsx';
 import { SettingsDialog } from './components/SettingsDialog.jsx';
 import { PatDialog, PatSetup } from './components/PatPrompt.jsx';
-import { FocusTray, isDragFrom, isItemDrag, readDrag } from './components/FocusTray.jsx';
+import { FocusTray, dragItem, isDragFrom, isItemDrag, readDrag } from './components/FocusTray.jsx';
+import { BulkBar, FlightCard, SprintDropZones, dragBadge, sprintTargets, useBulk } from './components/Bulk.jsx';
+import { PANE_PICKS, SideSwitch, SprintPane } from './components/SprintPane.jsx';
+import { AnimatePresence } from 'motion/react';
 import { TimerPill, TimerProvider, useTimerControl } from './components/Time.jsx';
 import { WeekView } from './components/WeekView.jsx';
 import { WeekPage } from './components/WeekPage.jsx';
@@ -82,6 +85,8 @@ export function App() {
     () => (teamIterations.length || iterationsSettled ? [...teamIterations, BACKLOG_ITERATION] : teamIterations),
     [teamIterations, iterationsSettled],
   );
+  // The sprint picker and search offer only the next few future sprints (Settings > Workflow).
+  const listedIterations = useMemo(() => limitUpcoming(iterations, config?.upcomingSprints, iterationId), [iterations, config?.upcomingSprints, iterationId]);
   const sprintQ = useSprint(team, iterationId);
   const loaded = sprintQ.data?.items || NO_ITEMS;
   // In the backlog, work the workflow already counts as done is dropped, unless open work sits under it.
@@ -127,6 +132,39 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pat, setPat] = useState({ open: false, reason: null });
   const [unpinOver, setUnpinOver] = useState(false);
+  // Rows checked in the tree for bulk actions; separate from selectedId, which is the keyboard cursor.
+  const [checked, setChecked] = useState(() => new Set());
+  // Where a shift-click or shift-arrow range starts, and what was checked before it (so the range can shrink again).
+  const checkAnchor = useRef(null);
+  // How many tree rows are being dragged; the sprint drop zones show under the picker while it's set.
+  const [treeDrag, setTreeDrag] = useState(0);
+  // The sprint rows were just dropped on: the panel stays open a beat while it waggles, then closes.
+  const [dropCaught, setDropCaught] = useState(null);
+  const dropHold = useRef(false);
+  // Where the drag started: 'tree', or 'pane' (the Sprint side of the right column), whose sprint it came from.
+  const [dragFrom, setDragFrom] = useState(null);
+  // The sprint pane, when it's showing: a card flying into its sprint lands there instead of the list under the picker.
+  const paneTarget = useRef(null);
+  // After adding or moving something into a sprint you aren't looking at, a card flies from where you acted into that
+  // sprint in the panel under the picker. flight: { from: DOMRect, targetKey, item | count, verb }; landedKey: the
+  // sprint that just took it, while the panel holds for a moment before folding away.
+  const [flight, setFlight] = useState(null);
+  const [landedKey, setLandedKey] = useState(null);
+  const flightTimer = useRef(null);
+  const flyTo = useCallback((f) => {
+    clearTimeout(flightTimer.current);
+    setLandedKey(null);
+    const toPane = paneTarget.current && paneTarget.current === f.targetKey;
+    setFlight({ ...f, key: Date.now(), ...(toPane ? { selector: '[data-sprint-pane-card]' } : {}) });
+  }, []);
+  const land = useCallback((f) => {
+    setLandedKey(f.targetKey);
+    flightTimer.current = setTimeout(() => {
+      setFlight(null);
+      setLandedKey(null);
+    }, 1000);
+  }, []);
+  useEffect(() => () => clearTimeout(flightTimer.current), []);
   const [full, setFull] = useState(() => new URLSearchParams(location.search).has('full'));
   const searchRef = useRef(null);
 
@@ -367,6 +405,22 @@ export function App() {
       saveLanes({ now: focus.now.map((e) => e.id).filter((x) => x !== id), next: focus.next.map((e) => e.id).filter((x) => x !== id) }, `Unpinned #${id}`, notice ? {} : null),
     [focus, saveLanes],
   );
+  /** Several items into one lane as a single step. A checked parent covers checked children under it. */
+  const pinMany = useCallback(
+    (ids, lane) => {
+      const under = new Set(ids.flatMap((id) => [...descendantsOf(id)]));
+      const pick = ids.filter((id) => !under.has(id) && !(focusInherited.has(id) && !focusLane.has(id)) && focusLane.get(id) !== lane);
+      if (!pick.length) return toast(`Already in ${LANE_NAME[lane]}`, { description: 'Or covered by a pinned parent.' });
+      const absorbed = new Set(pick.flatMap((id) => [...descendantsOf(id)]));
+      const keep = (x) => !pick.includes(x) && !absorbed.has(x);
+      const lanes = { now: focus.now.map((e) => e.id).filter(keep), next: focus.next.map((e) => e.id).filter(keep) };
+      lanes[lane].push(...pick);
+      const bumped = capNow(lanes, pick[0]);
+      const label = `Added ${pick.length} item${pick.length === 1 ? '' : 's'} to ${LANE_NAME[lane]}`;
+      saveLanes(lanes, label, bumpedNotice(bumped) || { description: pick.map((x) => `#${x}`).join(', ') });
+    },
+    [focus, focusLane, focusInherited, descendantsOf, saveLanes],
+  );
   // Focus view: make an item the focus (first in Now). The previous focus stays in Now behind it.
   const focusOn = useCallback(
     (requested) => {
@@ -500,6 +554,29 @@ export function App() {
     save('pushesSeen', new Date().toISOString());
     setPushesCollapsed((c) => (save('pushesCollapsed', !c), !c));
   };
+  // The right column shows Pushes or a sprint (previous, current or next, picked there); both choices are remembered.
+  const [side, setSide] = useState(() => load('sidePane', 'pushes'));
+  const changeSide = (v) => (save('sidePane', v), setSide(v));
+  const [panePick, setPanePick] = useState(() => load('sprintPanePick', 'current'));
+  const rels = useMemo(() => sprintRels(iterations), [iterations]);
+  const panePicks = useMemo(() => Object.fromEntries(PANE_PICKS.map((p) => [p.id, iterations.find((i) => rels.get(i.id) === p.id) || null])), [iterations, rels]);
+  const paneIteration = panePicks[panePick] || panePicks.current || panePicks.next;
+  const paneShown = side === 'sprint' && !pushesCollapsed && !!config;
+  paneTarget.current = paneShown ? paneIteration?.id : null;
+  const [paneCaught, setPaneCaught] = useState(false);
+  // A row dragged out of the sprint pane can be dropped on the tree when it shows somewhere else (the backlog, or
+  // another sprint): it moves there.
+  const [treeDropOver, setTreeDropOver] = useState(false);
+  const dragPaneRow = useCallback(
+    (e, item) => {
+      dragItem(e, item.id, 'pane', [item.id]);
+      setTimeout(() => {
+        setDragFrom(paneIteration?.id || null);
+        setTreeDrag(1);
+      }, 0);
+    },
+    [paneIteration],
+  );
   const [weekFull, setWeekFull] = useState(() => (urlView ? urlView === 'week-full' : load('weekFull', false)));
   const switchView = useCallback((v) => {
     setView(v);
@@ -574,6 +651,85 @@ export function App() {
     [rows, selectedId, drawerId, openItem],
   );
 
+  // Multi-select: checkbox or Ctrl/Cmd-click toggles a row, Shift-click or Shift+arrows check a range from the anchor.
+  const rangeIds = useCallback(
+    (a, b) => {
+      const ids = rows.map((r) => r.item.id);
+      let i = ids.indexOf(a);
+      const j = ids.indexOf(b);
+      if (i === -1) i = j;
+      return ids.slice(Math.min(i, j), Math.max(i, j) + 1);
+    },
+    [rows],
+  );
+  const check = useCallback(
+    (id, { range = false, withCursor = false } = {}) => {
+      if (range) {
+        if (!checkAnchor.current) checkAnchor.current = { id: selectedId ?? id, base: checked };
+        setChecked(new Set([...checkAnchor.current.base, ...rangeIds(checkAnchor.current.id, id)]));
+        return;
+      }
+      const next = new Set(checked);
+      // Ctrl-clicking a second row takes the row you were already on along, like a file list.
+      if (withCursor && !checked.size && selectedId && selectedId !== id && rows.some((r) => r.item.id === selectedId)) next.add(selectedId);
+      next.has(id) ? next.delete(id) : next.add(id);
+      checkAnchor.current = { id, base: next };
+      setChecked(next);
+    },
+    [checked, rows, selectedId, rangeIds],
+  );
+  const extendCheck = useCallback(
+    (delta) => {
+      const idx = rows.findIndex((r) => r.item.id === selectedId);
+      if (idx === -1) return step(delta);
+      const to = rows[Math.min(Math.max(idx + delta, 0), rows.length - 1)].item.id;
+      if (!checkAnchor.current) checkAnchor.current = { id: selectedId, base: checked };
+      setChecked(new Set([...checkAnchor.current.base, ...rangeIds(checkAnchor.current.id, to)]));
+      setSelectedId(to);
+    },
+    [rows, selectedId, checked, rangeIds, step],
+  );
+  useEffect(() => {
+    if (!checked.size) checkAnchor.current = null;
+  }, [checked]);
+  useEffect(() => setChecked(new Set()), [team, iterationId, view]);
+  // Dragging a checked row takes every checked row along.
+  const dragRow = useCallback(
+    (e, id) => {
+      const ids = checked.has(id) && checked.size > 1 ? [...checked].filter((x) => byId.has(x)) : [id];
+      dragItem(e, id, 'tree', ids);
+      if (ids.length > 1) dragBadge(e, `${ids.length} items`);
+      // Changing the page during dragstart can cancel the drag, so the drop zones appear a moment later.
+      setTimeout(() => {
+        setDragFrom(null);
+        setTreeDrag(ids.length);
+      }, 0);
+    },
+    [checked, byId],
+  );
+  useEffect(() => {
+    const end = () => !dropHold.current && setTreeDrag(0);
+    document.addEventListener('dragend', end);
+    document.addEventListener('drop', end);
+    return () => {
+      document.removeEventListener('dragend', end);
+      document.removeEventListener('drop', end);
+    };
+  }, []);
+  const bulk = useBulk({ team, items, byId, checked, setChecked, rows, iterations, iterationId, types, config, pinMany, flyTo });
+  // The flight panel shows the usual previous/current/next sprints and backlog, plus the destination if it's further out.
+  // Rows dragged out of the pane are looked up in the pane's own sprint, where "in view" means in that sprint.
+  const paneDragPool = () => (dragFrom ? { pool: qc.getQueryData(['sprint', team, dragFrom])?.items } : undefined);
+  const treeDropTarget =
+    treeDrag && dragFrom && dragFrom !== iterationId && view !== 'board' && iteration
+      ? iterationId === 'backlog'
+        ? { key: 'backlog', to: 'backlog', label: 'Team backlog' }
+        : { key: iteration.id, to: iteration.path, label: iteration.name }
+      : null;
+  // A row dragged out of the sprint pane can go anywhere but its own sprint, including the one the tree shows.
+  const dragTargets = useMemo(() => (dragFrom ? sprintTargets(iterations, dragFrom, 1) : bulk.dropTargets), [dragFrom, iterations, bulk.dropTargets]);
+  const flightTargets = flight ? bulk.targets.filter((t) => t.key === flight.targetKey || bulk.dropTargets.some((d) => d.key === t.key)) : [];
+
   const expandAll = () => setCollapsed(new Set());
   const collapseAll = () => setCollapsed(new Set(items.map((i) => i.parentId).filter(Boolean)));
   const refreshAll = () => {
@@ -598,6 +754,17 @@ export function App() {
         full ? setFull(false) : closeItem();
         return;
       }
+      // An open menu handles its own Escape (and marks it handled), so closing one keeps the selection.
+      if (e.key === 'Escape' && checked.size && !isTyping(e) && !e.defaultPrevented) {
+        setChecked(new Set());
+        return;
+      }
+      // With something checked, Ctrl+A checks every row instead of selecting the page's text.
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && checked.size && view !== 'board' && !drawerId && !isTyping(e)) {
+        e.preventDefault();
+        bulk.selectAll();
+        return;
+      }
       if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       const sel = byId.get(selectedId);
       switch (e.key) {
@@ -608,12 +775,15 @@ export function App() {
         case 'ArrowDown':
         case 'j':
           e.preventDefault();
-          step(1);
+          e.shiftKey && view !== 'board' ? extendCheck(1) : step(1);
           break;
         case 'ArrowUp':
         case 'k':
           e.preventDefault();
-          step(-1);
+          e.shiftKey && view !== 'board' ? extendCheck(-1) : step(-1);
+          break;
+        case 'x':
+          if (sel && view !== 'board') check(sel.id);
           break;
         case 'ArrowLeft':
           if (!sel) break;
@@ -654,7 +824,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull]);
+  }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull, checked, check, extendCheck, bulk]);
 
   // From a column count (Focus tiles, header legends): show that column's items in the Board or Tree.
   const viewColumn = useCallback(
@@ -670,9 +840,11 @@ export function App() {
   const feed = useFeedWatcher({ config, team, onNotificationClick: (id) => (id ? openItem(id) : setFeedOpen(true)) });
   const feedNew = useMemo(() => new Map((feed?.events || []).filter((e) => (e.kind || 'added') === 'added').map((e) => [e.itemId, e])), [feed]);
 
+  // Dated sprints by path, so a row that's only here as a parent can say which sprint it's scheduled in.
+  const sprintByPath = useMemo(() => new Map(iterations.filter((i) => i.startDate).map((i) => [i.path, i])), [iterations]);
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn }),
-    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath }),
+    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
@@ -750,6 +922,7 @@ export function App() {
     <AppContext.Provider value={ctx}>
       <TimerProvider enabled={ready} titleFor={titleFor} switchTargets={timerTargets}>
       <TimerHotkey selected={byId.get(selectedId)} />
+      {flight && <FlightCard key={flight.key} flight={flight} onLand={() => land(flight)} />}
       <div className="relative z-[1] flex h-full flex-col">
         <TopBar
           viewToggle={viewToggle}
@@ -762,13 +935,38 @@ export function App() {
           teams={teams}
           team={team}
           onTeam={changeTeam}
-          iterations={iterations}
+          iterations={listedIterations}
           iterationId={iterationId}
           onIteration={setIterationId}
           onPalette={() => setPaletteOpen(true)}
           dark={theme.dark}
           onTheme={theme.toggleDark}
           onSettings={() => setSettingsOpen(true)}
+          dropZones={
+            <AnimatePresence>
+              {treeDrag ? (
+                <SprintDropZones
+                  key="drag"
+                  horizontal
+                  heading={`Move ${treeDrag > 1 ? `${treeDrag} items` : 'item'} to`}
+                  targets={dragTargets}
+                  caughtKey={dropCaught}
+                  onDrop={(ids, t) => {
+                    dropHold.current = true;
+                    setDropCaught(t.key);
+                    bulk.moveTo(ids, t, paneDragPool());
+                    setTimeout(() => {
+                      dropHold.current = false;
+                      setDropCaught(null);
+                      setTreeDrag(0);
+                    }, 880);
+                  }}
+                />
+              ) : flight && !flight.selector ? (
+                <SprintDropZones key="flight" heading={`${flight.verb} to`} targets={flightTargets} aimKey={flight.targetKey} landedKey={landedKey} />
+              ) : null}
+            </AnimatePresence>
+          }
         />
         {view === 'focus' ? (
           <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">
@@ -849,19 +1047,51 @@ export function App() {
                 )}
               </div>
             ) : (
+            <div className="relative flex min-h-0 flex-1 flex-col">
+            {/* Over the tree (its sticky header included) while a sprint pane row could be dropped here; clicks and drag
+                events pass through to the tree. */}
+            {treeDropTarget && (
+              <div
+                className={cx(
+                  'pointer-events-none absolute inset-1.5 z-30 flex justify-center rounded-xl border-2 border-dashed transition-colors duration-200',
+                  treeDropOver ? 'border-accent-text bg-accent-soft/50' : 'border-accent-text/40 bg-accent-soft/10',
+                )}
+              >
+                <div
+                  className={cx(
+                    'mt-3 h-fit rounded-full px-3.5 py-1.5 text-[12.5px] font-medium shadow-lg transition-colors',
+                    treeDropOver ? 'bg-accent text-accent-ink' : 'border border-accent-text/40 bg-raised text-accent-text',
+                  )}
+                >
+                  {iterationId === 'backlog' ? 'Drop here to take it out of the sprint' : `Drop here to move it into ${iteration?.name || 'this sprint'}`}
+                </div>
+              </div>
+            )}
             <div
-              className={cx('paper-soft min-h-0 flex-1 overflow-y-auto rounded-b-2xl bg-panel px-4 transition-colors', unpinOver && 'bg-danger/5')}
+              className={cx('paper-soft min-h-0 flex-1 overflow-y-auto rounded-b-2xl px-4 transition-colors', unpinOver ? 'bg-danger/5' : 'bg-panel')}
               onDragOver={(e) => {
-                // A card dragged out of the tray and dropped on the tree is unpinned.
                 if (!isItemDrag(e) || isDragFrom(e, 'tree')) return;
+                if (isDragFrom(e, 'pane')) {
+                  if (!treeDropTarget) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  setTreeDropOver(true);
+                  return;
+                }
+                // A card dragged out of the tray and dropped on the tree is unpinned.
                 e.preventDefault();
                 setUnpinOver(true);
               }}
-              onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setUnpinOver(false)}
+              onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && (setUnpinOver(false), setTreeDropOver(false))}
               onDrop={(e) => {
                 setUnpinOver(false);
+                setTreeDropOver(false);
                 const d = readDrag(e);
-                if (d && d.from !== 'tree') {
+                if (d?.from === 'pane') {
+                  if (!treeDropTarget) return;
+                  e.preventDefault();
+                  bulk.moveTo(d.ids || [d.id], treeDropTarget, paneDragPool());
+                } else if (d && d.from !== 'tree') {
                   e.preventDefault();
                   unpin(d.id);
                   toast(`Unpinned #${d.id}`);
@@ -883,14 +1113,45 @@ export function App() {
                   iteration={iteration}
                   hiddenNoun={scope.hidden}
                   onReveal={toggleReveal}
+                  checked={checked}
+                  onCheck={check}
+                  onDragRow={dragRow}
                 />
               )}
             </div>
+            </div>
             )}
+            {view !== 'board' && <BulkBar bulk={bulk} />}
             </>
             )}
           </section>
-          {config && (pushesCollapsed ? <PushRail repo={repo} config={config} onExpand={togglePushes} /> : <PushFeed repos={reposQ.data} repo={repo} onRepo={changeRepo} config={config} onOpen={openItem} onCollapse={togglePushes} />)}
+          {config &&
+            (pushesCollapsed ? (
+              <PushRail repo={repo} config={config} onExpand={togglePushes} side={side} />
+            ) : side === 'sprint' ? (
+              <SprintPane
+                team={team}
+                iteration={paneIteration}
+                pick={panePicks[panePick] ? panePick : paneIteration === panePicks.current ? 'current' : 'next'}
+                picks={panePicks}
+                onPick={(p) => (save('sprintPanePick', p), setPanePick(p))}
+                viewingId={iterationId}
+                switcher={<SideSwitch value={side} onChange={changeSide} />}
+                onOpen={openItem}
+                onCollapse={togglePushes}
+                onDragRow={dragPaneRow}
+                aim={!!flight?.selector && flight.targetKey === paneIteration?.id}
+                landed={!!flight?.selector && landedKey === paneIteration?.id}
+                caught={paneCaught}
+                onDropRows={(ids, t) => {
+                  setPaneCaught(true);
+                  bulk.moveTo(ids, t);
+                  setTimeout(() => setPaneCaught(false), 880);
+                }}
+              />
+            ) : (
+              <PushFeed repos={reposQ.data} repo={repo} onRepo={changeRepo} config={config} onOpen={openItem} onCollapse={togglePushes} title={<SideSwitch value={side} onChange={changeSide} />} />
+            ))}
         </main>
         )}
       </div>
@@ -905,7 +1166,7 @@ export function App() {
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         items={items}
-        iterations={iterations}
+        iterations={listedIterations}
         repos={reposQ.data}
         favorites={config?.favoriteRepos}
         actions={actions}

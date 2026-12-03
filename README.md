@@ -70,7 +70,7 @@ Keep the server running for the API, then `npm run dev` serves the UI with hot r
 
 The server binds to 127.0.0.1 only and rejects requests whose Host or Origin isn't localhost, since it holds your token. Everything personal stays in this folder and is gitignored: `.env`, `config.json` (team, repo and branch settings), `focus.json`, `timesheet.json`, `feed.json`, `notes.json` and `sessions/`.
 
-Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next, `t` timer, `w` My week, `Ctrl+Z` undo the last action that offered Undo, `Esc` close.
+Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next, `x` check a row, `Shift+↑`/`Shift+↓` check a range, `Ctrl+A` check every row (once one is checked), `t` timer, `w` My week, `Ctrl+Z` undo the last action that offered Undo, `Esc` close (or clear the checked rows).
 
 ## Sprint view
 
@@ -78,6 +78,9 @@ Shortcuts: `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `�
 - The person picker in the top bar switches between you, everyone, unassigned, or a teammate (add teammates in Settings → My team).
 - Filters: Hide done, Drive files to attach, and a text filter (type `#1234` + Enter to open any item).
 - Hover a row to copy a branch name or open it in ADO (see [Branch names](#branch-names)).
+- Check several rows to act on them together: hover a row's type icon for its checkbox, or Ctrl/Cmd-click rows, Shift-click for a range, `x` and `Shift+↑`/`Shift+↓` from the keyboard, then `Ctrl+A` for all of them. A bar along the bottom (and right-click on any checked row) moves them to a sprint or the backlog, sets a state they all have, assigns them, adds them to Next or copies their numbers and titles. Each is one Undo. Moving a story brings its open tasks; moving an Epic or Feature moves the open work under it that's in view and leaves the Epic or Feature where it is (it moves itself only when nothing open sits under it), asking first when that's more than 8 items.
+- The + on a row adds a child item (a Task or Bug under a story, and so on). It asks for a Description (Repro steps on a Bug) and won't create the item without one when your process requires it. "Add to the current sprint" is on by default while you're viewing the current sprint and off elsewhere. When something lands in a sprint you aren't looking at (from this form, right-click > Add to sprint, or Move to), the sprints drop down under the picker and the item flies into its new sprint.
+- Drag rows (one, or any checked row to take them all) onto the sprints that open under the sprint picker: the previous, current and next sprint, and the Team backlog. A story or bug takes its open tasks along when they sat in the same iteration, as in Azure DevOps' planning pane.
 
 ## Focus
 
@@ -92,7 +95,7 @@ Board in the top-right switch (Focus / Board / Tree / Week) (or `?view=board`) s
 
 ### Workflow columns
 
-Settings → Workflow sets the columns, in order, and each column's states in preference order. Moving an item into a column sets the first of those states that its type has, so a "Done" column holding `Done, Closed` sets Done on stories and Closed on tasks (Task has no Done state). Items in a state no column lists go to the last column holding a state of the same category. The same columns make up the shortlist in every item's state menu. A new team starts with one column per Azure DevOps state category.
+Settings → Workflow sets the columns, in order, and each column's states in preference order. Moving an item into a column sets the first of those states that its type has, so a "Done" column holding `Done, Closed` sets Done on stories and Closed on tasks (Task has no Done state). Items in a state no column lists go to the last column holding a state of the same category. The same columns make up the shortlist in every item's state menu. Below the columns, "Upcoming sprints in lists" limits how many future sprints the sprint picker, search and Move to menus offer (the next one, two, three, or all); later sprints stay in Azure DevOps and appear as their turn comes. A new team starts with one column per Azure DevOps state category.
 
 ## Working with items
 
@@ -185,6 +188,10 @@ Checks run every 30 minutes while any Sprint Desk tab is open. Comments and atta
 ## Links and Back/Forward
 
 The address bar tracks the view, the open item, a non-current sprint or team, and a column filter (`?view=board&sprint=Sprint%202026-23&column=1#item=12345`), so Back/Forward work and a copied URL opens the same place.
+
+## Right column: Pushes or a sprint
+
+The switch at the top of the right column flips between **Pushes** and **Sprint**; it stays on whichever you picked. The Sprint side shows the previous, current or next sprint (your pick, separate from the tree), so you can fill the backlog's work into a sprint while watching it fill up: its dates, progress and hours left, each person's open items and remaining hours, and its items as a compact tree (click to open, right-click for the usual menu). Drop tree rows on it to move them into that sprint; drag its rows out to the sprint row under the picker to move them elsewhere. Cards added or moved into the sprint it shows fly into it.
 
 ## Push feed
 

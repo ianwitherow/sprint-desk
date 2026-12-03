@@ -23,7 +23,7 @@ export const useTypes = (enabled) => useQuery({ queryKey: ['types'], queryFn: ()
 export const useTeams = (enabled) => useQuery({ queryKey: ['teams'], queryFn: () => api('/api/teams'), staleTime: Infinity, enabled });
 
 export const useIterations = (team) =>
-  useQuery({ queryKey: ['iterations', team], queryFn: () => api(`/api/iterations?team=${enc(team)}`), enabled: !!team, staleTime: 30 * MIN });
+  useQuery({ queryKey: ['iterations', team], queryFn: () => api(`/api/iterations?team=${enc(team)}`), enabled: !!team, staleTime: 5 * MIN });
 
 export const useSprint = (team, iterationId) =>
   useQuery({
@@ -115,6 +115,27 @@ export function useSetIteration() {
       qc.invalidateQueries({ queryKey: ['sprint'] });
       qc.invalidateQueries({ queryKey: ['items'] });
       qc.invalidateQueries({ queryKey: ['find'] });
+    },
+  });
+}
+
+/** person: { id, displayName, uniqueName }, or null to unassign. The row's avatar changes right away. */
+export function useSetAssignee() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, person }) =>
+      api(`/api/workitem/${id}/assignee`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: person?.uniqueName || '' }) }),
+    onMutate: async ({ id, person }) => {
+      await qc.cancelQueries({ queryKey: ['sprint'] });
+      const sprints = qc.getQueriesData({ queryKey: ['sprint'] });
+      qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old ? { ...old, items: old.items.map((i) => (i.id === id ? { ...i, assignedTo: person || null } : i)) } : old));
+      return { sprints };
+    },
+    onError: (_e, _v, ctx) => ctx?.sprints?.forEach(([key, data]) => qc.setQueryData(key, data)),
+    onSettled: (_d, _e, { id }) => {
+      qc.invalidateQueries({ queryKey: ['workitem', id] });
+      qc.invalidateQueries({ queryKey: ['sprint'] });
+      qc.invalidateQueries({ queryKey: ['items'] });
     },
   });
 }

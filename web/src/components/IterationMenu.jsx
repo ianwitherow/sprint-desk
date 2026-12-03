@@ -44,7 +44,7 @@ export function MenuItem({ icon, children, hint, checked, ...props }) {
 
 /** The Iteration field in the item panel: shows where the item sits and moves it into the team's current sprint or out to the backlog. */
 export function IterationMenu({ item }) {
-  const { team } = useApp();
+  const { team, flyTo } = useApp();
   const iterations = useIterations(team).data || [];
   const current = iterations.find((i) => i.timeFrame === 'current');
   const inCurrent = !!current && item.iterationPath === current.path;
@@ -53,18 +53,22 @@ export function IterationMenu({ item }) {
   const move = useSetIteration();
   const [open, setOpen] = useState(false);
 
-  const go = (to) => {
+  // e: the click, so the item's card can fly from the button into its sprint under the picker.
+  const go = (to, e) => {
+    const start = e?.currentTarget?.getBoundingClientRect();
     setOpen(false);
     const from = item.iterationPath;
     move.mutate(
       { id: item.id, to, team },
       {
-        onSuccess: (r) =>
+        onSuccess: (r) => {
+          if (start && flyTo) flyTo({ from: start, targetKey: to === 'current' ? current.id : 'backlog', item, verb: to === 'current' ? 'Added' : 'Moved' });
           record(
             `Moved #${item.id} to ${r.label}`,
             { undo: () => move.mutate({ id: item.id, to: from, team }), redo: () => move.mutate({ id: item.id, to, team }) },
             { title: `#${item.id} moved to ${r.label}`, description: item.title },
-          ),
+          );
+        },
         onError: (e) => toast.error(`Couldn't move #${item.id}`, { description: e.message }),
       },
     );
@@ -90,10 +94,10 @@ export function IterationMenu({ item }) {
         </button>
       }
     >
-      <MenuItem icon={<CalendarCheck size={15} className="shrink-0 text-ink-3" />} hint={current?.name || 'No current sprint'} checked={inCurrent} disabled={!current || inCurrent} onClick={() => go('current')}>
+      <MenuItem icon={<CalendarCheck size={15} className="shrink-0 text-ink-3" />} hint={current?.name || 'No current sprint'} checked={inCurrent} disabled={!current || inCurrent} onClick={(e) => go('current', e)}>
         Current sprint
       </MenuItem>
-      <MenuItem icon={<Inbox size={15} className="shrink-0 text-ink-3" />} hint="Out of the sprint" checked={inBacklog} disabled={inBacklog} onClick={() => go('backlog')}>
+      <MenuItem icon={<Inbox size={15} className="shrink-0 text-ink-3" />} hint="Out of the sprint" checked={inBacklog} disabled={inBacklog} onClick={(e) => go('backlog', e)}>
         Backlog
       </MenuItem>
     </MenuPopover>
@@ -104,7 +108,7 @@ export function IterationMenu({ item }) {
       {menu}
       <button
         type="button"
-        onClick={() => go('current')}
+        onClick={(e) => go('current', e)}
         disabled={move.isPending}
         className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-accent-text/40 bg-accent-soft px-2 text-[12px] font-medium text-accent-text transition-colors hover:border-accent-text disabled:opacity-50"
       >

@@ -1,5 +1,5 @@
 import { Fragment, forwardRef, useMemo, useRef, useState } from 'react';
-import { GitBranch, PanelRightClose, PanelRightOpen, Radio, RefreshCw, Search, X } from 'lucide-react';
+import { CalendarDays, GitBranch, PanelRightClose, PanelRightOpen, Radio, RefreshCw, Search, X } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS, usePushes } from '../lib/api.js';
 import { cx, dayLabel, displayName, load, save, splitRefs, timeAgo } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
@@ -174,13 +174,13 @@ function Push({ push, multiRepo, fresh, onOpen }) {
 }
 
 /** Collapsed Pushes: a slim rail with a count of pushes since the feed was last open. */
-export function PushRail({ repo, config, onExpand }) {
+export function PushRail({ repo, config, onExpand, side = 'pushes' }) {
   const favKey = (config.favoriteRepos || []).join('|');
   const q = usePushes(repo, favKey);
   const seen = load('pushesSeen', null);
   const fresh = seen ? (q.data?.pushes || []).filter((p) => p.date > seen).length : 0;
   return (
-    <Tip content="Show pushes" icon side="left">
+    <Tip content={side === 'sprint' ? 'Show the sprint' : 'Show pushes'} icon side="left">
       <button
         type="button"
         onClick={onExpand}
@@ -188,18 +188,19 @@ export function PushRail({ repo, config, onExpand }) {
       >
         <PanelRightOpen size={17} />
         <span className="relative">
-          <GitBranch size={17} />
-          {fresh > 0 && (
+          {side === 'sprint' ? <CalendarDays size={17} /> : <GitBranch size={17} />}
+          {side !== 'sprint' && fresh > 0 && (
             <span className="absolute -top-2 -right-2.5 min-w-4 rounded-full bg-accent px-1 text-center font-mono text-[10px] leading-4 font-semibold text-accent-ink">{fresh > 99 ? '99+' : fresh}</span>
           )}
         </span>
-        <span className="text-[12px] font-medium tracking-wide [writing-mode:vertical-rl]">Pushes</span>
+        <span className="text-[12px] font-medium tracking-wide [writing-mode:vertical-rl]">{side === 'sprint' ? 'Sprint' : 'Pushes'}</span>
       </button>
     </Tip>
   );
 }
 
-export function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse }) {
+/** title: replaces the "Pushes" heading (the sidebar's switcher between Pushes and a sprint). */
+export function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse, title }) {
   const { me } = useApp();
   const favKey = (config.favoriteRepos || []).join('|');
   const q = usePushes(repo, favKey);
@@ -237,7 +238,7 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse }) {
     <section className="paper shadow-card flex min-h-0 flex-col rounded-2xl border border-line bg-panel">
       <div className="space-y-3 border-b border-line p-4">
         <div className="flex items-center gap-2">
-          <h2 className="font-display text-[20px] font-medium tracking-[-0.01em]">Pushes</h2>
+          {title || <h2 className="font-display text-[20px] font-medium tracking-[-0.01em]">Pushes</h2>}
           <Tip content="Refreshes every 2 minutes">
             <span className="flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-3">
               <Radio size={11} className="text-accent-text" /> Live

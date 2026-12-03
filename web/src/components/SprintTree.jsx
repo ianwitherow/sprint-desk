@@ -1,8 +1,8 @@
 import { Fragment, memo, useEffect, useRef } from 'react';
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GitBranch, ListTree, Paperclip, Pin, PinOff, RefreshCw, Search, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GitBranch, ListTree, Paperclip, Pin, PinOff, RefreshCw, Search, X } from 'lucide-react';
 import { dragItem } from './FocusTray.jsx';
 import { SessionBadge } from './Sessions.jsx';
-import { cx } from '../lib/util.js';
+import { cx, fmtDate } from '../lib/util.js';
 import { isDone, isMine } from '../lib/workitems.js';
 import { NewMark } from './Feed.jsx';
 import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -111,9 +111,44 @@ function HiddenNote({ note, noun, onReveal }) {
   );
 }
 
-const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle, onCopyBranch, iteration }) {
-  const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
+/** The type icon, swapped for a checkbox on hover and while the row is checked. Shift-click checks a range. */
+function RowCheck({ item, checked, onCheck }) {
+  return (
+    // Its own hover group, with a few pixels of invisible margin (the ::before), so the checkbox appears only when
+    // the pointer is near it rather than anywhere on the row.
+    <span className="group/check relative flex size-5 shrink-0 items-center justify-center before:absolute before:-inset-1.5 before:content-['']">
+      <span className={checked ? 'hidden' : cx('relative flex', onCheck && 'group-hover/check:hidden')}>
+        <TypeIcon type={item.type} size={12} />
+      </span>
+      {onCheck && (
+        <button
+          type="button"
+          role="checkbox"
+          tabIndex={-1}
+          aria-checked={checked}
+          aria-label={`${checked ? 'Unselect' : 'Select'} #${item.id} (x)`}
+          onMouseDown={(e) => e.shiftKey && e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onCheck(item.id, { range: e.shiftKey });
+          }}
+          className={cx(
+            'relative size-[15px] items-center justify-center rounded-[4px] border transition-colors',
+            checked ? 'flex border-accent bg-accent text-accent-ink' : 'hidden border-ink-3 bg-raised hover:border-ink group-hover/check:flex',
+          )}
+        >
+          {checked && <Check size={11} strokeWidth={3.2} />}
+        </button>
+      )}
+    </span>
+  );
+}
+
+const Row = memo(function Row({ row, index, selected, checked, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
+  const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx, sprintByPath } = useApp();
   const { item, depth, hasKids, open, dim } = row;
+  // Shown only as the parent of work here, while it's scheduled in another sprint.
+  const elsewhere = !item.inSprint && item.iterationPath !== iteration?.path ? sprintByPath?.get(item.iterationPath) : null;
   const lane = focusLane?.get(item.id);
   const cover = !lane ? focusInherited?.get(item.id) : null;
   const familyLane = lane || cover?.lane;
@@ -125,20 +160,24 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
       role="treeitem"
       aria-level={depth + 1}
       aria-expanded={hasKids ? open : undefined}
-      aria-selected={selected}
+      aria-selected={selected || checked}
       data-id={item.id}
       draggable
-      onDragStart={(e) => dragItem(e, item.id, 'tree')}
+      onDragStart={(e) => (onDragRow ? onDragRow(e, item.id) : dragItem(e, item.id, 'tree'))}
+      /* Shift-click would otherwise select the text between the two rows. */
+      onMouseDown={(e) => onCheck && e.shiftKey && e.preventDefault()}
       onClick={(e) => {
         if (e.target.closest('a,button')) return;
+        if (onCheck && e.shiftKey) return onCheck(item.id, { range: true });
+        if (onCheck && (e.ctrlKey || e.metaKey)) return onCheck(item.id, { withCursor: true });
         onSelect(item.id);
         onOpen(item.id);
       }}
       className={cx(
         'group relative grid h-[38px] cursor-pointer grid-cols-[minmax(0,1fr)_68px_150px_36px] items-center rounded-lg pr-2 transition-colors',
         index < 20 && 'animate-rise',
-        selected ? 'bg-select' : 'hover:bg-hover',
-        dim && !selected && 'opacity-55 hover:opacity-100',
+        selected ? 'bg-select' : checked ? 'bg-accent-soft/70 hover:bg-accent-soft' : 'hover:bg-hover',
+        dim && !selected && !checked && 'opacity-55 hover:opacity-100',
       )}
       style={index < 20 ? { animationDelay: `${index * 10}ms` } : undefined}
     >
@@ -171,7 +210,7 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
         ) : (
           <span className="w-[22px] shrink-0" />
         )}
-        <TypeIcon type={item.type} size={12} />
+        <RowCheck item={item} checked={checked} onCheck={onCheck} />
         <span className="wi-id shrink-0 font-mono text-[11.5px] text-ink-2 tabular-nums">{item.id}</span>
         {lane && (
           <Tip content={lane === 'now' ? 'Pinned to Now' : 'Queued in Next'}>
@@ -190,6 +229,14 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
         >
           {item.title}
         </Truncate>
+        {elsewhere && (
+          <Tip content={`Scheduled in ${elsewhere.name} (${fmtDate(elsewhere.startDate)} - ${fmtDate(elsewhere.finishDate)}). It's here as the parent of work in this view, so Select all leaves it out.`}>
+            <span className="flex shrink-0 items-center gap-1 rounded-full bg-sunken px-1.5 py-px text-[10.5px] font-medium text-ink-3">
+              <CalendarDays size={10} />
+              {elsewhere.name}
+            </span>
+          </Tip>
+        )}
         <SessionBadge entries={sessionsIdx?.get(item.id)} />
         <span className={cx('ml-auto hidden shrink-0 items-center gap-0.5 pl-2 group-hover:flex has-[[data-state=open]]:flex', selected && 'flex')}>
           <AddChild parent={item} iteration={iteration} />
@@ -227,7 +274,7 @@ const Row = memo(function Row({ row, index, selected, onSelect, onOpen, onToggle
   );
 });
 
-export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal }) {
+export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, onCheck, onDragRow }) {
   const ref = useRef(null);
   const hasRows = rows.length > 0;
   useEffect(() => {
@@ -251,7 +298,7 @@ export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onTogg
     return <Empty icon={ListTree} title={hasItems ? 'Nothing matches these filters' : 'No items in this sprint'} />;
   }
   return (
-    <div ref={ref} role="tree" aria-label="Sprint items" className="pb-4">
+    <div ref={ref} role="tree" aria-label="Sprint items" aria-multiselectable={!!onCheck} className={cx(checked?.size ? 'pb-20' : 'pb-4')}>
       <div className="paper-soft sticky top-0 z-[1] grid grid-cols-[minmax(0,1fr)_68px_150px_36px] border-b border-line bg-panel py-2 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3 backdrop-blur">
         <span className="pl-[64px]">Work item</span>
         <span>Drive</span>
@@ -265,6 +312,9 @@ export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onTogg
               row={row}
               index={i}
               selected={row.item.id === selectedId}
+              checked={!!checked?.has(row.item.id)}
+              onCheck={onCheck}
+              onDragRow={onDragRow}
               onSelect={onSelect}
               onOpen={onOpen}
               onToggle={onToggle}

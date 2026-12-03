@@ -164,7 +164,7 @@ async function rowMeta(key, meta) {
   };
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'upcomingSprints'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /**
@@ -848,13 +848,25 @@ const routes = [
       } else if (to === "backlog") {
         path = (await a.teamSettings(t)).backlogIteration;
         label = "the backlog";
-      } else if (typeof to === "string" && to.includes("\\")) {
-        path = to;
-        label = to.split("\\").pop();
+      } else if (typeof to === "string" && to.trim()) {
+        // Any other iteration path, including the project root ("Project") that Undo moves items back to.
+        // Azure DevOps rejects one that doesn't exist.
+        path = to.trim();
+        label = path.split("\\").pop();
       } else {
         throw new AdoError(400, 'to must be "current", "backlog" or an iteration path');
       }
       return { ...(await a.setIteration(Number(m[1]), path)), label };
+    },
+  ],
+  [
+    // Assigns an item to someone (their uniqueName, i.e. sign-in email) or unassigns it ("").
+    "POST",
+    /^\/api\/workitem\/(\d+)\/assignee$/,
+    async (req, url, m) => {
+      const { to } = await json(req);
+      if (typeof to !== "string") throw new AdoError(400, 'to must be a uniqueName, or "" to unassign');
+      return ado().setAssignee(Number(m[1]), to.trim().slice(0, 256));
     },
   ],
   [

@@ -1,5 +1,5 @@
 import { CalendarDays, Inbox, Moon, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
-import { cx, fmtDate } from '../lib/util.js';
+import { cx, fmtDate, sprintRels } from '../lib/util.js';
 import { IconButton, Tip, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 
@@ -19,18 +19,27 @@ export function Brand() {
   );
 }
 
-export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, timerPill, personPicker, onReleaseNote, viewToggle, feedButton }) {
+export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, timerPill, personPicker, onReleaseNote, viewToggle, feedButton, dropZones }) {
   const dated = iterations.filter((i) => i.startDate);
   const undated = iterations.filter((i) => !i.startDate && i.timeFrame !== 'backlog');
   const backlog = iterations.find((i) => i.timeFrame === 'backlog');
   const current = iterations.find((i) => i.id === iterationId);
+  const rels = sprintRels(iterations);
+  // Badges for the sprints either side of now; older and later ones go without, so long histories stay quiet.
+  const badge = (rel) =>
+    rel === 'current' ? (
+      <span className="rounded-full bg-accent px-2 py-0.5 text-[10.5px] font-semibold text-accent-ink">current</span>
+    ) : rel === 'previous' || rel === 'next' ? (
+      <span className="rounded-full bg-sunken px-2 py-0.5 text-[10.5px] font-medium text-ink-3">{rel}</span>
+    ) : null;
   const iterItem = (i) => ({
     value: i.id,
     label: i.name,
-    keywords: [i.path],
+    keywords: [i.path, rels.get(i.id)].filter(Boolean),
     hint: i.startDate ? `${fmtDate(i.startDate)} - ${fmtDate(i.finishDate)}` : i.path,
-    right: i.timeFrame === 'current' ? <span className="rounded-full bg-accent px-2 py-0.5 text-[10.5px] font-semibold text-accent-ink">current</span> : null,
+    right: badge(rels.get(i.id)),
   });
+  const rel = current && rels.get(current.id);
 
   return (
     <header className="relative z-10 flex min-w-0 flex-nowrap items-center gap-3 border-b border-line/70 bg-panel/60 px-5 py-2.5 backdrop-blur-md">
@@ -52,6 +61,7 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
         groups={[{ heading: 'Teams', items: teams.map((t) => ({ value: t.name, label: t.name, hint: t.mine ? 'Member' : null })) }]}
       />
       <span className="-mx-1.5 text-ink-3/60">/</span>
+      <span className="relative flex min-w-0 shrink">
       <Picker
         value={iterationId}
         onSelect={onIteration}
@@ -70,7 +80,7 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
                   current.timeFrame === 'current' ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3',
                 )}
               >
-                {current.timeFrame === 'current' ? 'current' : current.timeFrame === 'past' ? 'past' : 'upcoming'}
+                {rel === 'future' ? 'upcoming' : rel}
               </span>
             )}
           </span>
@@ -81,6 +91,8 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
           { heading: 'Other iterations', items: undated.map(iterItem) },
         ]}
       />
+      {dropZones}
+      </span>
       {personPicker && <span className="-mx-1.5 text-ink-3/60">/</span>}
       {personPicker}
       <div className="flex-1" />

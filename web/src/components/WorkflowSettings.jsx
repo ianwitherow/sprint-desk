@@ -181,6 +181,22 @@ export function WorkflowSettings({ config, onDirty }) {
         <span className="text-ink-3">{finishLands.length > 0 && `(${finishLands.map(([t, s]) => `${t} → ${s}`).join(' · ')})`}</span>
         <p className="basis-full text-[12px] text-ink-3">The Now card's main button and Claude both use this when work is finished. The button's menu offers the other columns.</p>
       </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
+        <span>Upcoming sprints in lists</span>
+        <select
+          value={config.upcomingSprints || 0}
+          onChange={(e) => save.mutate({ upcomingSprints: Number(e.target.value) })}
+          className="h-8 rounded-lg border border-line-strong bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text"
+        >
+          <option value={1}>Next only</option>
+          <option value={2}>Next 2</option>
+          <option value={3}>Next 3</option>
+          <option value={0}>All</option>
+        </select>
+        <p className="basis-full text-[12px] text-ink-3">
+          How many future sprints the sprint picker, search and Move to menus offer. Later sprints stay in Azure DevOps and show up as their turn comes.
+        </p>
+      </div>
     </div>
   );
 }

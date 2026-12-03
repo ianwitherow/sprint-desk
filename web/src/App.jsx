@@ -761,6 +761,46 @@ export function App() {
       document.removeEventListener('drop', end);
     };
   }, []);
+  // Items dragged from anywhere but the tree and the pane (links, the Now/Next cards, Focus) don't open the sprint row up
+  // front: it drops down once they come near the sprint picker, and folds away a moment after they leave it and the row.
+  const [nearDrag, setNearDrag] = useState(false);
+  useEffect(() => {
+    let shown = false;
+    let hide = null;
+    const near = (sel, pad, x, y) => {
+      const r = document.querySelector(sel)?.getBoundingClientRect();
+      return !!r && x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+    };
+    const set = (v) => {
+      shown = v;
+      setNearDrag(v);
+    };
+    const over = (e) => {
+      if (!isItemDrag(e) || isDragFrom(e, 'tree') || isDragFrom(e, 'pane')) return;
+      if (near('[data-sprint-picker]', 36, e.clientX, e.clientY) || (shown && near('[data-sprint-zones]', 28, e.clientX, e.clientY))) {
+        clearTimeout(hide);
+        hide = null;
+        if (!shown) set(true);
+      } else if (shown && !hide) hide = setTimeout(() => ((hide = null), !dropHold.current && set(false)), 400);
+    };
+    // After a drop on the row it stays up for the landing; the drop handler folds it away.
+    const end = () => {
+      clearTimeout(hide);
+      hide = null;
+      shown = false;
+      if (!dropHold.current) setNearDrag(false);
+    };
+    // Capture, so handlers that stop a dragover's propagation can't hide it from this.
+    document.addEventListener('dragover', over, true);
+    document.addEventListener('dragend', end);
+    document.addEventListener('drop', end);
+    return () => {
+      clearTimeout(hide);
+      document.removeEventListener('dragover', over, true);
+      document.removeEventListener('dragend', end);
+      document.removeEventListener('drop', end);
+    };
+  }, []);
   const bulk = useBulk({ team, items, byId, checked, setChecked, rows: allRows, iterations, iterationId, types, config, pinMany, flyTo });
   // The flight panel shows the usual previous/current/next sprints and backlog, plus the destination if it's further out.
   // Rows dragged out of the pane are looked up in the pane's own sprint, where "in view" means in that sprint.
@@ -772,7 +812,11 @@ export function App() {
         : { key: iteration.id, to: iteration.path, label: iteration.name }
       : null;
   // A row dragged out of the sprint pane can go anywhere but its own sprint, including the one the tree shows.
-  const dragTargets = useMemo(() => (dragFrom ? sprintTargets(iterations, dragFrom, 1) : bulk.dropTargets), [dragFrom, iterations, bulk.dropTargets]);
+  // A link can be to an item anywhere, so for those the sprint the tree shows is a target too.
+  const dragTargets = useMemo(
+    () => (dragFrom ? sprintTargets(iterations, dragFrom, 1) : !treeDrag && nearDrag ? sprintTargets(iterations, null, 1) : bulk.dropTargets),
+    [dragFrom, treeDrag, nearDrag, iterations, bulk.dropTargets],
+  );
   const flightTargets = flight ? bulk.targets.filter((t) => t.key === flight.targetKey || bulk.dropTargets.some((d) => d.key === t.key)) : [];
 
   const expandAll = () => setCollapsed(new Set());
@@ -992,7 +1036,7 @@ export function App() {
           onSettings={() => setSettingsOpen(true)}
           dropZones={
             <AnimatePresence>
-              {treeDrag ? (
+              {treeDrag || nearDrag ? (
                 <SprintDropZones
                   key="drag"
                   horizontal
@@ -1007,6 +1051,7 @@ export function App() {
                       dropHold.current = false;
                       setDropCaught(null);
                       setTreeDrag(0);
+                      setNearDrag(false);
                     }, 880);
                   }}
                 />

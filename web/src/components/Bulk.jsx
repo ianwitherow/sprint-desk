@@ -98,9 +98,14 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
         for (const q of loaded) for (const i of q.state.data.items) if (!seen.has(i.id)) seen.set(i.id, i);
         pool = [...seen.values()];
       }
+      // Links dragged from the feeds or Focus can be items that aren't loaded anywhere: fetch those.
+      const known = pool ? new Set(pool.map((i) => i.id)) : byId;
+      const unknown = pickedIds.filter((id) => !known.has(id));
+      if (unknown.length) pool = [...(pool || byId.values()), ...(await api(`/api/items?ids=${unknown.join(',')}`).catch(() => []))];
       const lookup = pool ? new Map(pool.map((i) => [i.id, i])) : byId;
       const family = pool ? childrenMap(pool) : kids;
       const picked = pickedIds.map((id) => lookup.get(id)).filter(Boolean);
+      if (!picked.length) return toast.error(`Couldn't find ${pickedIds.length === 1 ? `#${pickedIds[0]}` : 'those items'}`, { description: 'It may have been deleted, or you no longer have access.' });
       const all = new Map();
       // An Epic or Feature usually spans sprints, so one in the backlog stays there: moving it moves the open work under
       // it that's in view (the stories, bugs and tasks where it was dragged from). One already scheduled into a sprint
@@ -499,6 +504,7 @@ function DropZone({ target, onDrop, aim, landed, caught, wide }) {
 export function SprintDropZones({ targets, heading, onDrop, aimKey, landedKey, caughtKey, horizontal = false }) {
   return (
     <motion.div
+      data-sprint-zones
       /* Drops down out of the picker, and folds back up into it when done. */
       style={{ transformOrigin: 'top left' }}
       initial={{ opacity: 0, y: -10, scaleY: 0.94 }}

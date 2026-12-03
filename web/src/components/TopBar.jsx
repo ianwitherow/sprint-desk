@@ -61,7 +61,7 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
         groups={[{ heading: 'Teams', items: teams.map((t) => ({ value: t.name, label: t.name, hint: t.mine ? 'Member' : null })) }]}
       />
       <span className="-mx-1.5 text-ink-3/60">/</span>
-      <span className="relative flex min-w-0 shrink">
+      <span data-sprint-picker className="relative flex min-w-0 shrink">
       <Picker
         value={iterationId}
         onSelect={onIteration}

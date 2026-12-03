@@ -1,4 +1,5 @@
 import { createContext, forwardRef, useContext, useRef, useState } from 'react';
+import { dragItem } from '../lib/drag.js';
 import * as RTooltip from '@radix-ui/react-tooltip';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
@@ -17,6 +18,9 @@ export function ItemLink({ item, className, style, iconSize = 10, lines, childre
     <ItemContextMenu item={item}>
     <button
       type="button"
+      // Drag it onto Now / Up next (or the tray) like a row.
+      draggable
+      onDragStart={(e) => (e.stopPropagation(), dragItem(e, item.id, 'link'))}
       onClick={(e) => {
         e.stopPropagation();
         app?.openItem?.(item.id);

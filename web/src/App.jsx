@@ -504,8 +504,31 @@ export function App() {
 
   // Pinned items outside the loaded sprint still need titles for the tray, week grid and timer.
   const pinnedIds = useMemo(() => [...focus.now, ...focus.next].map((e) => e.id), [focus]);
-  const extraIds = pinnedIds.filter((id) => !byId.has(id));
-  const extraItems = useItems(extraIds).data;
+  const extraIds = useMemo(() => pinnedIds.filter((id) => !byId.has(id)), [pinnedIds, byId]);
+  const extraQ = useItems(extraIds);
+  const extraItems = extraQ.data;
+  // Pins Azure DevOps didn't return once the lookup answered (deleted, moved, or no longer readable). Views leave them
+  // out instead of waiting for them forever, and a notice offers to unpin each one.
+  const missingPins = useMemo(
+    () => (extraIds.length && sprintQ.data && extraQ.isSuccess ? extraIds.filter((id) => !extraItems.some((i) => i.id === id)) : []),
+    [extraIds, sprintQ.data, extraQ.isSuccess, extraItems],
+  );
+  const shownFocus = useMemo(
+    () => (missingPins.length ? { ...focus, now: focus.now.filter((e) => !missingPins.includes(e.id)), next: focus.next.filter((e) => !missingPins.includes(e.id)) } : focus),
+    [focus, missingPins],
+  );
+  const toldMissing = useRef(new Set());
+  useEffect(() => {
+    for (const id of missingPins) {
+      if (toldMissing.current.has(id)) continue;
+      toldMissing.current.add(id);
+      toast.warning(`Pinned #${id} can't be found`, {
+        description: "It was deleted or moved, or you can no longer read it, so Focus and the tray leave it out.",
+        action: { label: 'Unpin', onClick: () => unpin(id) },
+        duration: Infinity,
+      });
+    }
+  }, [missingPins, unpin]);
   const lookupItem = useCallback(
     (id) => {
       const item = byId.get(id) || extraItems?.find((i) => i.id === id);
@@ -997,7 +1020,7 @@ export function App() {
             <FocusView
               items={items}
               iteration={iteration}
-              focus={focus}
+              focus={shownFocus}
               lookupItem={lookupItem}
               weekTotals={weekTotals}
               weekTotal={weekTotal}
@@ -1017,7 +1040,7 @@ export function App() {
           <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">
             <WeekPage
               items={items}
-              focus={focus}
+              focus={shownFocus}
               lookupItem={lookupWeekItem}
               sprintItems={items.filter((i) => i.inSprint)}
               iterations={iterations}
@@ -1035,7 +1058,7 @@ export function App() {
               {iteration && sprintQ.data ? <SprintHeader team={team} iteration={iteration} stats={stats} scopeLabel={scope.label} compact={headerCompact} onToggleCompact={() => (setHeaderCompact((c) => !c), save('headerCompact', !headerCompact))} /> : <SprintHeaderSkeleton />}
               {config && (
                 <FocusTray
-                  focus={focus}
+                  focus={shownFocus}
                   lookupItem={lookupItem}
                   selectedId={selectedId}
                   weekTotals={weekTotals}
@@ -1103,7 +1126,8 @@ export function App() {
                   setTreeDropOver(true);
                   return;
                 }
-                // A card dragged out of the tray and dropped on the tree is unpinned.
+                // A card dragged out of the tray and dropped on the tree is unpinned; links dragged from elsewhere aren't.
+                if (!isDragFrom(e, 'now') && !isDragFrom(e, 'next')) return;
                 e.preventDefault();
                 setUnpinOver(true);
               }}
@@ -1116,7 +1140,7 @@ export function App() {
                   if (!treeDropTarget) return;
                   e.preventDefault();
                   bulk.moveTo(d.ids || [d.id], treeDropTarget, paneDragPool());
-                } else if (d && d.from !== 'tree') {
+                } else if (d && (d.from === 'now' || d.from === 'next')) {
                   e.preventDefault();
                   unpin(d.id);
                   toast(`Unpinned #${d.id}`);

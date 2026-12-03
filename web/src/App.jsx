@@ -962,10 +962,11 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull, checked, check, extendCheck, bulk]);
 
-  // From a column count (Focus tiles, header legends): show that column's items in the Board or Tree.
+  // From a column count (Focus tiles, header legends): the Tree filters to that column's items; the Board opens
+  // unfiltered, since its columns already sort the items by status and the others are useful context.
   const viewColumn = useCallback(
     (index, v, mine) => {
-      setFilters((f) => ({ ...f, column: index, group: null, text: '', hideDone: false }));
+      setFilters((f) => ({ ...f, column: v === 'board' ? null : index, group: null, text: '', hideDone: false }));
       if (mine) changeScope('me');
       switchView(v);
     },

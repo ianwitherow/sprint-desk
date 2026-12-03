@@ -671,7 +671,8 @@ function ReadyHero({ next, groupFor, weekTotal, onStart, onRemove }) {
             <div className="min-w-0 flex-1">
               <ItemLink item={item} className="text-[14px] font-medium" />
               <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 text-[11.5px] opacity-75">
-                {groupFor(item) && <ItemLink item={groupFor(item)} iconSize={8} />}
+                {/* Same icon size as the title above, so the icons and the text line up. */}
+                {groupFor(item) && <ItemLink item={groupFor(item)} iconSize={10} />}
                 <CopyId id={item.id} />
                 <span className="inline-flex items-center gap-1.5">
                   <Dot color={stateInfo(types, item).color} className="size-1.5" /> {item.state}
@@ -751,7 +752,8 @@ function ItemMeta({ item, group }) {
   const { types } = useApp();
   return (
     <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-ink-3">
-      {group && <ItemLink item={group} iconSize={8} className="hover:text-ink" />}
+      {/* Same icon size as the title link above it (10), so the icons and the text line up. */}
+      {group && <ItemLink item={group} iconSize={10} className="hover:text-ink" />}
       <span className="inline-flex items-center gap-1.5">
         <Dot color={stateInfo(types, item).color} className="size-1.5" /> {item.state}
       </span>
@@ -881,7 +883,7 @@ function CompletedCard({ cards, open, onToggle }) {
         <ul className="mt-2 divide-y divide-line border-t border-line">
           {cards.map((c) => (
             <CardRow key={c.item.id} item={c.item}>
-              {c.groupNode?.id && <ItemLink item={c.groupNode} iconSize={8} className="mt-0.5 max-w-full text-[11.5px] text-ink-3 hover:text-ink" />}
+              {c.groupNode?.id && <ItemLink item={c.groupNode} iconSize={9} className="mt-0.5 max-w-full text-[11.5px] text-ink-3 hover:text-ink" />}
             </CardRow>
           ))}
         </ul>

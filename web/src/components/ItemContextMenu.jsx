@@ -110,7 +110,7 @@ async function copy(text, label) {
  * Right-click menu for any work item: open it, pin it, time it, change its state or sprint, copy references.
  * Wraps a single element (passed through as the trigger).
  */
-/** Right-click menu for a count of items in a workflow column: open the Board or Tree filtered to that column. */
+/** Right-click menu for a count of items in a workflow column: open the Board, or the Tree filtered to that column. */
 export function ColumnMenu({ index, name, mine = false, children }) {
   const { viewColumn } = useApp();
   return (

@@ -3,7 +3,25 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, Pencil, Play, Square, Timer as TimerIcon, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { DAY_LABELS, DAYS, fmtElapsed, fmtHours, recordLogged, slotOf, useAdjust, useEntries, useNow, useTimer, useTimerActions, useTimerList, weekOf } from '../lib/time.js';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  DAY_LABELS,
+  DAYS,
+  announceTime,
+  fmtElapsed,
+  fmtHours,
+  invalidateTime,
+  onTimeMessage,
+  recordLogged,
+  slotOf,
+  useAdjust,
+  useEntries,
+  useNow,
+  useTimer,
+  useTimerActions,
+  useTimerList,
+  weekOf,
+} from '../lib/time.js';
 import { cx, load } from '../lib/util.js';
 import { record } from '../lib/undo.js';
 import { TimerCheckIn } from './TimerCheckIn.jsx';
@@ -144,9 +162,24 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
     };
   }, [due]);
 
+  // Another tab answered or changed the timer: refetch, and drop any prompt it already dealt with.
+  const qc = useQueryClient();
+  useEffect(
+    () =>
+      onTimeMessage((msg) => {
+        if (msg.type === 'answered') {
+          if (msg.checkInAt) setAnswered(msg.checkInAt);
+          setSleep(null);
+        } else if (msg.type === 'slept') setSleep(null);
+        invalidateTime(qc);
+      }),
+    [qc],
+  );
+
   const answer = () => {
     if (timer?.checkInAt) setAnswered(timer.checkInAt);
     setSleep(null);
+    announceTime({ type: 'answered', checkInAt: timer?.checkInAt || null });
   };
   const keepGoing = () => {
     const wasDue = due;
@@ -199,6 +232,8 @@ export function TimerProvider({ enabled, titleFor, switchTargets = [], children 
         onSleep={(count) => {
           const gap = sleep ? new Date(sleep.to) - new Date(sleep.from) : 0;
           setSleep(null);
+          // Other tabs saw the same sleep; only this one should shift the timer for it.
+          announceTime({ type: 'slept' });
           if (!count && gap > 0) shift.mutate(gap, { onSuccess: () => toast(`Left out ${fmtHours(Math.round((gap / 3600000) * 100) / 100)}h asleep`) });
         }}
       />

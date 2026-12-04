@@ -82,13 +82,30 @@ export const useTimerActivity = (id, since, enabled) =>
     staleTime: 60000,
   });
 
+// Other open tabs hear about timer and timesheet changes made here, so they refetch and close a check-in
+// that was already answered instead of asking again.
+const timeChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('sprint-desk-time') : null;
+/** msg: { type: 'changed' } | { type: 'answered', checkInAt } | { type: 'slept' } */
+export const announceTime = (msg) => timeChannel?.postMessage(msg);
+export function onTimeMessage(fn) {
+  if (!timeChannel) return () => {};
+  const h = (e) => fn(e.data);
+  timeChannel.addEventListener('message', h);
+  return () => timeChannel.removeEventListener('message', h);
+}
+
+export const invalidateTime = (qc) => {
+  qc.invalidateQueries({ queryKey: ['timesheet'] });
+  qc.invalidateQueries({ queryKey: ['weeks'] });
+  qc.invalidateQueries({ queryKey: ['timer'] });
+  qc.invalidateQueries({ queryKey: ['entries'] });
+};
+
 function useInvalidateTime() {
   const qc = useQueryClient();
   return () => {
-    qc.invalidateQueries({ queryKey: ['timesheet'] });
-    qc.invalidateQueries({ queryKey: ['weeks'] });
-    qc.invalidateQueries({ queryKey: ['timer'] });
-    qc.invalidateQueries({ queryKey: ['entries'] });
+    invalidateTime(qc);
+    announceTime({ type: 'changed' });
   };
 }
 

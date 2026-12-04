@@ -27,6 +27,9 @@ const MIN = 60 * 1000;
 export const useConfig = () => useQuery({ queryKey: ['config'], queryFn: () => api('/api/config'), staleTime: Infinity, retry: false });
 export const useTypes = (enabled) => useQuery({ queryKey: ['types'], queryFn: () => api('/api/types'), staleTime: Infinity, enabled });
 export const useTeams = (enabled) => useQuery({ queryKey: ['teams'], queryFn: () => api('/api/teams'), staleTime: Infinity, enabled });
+/** What can go directly under each work item type in the team's backlog, as Azure's own + offers (Add child). */
+export const useChildTypes = (team) =>
+  useQuery({ queryKey: ['child-types', team], queryFn: () => api(`/api/child-types?team=${encodeURIComponent(team)}`), staleTime: 5 * 60 * 1000, enabled: !!team });
 
 export const useIterations = (team) =>
   useQuery({ queryKey: ['iterations', team], queryFn: () => api(`/api/iterations?team=${enc(team)}`), enabled: !!team, staleTime: 5 * MIN });

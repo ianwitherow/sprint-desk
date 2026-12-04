@@ -238,7 +238,8 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
 
   const cards = useMemo(() => buildCards(items, { mode, types, scope, filters }), [items, mode, types, scope, filters]);
   const group = filters.group && cards.some((c) => c.groupKey === filters.group) ? filters.group : null;
-  const shown = cards.filter((c) => (!group || c.groupKey === group) && (filters.column == null || columnIndex(columns, c.item, types) === filters.column));
+  // The Tree's status filter (one workflow column) doesn't apply here: the Board's columns already separate them.
+  const shown = cards.filter((c) => !group || c.groupKey === group);
   const byColumn = columns.map(() => []);
   for (const c of shown) {
     const i = columnIndex(columns, c.item, types);

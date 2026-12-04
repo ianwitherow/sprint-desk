@@ -10,7 +10,7 @@ import { htmlToText } from './lib/links.js';
 import { randomBytes } from 'node:crypto';
 import { registerExtraTools } from './lib/mcp-extra.js';
 import { loadFocus, pinItem, unpinItem } from './lib/focus.js';
-import { automatedState, returnedState } from './web/src/lib/automations.js';
+import { automatedState, automations, returnedState } from './web/src/lib/automations.js';
 import * as timesheet from './lib/timesheet.js';
 import { currentLinks, linkItems, sessionAvailable, unlinkItems } from './lib/session-agent.js';
 
@@ -31,7 +31,8 @@ const INSTRUCTIONS = `Azure DevOps work tracking for org ${CFG.org || '(not set 
 - For full requirements of a specific item (description, acceptance criteria, comments), call work_item. Requirements may live in Google Drive links, which cannot be fetched directly. If a link shows ATTACHED, read it with get_attachment. If it shows NOT ATTACHED and the file matters for what you are doing (requirements, a template or spec you need), ask the user to attach it, naming the file and giving the dashboard link ${DASH}<id>; don't ask about files that aren't relevant to the task.
 - The user pins what they are actively working on in the dashboard (a "Now" lane, plus "Next" for what is queued). When they say "let's continue", "what was I doing", "what am I working on", or ask for a standup or status update, call my_focus first and start from those items.
 - The user logs hours per work item in the dashboard's "My week" timesheet. For the weekly hours report ("write my weekly summary", "how many hours on X"), call timesheet; it returns the ready-to-paste summary.
-- When this session starts working on specific work items, including planning, reviewing requirements or investigating as well as implementing, fixing or reviewing code ("start planning #1234"), call link_session once with those ids and a short note of what the session is doing. The dashboard then shows this session on those items so the user can find and resume it. Looking items up records a weaker link on its own; only call link_session for actual work, and again if the focus moves to different items.
+- When this session starts implementing a work item (creating or checking out its branch or a worktree for it, or the user saying "start on #1234"), call start_work with its id. It links the session and does what the user set up for this in the dashboard: pin the item to Now, start a timer, move its state. Say in one line what it reports.
+- For other work on specific items, such as planning, reviewing requirements, investigating or reviewing code ("start planning #1234"), call link_session once with those ids and a short note of what the session is doing. The dashboard then shows this session on those items so the user can find and resume it. Looking items up records a weaker link on its own; only call link_session for actual work, and again if the focus moves to different items.
 - The user's Desk is their Now/Next lanes in the dashboard. pin_item adds an item (it may be outside the sprint). For requests like "add the most recent relevant checkout item to my Desk", use find_work, pick the best open item (prefer the most recently changed), pin it, and say which one you picked and why so the user can correct you.
 - Never create work items unless the user explicitly asked you to create them. If they describe work that might already exist, search with find_work first and ask whether to use an existing item. create_work_items always returns a preview first: show that preview to the user exactly as returned, and only call it again with the confirmToken after the user confirms. ${CATEGORY ? `Pick taskCategory deliberately (${CATEGORY.values.slice(0, 3).join('; ')}...). ` : ''}New items default to the team backlog; after creating, offer to move them into the current sprint with move_to_sprint.
 - To change existing items (title, description, state, assignee, parent, hours, or add a comment), use update_work_items only when the user asked for that change; several items can go in one call. To mark work finished, pass state "finished" rather than picking a completed state yourself: the team sets which state that is per type in Settings > Workflow. attach_file adds a local file (e.g. a pasted screenshot) to an item. Both preview first: show the preview as returned and confirm before applying. When the user shares screenshots for a new or existing item, offer to attach them.
@@ -247,6 +248,7 @@ server.registerTool(
       parts.push(
         "When these disagree, follow the user's guidelines first, then the team's current branches, then the wiki. Sprint Desk's suggestion is a mechanical starting point, not a rule.",
       );
+      parts.push(`When you create or check out this branch (or a worktree for it) to start working on #${d.id}, call start_work with id ${d.id}.`);
       return parts.join('\n\n');
     }),
 );
@@ -705,7 +707,6 @@ server.registerTool(
 
 
 const TYPE_ICON = { Epic: '👑', Feature: '🏆', 'User Story': '📘', Task: '📋', Bug: '🐞' };
-const PARENT_OK = { Epic: [], Feature: ['Epic'], 'User Story': ['Feature', 'Epic'], Bug: ['Feature', 'User Story', 'Epic'], Task: ['User Story', 'Bug'] };
 const pending = new Map();
 const PENDING_TTL_MS = 30 * 60 * 1000;
 
@@ -733,25 +734,106 @@ server.registerTool(
       const ado = new Ado();
       const [item] = await ado.summaries([id]);
       if (!item) return `Work item #${id} was not found.`;
-      const focus = loadFocus();
-      const pinned = new Set([...focus.now, ...focus.next].map((e) => e.id));
-      const coveredBy = item.path.find((a) => pinned.has(a.id));
-      if (coveredBy) return `#${id} is already covered on the Desk by its pinned parent #${coveredBy.id} "${coveredBy.title}" (pinning a parent covers everything under it).`;
       const into = lane === 'next' ? 'next' : 'now';
-      // Settings > Automations: going into Now or Next can move the state along, as it does in the dashboard.
-      const state = focus[into].some((e) => e.id === id) ? null : automatedState(loadConfig(), await ado.workItemTypes(), into === 'now' ? 'intoNow' : 'intoNext', item);
-      let moved = '';
-      if (state) {
-        try {
-          await ado.setState(id, state);
-          moved = ` Moved it from ${item.state} to ${state} (Settings > Automations).`;
-        } catch (e) {
-          moved = ` Settings > Automations would move it to ${state}, but that failed: ${e.message}`;
-        }
-      }
-      pinItem(id, into, into === 'next' && moved.startsWith(' Moved') ? { from: item.state, to: state } : null);
+      const r = await pinToDesk(ado, item, into);
+      if (r.covered) return `#${id} is already covered on the Desk by its pinned parent #${r.covered.id} "${r.covered.title}" (pinning a parent covers everything under it).`;
       const where = item.iterationPath?.split('\\').pop();
-      return `Pinned ${item.type} #${id} "${item.title}" to ${into === 'next' ? 'Next' : 'Now'} on the Desk${item.path.length ? `, under ${pathText(item.path)}` : ''}. Iteration: ${where}.${moved}`;
+      return `Pinned ${item.type} #${id} "${item.title}" to ${into === 'next' ? 'Next' : 'Now'} on the Desk${item.path.length ? `, under ${pathText(item.path)}` : ''}. Iteration: ${where}.${r.moved}`;
+    }),
+);
+
+/**
+ * Pins an item (an Ado summary) to a Desk lane. Going into Now or Next can move its state along (Settings >
+ * Automations), as it does in the dashboard. Returns `covered` (the pinned parent) when one already covers it, else
+ * whether it was already in that lane, what moved in words, and its state now.
+ */
+async function pinToDesk(ado, item, into) {
+  const focus = loadFocus();
+  const pinned = new Set([...focus.now, ...focus.next].map((e) => e.id));
+  const covered = item.path.find((a) => pinned.has(a.id));
+  if (covered) return { covered, state: item.state };
+  const already = focus[into].some((e) => e.id === item.id);
+  const state = already ? null : automatedState(loadConfig(), await ado.workItemTypes(), into === 'now' ? 'intoNow' : 'intoNext', item);
+  let moved = '';
+  if (state) {
+    try {
+      await ado.setState(item.id, state);
+      moved = ` Moved it from ${item.state} to ${state} (Settings > Automations).`;
+    } catch (e) {
+      moved = ` Settings > Automations would move it to ${state}, but that failed: ${e.message}`;
+    }
+  }
+  const didMove = moved.startsWith(' Moved');
+  pinItem(item.id, into, into === 'next' && didMove ? { from: item.state, to: state } : null);
+  return { already, moved, state: didMove ? state : item.state };
+}
+
+// As in the dashboard: a timer running longer than this was probably left on, so switching away (which logs it) waits
+// for the user.
+const LONG_TIMER_HOURS = 10;
+
+/** Starts the timer on an item (an Ado summary with its current state). The timer rule may move its state. */
+async function startTimerOn(ado, cfg, item) {
+  const key = `wi:${item.id}`;
+  const running = timesheet.getTimer();
+  if (running?.key === key) return 'Its timer was already running.';
+  const nameOf = (k) => {
+    const m = timesheet.getMeta(k);
+    return m?.kind === 'item' ? `#${m.id} "${m.title}"` : m?.label ? `"${m.label}"` : k;
+  };
+  if (running) {
+    const hours = (Date.now() - new Date(running.start).getTime()) / 3600000;
+    if (hours > LONG_TIMER_HOURS) {
+      return `Didn't start a timer: the one on ${nameOf(running.key)} has been running ${Math.round(hours)}h and may have been left on. The user can stop it and start this one in the dashboard.`;
+    }
+  }
+  const r = timesheet.startTimer({ key, meta: timesheet.itemMeta(item), checkInAt: timesheet.checkInFrom(new Date(), cfg) });
+  let out = 'Started a timer on it.';
+  if (r.stopped) out += ` That stopped the timer on ${nameOf(r.stopped.key)} and logged ${r.stopped.hours}h.`;
+  const to = automatedState(cfg, await ado.workItemTypes(), 'timerStart', item);
+  if (to) {
+    try {
+      await ado.setState(item.id, to);
+      out += ` Moved it from ${item.state} to ${to} (Settings > Automations).`;
+    } catch (e) {
+      out += ` Settings > Automations would move it to ${to}, but that failed: ${e.message}`;
+    }
+  }
+  return out;
+}
+
+server.registerTool(
+  'start_work',
+  {
+    description:
+      "Call when this session starts implementing a work item: creating or checking out its branch or worktree, or the user saying to start on it. It links this session to the item and does what the user set in Sprint Desk's Settings > Automations: pin it to Now, start a timer on it, and move its state along. The result says what changed; pass it on in a line. Not for planning or reading requirements (use link_session for those). Call it once per item, for the one being worked on.",
+    inputSchema: {
+      id: z.number().int().describe('The work item being started'),
+      note: z.string().optional().describe('A few words on what this session is doing, e.g. "Implementing the export fix"'),
+    },
+  },
+  ({ id, note }) =>
+    run(async () => {
+      const ado = new Ado();
+      const [item] = await ado.summaries([id]);
+      if (!item) return `Work item #${id} was not found.`;
+      const cfg = loadConfig();
+      const rules = automations(cfg);
+      const done = [];
+      if (sessionAvailable()) {
+        linkItems([{ id, title: item.title }], { how: 'linked', note });
+        done.push('Linked this session to it.');
+      }
+      let state = item.state;
+      if (rules.claudePin) {
+        const r = await pinToDesk(ado, item, 'now');
+        if (r.covered) done.push(`It's already on the Desk through its pinned parent #${r.covered.id} "${r.covered.title}".`);
+        else done.push(`${r.already ? 'It was already in Now.' : 'Pinned it to Now.'}${r.moved}`);
+        state = r.state;
+      }
+      if (rules.claudeTimer) done.push(await startTimerOn(ado, cfg, { ...item, state }));
+      if (!rules.claudePin && !rules.claudeTimer) done.push('Pinning and the timer are turned off for Claude in Settings > Automations, so the Desk is unchanged.');
+      return `Started on ${item.type} #${id} "${item.title}". ${done.join(' ')}`;
     }),
 );
 
@@ -850,7 +932,7 @@ function renderPlan(plan) {
     }
     out.push('');
   }
-  out.push(plan.invalid.length ? `❌ **Azure DevOps would reject this:** ${plan.invalid.join('; ')}` : '✅ Passes Azure DevOps validation (checked without saving)');
+  out.push(plan.invalid.length ? `❌ **Can't create these as they are:** ${plan.invalid.join('; ')}` : '✅ Passes Azure DevOps validation (checked without saving)');
   for (const w of plan.warnings) out.push(`⚠️ ${w}`);
   if (plan.similar.length) {
     out.push(`🔎 **Possibly already exists:** ${plan.similar.map((s) => `${TYPE_ICON[s.type] || '•'} #${s.id} ${s.title} (${s.state})`).join(' · ')}`);
@@ -876,7 +958,10 @@ server.registerTool(
               .optional()
               .describe('Bugs only: steps to reproduce, when there are real ones. Leave it out otherwise: it is never a copy of the description, and a process that requires it gets "."'),
             description: z.string().optional().describe('What the item is about, short: a sentence or two, then a few acceptance criteria bullets. Plain text or simple HTML. To show a screenshot inline, put <img src="/absolute/path.png"> where it belongs (the source path of a pasted image works); the file is uploaded when the change is applied'),
-            parent: z.union([z.number().int(), z.string()]).optional().describe('Existing work item id, or the key of another new item in this request'),
+            parent: z
+              .union([z.number().int(), z.string()])
+              .optional()
+              .describe("Existing work item id, or the key of another new item in this request. It must be a type the team's backlog takes directly above this one (Feature under Epic, User Story under Feature, Task under User Story; where a Bug goes depends on the team's \"Working with bugs\" setting). The preview checks it"),
             priority: z.number().int().min(1).max(4).optional().describe('1 (most urgent) to 4 (nice to have). Only when the user gives or asks for a priority; otherwise the process default applies'),
             ...(CATEGORY ? { taskCategory: z.enum(CATEGORY.values).optional().describe(`Tasks only. Required by the process (${CATEGORY.field})`) } : {}),
             estimateHours: z.number().optional().describe('Tasks only, Original Estimate. Default 0'),
@@ -926,7 +1011,13 @@ server.registerTool(
           lines.push(`- Pinned #${top.id} to ${plan.deskLane === 'next' ? 'Next' : 'Now'} on the Desk.`);
         }
         const backlog = plan.iteration.label.includes('backlog');
-        return ['## Created', ...lines, '', backlog ? 'These are in the team backlog. Offer to move them into the current sprint with move_to_sprint if the user wants.' : ''].join('\n');
+        return [
+          '## Created',
+          ...lines,
+          '',
+          backlog ? 'These are in the team backlog. Offer to move them into the current sprint with move_to_sprint if the user wants.' : '',
+          'If you go on to work on one of these (a branch or worktree for it), call start_work with its id.',
+        ].join('\n');
       }
 
       // Preview: resolve defaults, check structure, validate without saving, look for duplicates.
@@ -949,11 +1040,10 @@ server.registerTool(
       const nodes = args.items.map((it) => {
         if (typeof it.parent === 'string' && !keys.has(it.parent)) throw new Error(`Item "${it.key}" names parent "${it.parent}", which is not in this request`);
         const parentType = typeof it.parent === 'number' ? parents.get(it.parent).type : typeof it.parent === 'string' ? args.items.find((x) => x.key === it.parent).type : null;
-        if (parentType && !PARENT_OK[it.type]?.includes(parentType)) warnings.push(`A ${it.type} under a ${parentType} is unusual here.`);
         if (!it.parent && it.type !== 'Epic') warnings.push(`"${it.title}" has no parent, so it will float at the top level.`);
         const node = {
           key: it.key, type: it.type, title: it.title.trim(), description: it.description, images: findLocalImages(it.description),
-          reproSteps: it.reproSteps, reproImages: findLocalImages(it.reproSteps), parent: it.parent ?? null, fields: {},
+          reproSteps: it.reproSteps, reproImages: findLocalImages(it.reproSteps), parent: it.parent ?? null, parentType, fields: {},
         };
         if (it.priority !== undefined) node.priority = it.priority;
         if (it.type === 'Task') {
@@ -973,6 +1063,11 @@ server.registerTool(
         n.fields[PRIORITY] = n.priority;
       }
       const invalid = [];
+      // Only what the team's backlog takes under the parent, as Azure's own + offers (Bugs follow "Working with bugs").
+      for (const n of nodes) {
+        const problem = n.parentType && (await ado.childTypeProblem(cfg.team, n.parentType, n.type));
+        if (problem) invalid.push(`"${n.title}": ${problem}`);
+      }
       for (const n of nodes) {
         try {
           await ado.createWorkItem(

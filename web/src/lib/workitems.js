@@ -99,8 +99,9 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
   const sprintParents = new Set(items.filter((i) => i.inSprint && i.parentId).map((i) => i.parentId));
   const selfMatches = (item, ignoreScope) => {
     if (!item.inSprint) return false;
-    // A column filter matches what the counts count: the work itself, not its Epics, Features or parent stories.
-    if (filters.column != null && (CONTAINER_TYPES.has(item.type) || sprintParents.has(item.id) || columnIndex(columns, item, types) !== filters.column)) return false;
+    // The status filter (workflow columns) matches what the counts count: the work itself, not its Epics, Features or
+    // parent stories.
+    if (filters.column?.length && (CONTAINER_TYPES.has(item.type) || sprintParents.has(item.id) || !filters.column.includes(columnIndex(columns, item, types)))) return false;
     if (filters.group && groupKey(groupNodeOf(item, byId)) !== filters.group) return false;
     if (!ignoreScope && !inScope(scope, item)) return false;
     if (filters.hideDone && isDone(types, item)) return false;
@@ -174,7 +175,7 @@ export const TREE_TOPS = [
 const ABOVE_TOP = { feature: new Set(['Epic']), story: new Set(['Epic', 'Feature']) };
 
 export function isFiltering(filters) {
-  return filters.hideDone || filters.hideNice || filters.needsDrive || !!filters.group || filters.column != null || !!filters.text.trim();
+  return filters.hideDone || filters.hideNice || filters.needsDrive || !!filters.group || !!filters.column?.length || !!filters.text.trim();
 }
 
 const CONTAINER_TYPES = new Set(['Epic', 'Feature']);

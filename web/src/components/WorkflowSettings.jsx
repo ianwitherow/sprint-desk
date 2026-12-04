@@ -395,6 +395,30 @@ export function AutomationSettings({ config }) {
           )}
         </div>
       </div>
+      <div className="border-t border-line pt-4">
+        <div className="text-ink">When Claude starts work on an item...</div>
+        <p className="mt-1 text-[12px] text-ink-3">
+          In Claude Code with the Sprint Desk MCP: when it creates or checks out an item's branch or worktree, or you tell it to start. It always shows the session on the item.
+        </p>
+        <div className="mt-2.5 space-y-2">
+          <label className="flex items-start gap-3">
+            <input type="checkbox" checked={rules.claudePin} onChange={(e) => set('claudePin', e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
+            <span>
+              <span className="text-ink">Pin it to Now</span>
+              <span className="mt-0.5 block text-[12px] text-ink-3">Its state follows &quot;It goes into Now&quot; above.</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3">
+            <input type="checkbox" checked={rules.claudeTimer} onChange={(e) => set('claudeTimer', e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
+            <span>
+              <span className="text-ink">Start a timer on it</span>
+              <span className="mt-0.5 block text-[12px] text-ink-3">
+                A timer already running stops and is logged, as when you switch. One running over 10 hours is left alone in case it was forgotten. Its state follows &quot;A timer starts on it&quot; above.
+              </span>
+            </span>
+          </label>
+        </div>
+      </div>
       <p className="border-t border-line pt-4 text-[12px] text-ink-3">
         Each type's started state is set in Settings &gt; Workflow. With no timer rule, the timer's toast offers to start a New item instead, and the Now card has a button for it.
       </p>

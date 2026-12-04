@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ChevronsDownUp, ChevronsUpDown, EyeOff, ListTree, Moon, Paperclip, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
-import { ALL_REPOS, FAVORITE_REPOS, api, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
+import { ChevronsDownUp, ChevronsUpDown, EyeOff, ListTree, Moon, Paperclip, Pin, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
+import { ALL_REPOS, FAVORITE_REPOS, api, useChildTypes, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
-import { fmtHours, itemKey, useWeek, useWeekTotals, weekOf } from './lib/time.js';
-import { branchName, cx, displayName, limitUpcoming, load, save, sprintRels } from './lib/util.js';
+import { fmtHours, itemKey, useNow, useWeek, useWeekTotals, weekOf } from './lib/time.js';
+import { branchName, cx, displayName, limitUpcoming, load, save, sprintRels, workdaysAfter } from './lib/util.js';
 import { TREE_TOPS, childrenMap, isDone, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
-import { AppContext, Button, Empty } from './components/ui.jsx';
+import { AppContext, Button, Chip, Empty, IconButton, Skeleton, Tip } from './components/ui.jsx';
 import { TopBar } from './components/TopBar.jsx';
 import { FeedButton, useFeedWatcher } from './components/Feed.jsx';
-import { SprintHeader, SprintHeaderSkeleton } from './components/SprintHeader.jsx';
+import { SprintHeader, SprintHeaderSkeleton, SprintLine } from './components/SprintHeader.jsx';
+import { TreeFilterBar } from './components/TreeHeader.jsx';
 import { SprintToolbar, SprintTree } from './components/SprintTree.jsx';
 import { PushFeed, PushRail } from './components/PushFeed.jsx';
 import { DetailSheet } from './components/DetailSheet.jsx';
@@ -28,7 +29,7 @@ import { TimerPill, TimerProvider, useTimerControl } from './components/Time.jsx
 import { PreviewHost } from './components/Preview.jsx';
 import { WeekView } from './components/WeekView.jsx';
 import { WeekPage } from './components/WeekPage.jsx';
-import { GroupChips, SprintBoard, buildCards } from './components/SprintBoard.jsx';
+import { SprintBoard, buildCards } from './components/SprintBoard.jsx';
 import { FocusView } from './components/FocusView.jsx';
 import { PersonPicker } from './components/PersonPicker.jsx';
 import { ReleaseNoteDialog } from './components/ReleaseNote.jsx';
@@ -38,6 +39,8 @@ import { record } from './lib/undo.js';
 const EMPTY_FOCUS = { now: [], next: [], log: [] };
 // Now holds the focused item plus up to two more; anything past that moves to the top of Up next.
 const NOW_LIMIT = 3;
+/** How long a row keeps its NEW tag after being added to the sprint, unless its bell entry is dismissed first. */
+const NEW_WORKDAYS = 2;
 function capNow(lanes, keepId) {
   const over = [];
   while (lanes.now.length > NOW_LIMIT) over.unshift(...lanes.now.splice(lanes.now.findLastIndex((x) => x !== keepId), 1));
@@ -55,8 +58,9 @@ const VIEW_PARAM = { sprint: 'tree', board: 'board', focus: 'focus', week: 'week
 const parseView = (v) => (v === 'tree' || v === 'sprint' ? 'sprint' : v?.startsWith('week') ? 'week' : ['board', 'focus'].includes(v) ? v : null);
 function readUrl() {
   const q = new URLSearchParams(location.search);
-  const col = q.get('column');
-  return { view: parseView(q.get('view')), item: hashId(), column: col !== null && col !== '' && !isNaN(col) ? Number(col) : null, sprint: q.get('sprint'), team: q.get('team') };
+  // The Tree's status filter: workflow column indexes, comma-separated ("1,2"; a single one from older links works too).
+  const cols = (q.get('column') || '').split(',').filter((c) => c !== '' && !isNaN(c)).map(Number);
+  return { view: parseView(q.get('view')), item: hashId(), column: cols.length ? cols : null, sprint: q.get('sprint'), team: q.get('team') };
 }
 
 function isTyping(e) {
@@ -148,6 +152,9 @@ export function App() {
   const checkAnchor = useRef(null);
   // How many tree rows are being dragged; the sprint drop zones show under the picker while it's set.
   const [treeDrag, setTreeDrag] = useState(0);
+  // The tree drag includes a story or bug shown only as a parent (greyed: it's scheduled somewhere else), so the sprint
+  // on show takes the drop too: that moves it in.
+  const [treeDragIn, setTreeDragIn] = useState(false);
   // The sprint rows were just dropped on: the panel stays open a beat while it waggles, then closes.
   const [dropCaught, setDropCaught] = useState(null);
   const dropHold = useRef(false);
@@ -698,6 +705,10 @@ export function App() {
   }, [niceKey.current, config?.usePriority]);
   // Hides the counts row and Now/Next above the tree and board, for more room.
   const [headerCollapsed, setHeaderCollapsed] = useState(() => load('headerCollapsed', false));
+  // The Desk in the Tree's header: off by default, since rows show their pins.
+  const [treeDesk, setTreeDesk] = useState(() => load('treeDesk', false));
+  const toggleTreeDesk = () => setTreeDesk((v) => (save('treeDesk', !v), !v));
+  const deskCount = (shownFocus?.now?.length || 0) + (shownFocus?.next?.length || 0);
   const [pushesCollapsed, setPushesCollapsed] = useState(() => load('pushesCollapsed', false));
   const togglePushes = () => {
     save('pushesSeen', new Date().toISOString());
@@ -721,6 +732,7 @@ export function App() {
       dragItem(e, item.id, 'pane', [item.id]);
       setTimeout(() => {
         setDragFrom(paneIteration?.id || null);
+        setTreeDragIn(false);
         setTreeDrag(1);
       }, 0);
     },
@@ -746,7 +758,7 @@ export function App() {
     if (!config || !team || !iterationId || !iterations.length) return;
     const q = new URLSearchParams(location.search);
     q.set('view', view === 'week' && weekFull ? 'week-full' : VIEW_PARAM[view]);
-    filters.column != null ? q.set('column', filters.column) : q.delete('column');
+    filters.column?.length ? q.set('column', filters.column.join(',')) : q.delete('column');
     const it = iterations.find((i) => i.id === iterationId);
     it && it.timeFrame !== 'current' ? q.set('sprint', it.name) : q.delete('sprint');
     team !== config.team ? q.set('team', team) : q.delete('team');
@@ -849,8 +861,13 @@ export function App() {
       dragItem(e, id, 'tree', ids);
       if (ids.length > 1) dragBadge(e, `${ids.length} items`);
       // Changing the page during dragstart can cancel the drag, so the drop zones appear a moment later.
+      const outside = ids.some((x) => {
+        const i = byId.get(x);
+        return i && !i.inSprint && i.type !== 'Epic' && i.type !== 'Feature';
+      });
       setTimeout(() => {
         setDragFrom(null);
+        setTreeDragIn(outside);
         setTreeDrag(ids.length);
       }, 0);
     },
@@ -934,13 +951,14 @@ export function App() {
   const nearPath = (nearKnown || nearFetched)?.iterationPath;
   const dragTargets = useMemo(() => {
     if (dragFrom) return sprintTargets(iterations, dragFrom, 1);
+    if (treeDrag && treeDragIn) return bulk.dropTargets.map((t) => (t.key === iterationId ? { ...t, disabled: false } : t));
     if (treeDrag || !nearDrag) return bulk.dropTargets;
     const targets = sprintTargets(iterations, null, 1);
     if (!nearPath) return targets;
     const sprintPaths = new Set(iterations.filter((i) => i.startDate).map((i) => i.path));
     const here = (t) => (t.to === 'backlog' ? !sprintPaths.has(nearPath) : t.to === nearPath);
     return targets.map((t) => (here(t) ? { ...t, disabled: true, disabledHint: 'Already here' } : t));
-  }, [dragFrom, treeDrag, nearDrag, nearPath, iterations, bulk.dropTargets]);
+  }, [dragFrom, treeDrag, treeDragIn, iterationId, nearDrag, nearPath, iterations, bulk.dropTargets]);
   const flightTargets = flight ? bulk.targets.filter((t) => t.key === flight.targetKey || bulk.dropTargets.some((d) => d.key === t.key)) : [];
 
   const expandAll = () => setCollapsed(new Set());
@@ -1046,7 +1064,7 @@ export function App() {
   // unfiltered, since its columns already sort the items by status and the others are useful context.
   const viewColumn = useCallback(
     (index, v, mine) => {
-      setFilters((f) => ({ ...f, column: v === 'board' ? null : index, group: null, text: '', hideDone: false }));
+      setFilters((f) => ({ ...f, column: v === 'board' ? null : [index], group: null, text: '', hideDone: false }));
       if (mine) changeScope('me');
       switchView(v);
     },
@@ -1055,13 +1073,25 @@ export function App() {
   const [feedOpen, setFeedOpen] = useState(false);
   // A notification for one item opens that item; for several, the list under the bell.
   const feed = useFeedWatcher({ config, team, onNotificationClick: (id) => (id ? openItem(id) : setFeedOpen(true)) });
-  const feedNew = useMemo(() => new Map((feed?.events || []).filter((e) => (e.kind || 'added') === 'added').map((e) => [e.itemId, e])), [feed]);
+  // Rows tagged NEW: work added to the sprint, until its bell entry is dismissed or 2 workdays pass. The clock
+  // re-checks every 10 minutes so tags drop off in an open tab.
+  const newClock = useNow(true, 10 * 60 * 1000);
+  const feedNew = useMemo(
+    () =>
+      new Map(
+        (feed?.events || [])
+          .filter((e) => (e.kind || 'added') === 'added' && newClock < workdaysAfter(e.at, NEW_WORKDAYS).getTime())
+          .map((e) => [e.itemId, e]),
+      ),
+    [feed, newClock],
+  );
 
   // Dated sprints by path, so a row that's only here as a parent can say which sprint it's scheduled in.
   const sprintByPath = useMemo(() => new Map(iterations.filter((i) => i.startDate).map((i) => [i.path, i])), [iterations]);
+  const childTypes = useChildTypes(team).data;
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath }),
-    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes }),
+    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
@@ -1252,46 +1282,97 @@ export function App() {
             ) : (
             <>
             <div className="space-y-3 border-b border-line px-6 pt-4 pb-3">
-              {iteration && sprintQ.data ? (
-                <SprintHeader
-                  team={team}
-                  iteration={iteration}
-                  stats={stats}
-                  scopeLabel={scope.label}
-                  collapsed={headerCollapsed}
-                  onToggle={() => (setHeaderCollapsed((c) => !c), save('headerCollapsed', !headerCollapsed))}
-                />
+              {view === 'board' ? (
+                <>
+                  {iteration && sprintQ.data ? (
+                    <SprintHeader
+                      team={team}
+                      iteration={iteration}
+                      stats={stats}
+                      scopeLabel={scope.label}
+                      collapsed={headerCollapsed}
+                      onToggle={() => (setHeaderCollapsed((c) => !c), save('headerCollapsed', !headerCollapsed))}
+                    />
+                  ) : (
+                    <SprintHeaderSkeleton />
+                  )}
+                  {config && !headerCollapsed && (
+                    <FocusTray
+                      focus={shownFocus}
+                      lookupItem={lookupItem}
+                      weekTotal={weekTotal}
+                      sprintItems={items.filter((i) => i.inSprint)}
+                      onOpen={openItem}
+                      onPin={pin}
+                      onUnpin={unpin}
+                    />
+                  )}
+                  <SprintToolbar
+                    filters={filters}
+                    setFilter={setFilter}
+                    scope={scope}
+                    onClearScope={() => changeScope('all')}
+                    stats={stats}
+                    treeTop={null}
+                    onRefresh={() => sprintQ.refetch()}
+                    refreshing={sprintQ.isFetching}
+                    usePriority={!!config?.usePriority}
+                    searchRef={searchRef}
+                  />
+                </>
               ) : (
-                <SprintHeaderSkeleton />
+                <>
+                  {/* The Tree's compact header: the sprint on one line, then one filter field (side by side when there's
+                      room). The Desk is off by default here, since rows show their pins; the Desk chip brings it back. */}
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+                    {iteration && sprintQ.data ? (
+                      <SprintLine team={team} iteration={iteration} stats={stats} scopeLabel={scope.label} className="flex-[1_1_440px]" />
+                    ) : (
+                      <div aria-busy="true" aria-label="Loading sprint" className="flex flex-[1_1_440px] items-center gap-3">
+                        <Skeleton className="h-6 w-28" />
+                        <Skeleton className="h-2 flex-1 rounded-full" />
+                      </div>
+                    )}
+                    <div className="flex min-w-0 flex-[1_1_380px] items-center gap-2">
+                      <TreeFilterBar
+                        className="flex-1"
+                        filters={filters}
+                        setFilter={setFilter}
+                        scope={scope}
+                        scopeKey={scopeKey}
+                        onScope={changeScope}
+                        columns={workflowColumns(config, types)}
+                        stats={stats}
+                        usePriority={!!config?.usePriority}
+                        groupLabel={filters.group ? treeCards.find((c) => c.groupKey === filters.group)?.group : null}
+                        searchRef={searchRef}
+                      />
+                      {config && (
+                        <Tip content={treeDesk ? 'Hide the Desk' : 'Show the Desk: Now and Up next'}>
+                          <Chip on={treeDesk} onClick={toggleTreeDesk} count={deskCount || null}>
+                            {!treeDesk && <Pin size={12} className="-rotate-45" />}
+                            Desk
+                          </Chip>
+                        </Tip>
+                      )}
+                      <IconButton label="Refresh sprint" onClick={() => sprintQ.refetch()}>
+                        <RefreshCw size={15} className={sprintQ.isFetching ? 'animate-spin' : ''} />
+                      </IconButton>
+                    </div>
+                  </div>
+                  {config && treeDesk && (
+                    <FocusTray
+                      focus={shownFocus}
+                      lookupItem={lookupItem}
+                      weekTotal={weekTotal}
+                      sprintItems={items.filter((i) => i.inSprint)}
+                      onOpen={openItem}
+                      onPin={pin}
+                      onUnpin={unpin}
+                    />
+                  )}
+                </>
               )}
-              {config && !headerCollapsed && (
-                <FocusTray
-                  focus={shownFocus}
-                  lookupItem={lookupItem}
-                  weekTotal={weekTotal}
-                  sprintItems={items.filter((i) => i.inSprint)}
-                  onOpen={openItem}
-                  onPin={pin}
-                  onUnpin={unpin}
-                />
-              )}
-              <SprintToolbar
-                filters={{ ...filters, columnName: workflowColumns(config, types)[filters.column]?.name || 'Column' }}
-                setFilter={setFilter}
-                scope={scope}
-                onClearScope={() => changeScope('all')}
-                stats={stats}
-                treeTop={view === 'board' ? null : treeTop}
-                onTreeTop={setTreeTop}
-                onExpandAll={view === 'board' ? null : expandAll}
-                onCollapseAll={view === 'board' ? null : collapseAll}
-                anyFolded={rows.some((r) => r.hasKids && !r.open)}
-                onRefresh={() => sprintQ.refetch()}
-                refreshing={sprintQ.isFetching}
-                usePriority={!!config?.usePriority}
-                searchRef={searchRef}
-              />
-              {view !== 'board' && treeCards.length > 0 && <GroupChips cards={treeCards} value={filters.group} onChange={(g) => setFilter('group', g)} />}
             </div>
             {view === 'board' ? (
               <div className="min-h-0 flex-1 px-4">
@@ -1373,6 +1454,7 @@ export function App() {
                   checkedInside={checkedInside}
                   onCheck={check}
                   onDragRow={dragRow}
+                  header={{ treeTop, onTreeTop: setTreeTop, anyFolded: rows.some((r) => r.hasKids && !r.open), onExpandAll: expandAll, onCollapseAll: collapseAll }}
                 />
               )}
             </div>
@@ -1393,6 +1475,7 @@ export function App() {
                 picks={panePicks}
                 onPick={(p) => (save('sprintPanePick', p), setPanePick(p))}
                 viewingId={iterationId}
+                dragIn={!!treeDrag && treeDragIn && !dragFrom}
                 switcher={<SideSwitch value={side} onChange={changeSide} />}
                 onOpen={openItem}
                 onCollapse={togglePushes}

@@ -1,11 +1,11 @@
 import { createContext, forwardRef, useContext, useRef, useState } from 'react';
 import { dragItem } from '../lib/drag.js';
 import * as RTooltip from '@radix-ui/react-tooltip';
-import { Check } from 'lucide-react';
+import { CalendarDays, Check, Inbox } from 'lucide-react';
 import { toast } from 'sonner';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
-import { cx, displayName, hue, initials } from '../lib/util.js';
-import { isMine, stateInfo, typeColor, typeIcon } from '../lib/workitems.js';
+import { cx, displayName, fmtDate, hue, initials } from '../lib/util.js';
+import { isDone, isMine, stateInfo, typeColor, typeIcon } from '../lib/workitems.js';
 
 export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
@@ -187,6 +187,42 @@ export function StateLabel({ item, className }) {
       </span>
       <span className="truncate">{item.state}</span>
     </span>
+  );
+}
+
+/**
+ * Where a parent shown only for context really is, beside its title: the sprint it's scheduled in, or the team backlog
+ * (a story whose tasks were planned without it). Nothing for the sprint's own work. Open stories and bugs only get the
+ * Backlog badge: Epics and Features normally live there.
+ */
+export function ParentWhere({ item, iteration }) {
+  const { types, sprintByPath } = useApp();
+  if (item.inSprint) return null;
+  const sprint = item.iterationPath !== iteration?.path ? sprintByPath?.get(item.iterationPath) : null;
+  const backlog = !sprint && item.inBacklog && item.type !== 'Epic' && item.type !== 'Feature' && !isDone(types, item);
+  if (!sprint && !backlog) return null;
+  const Icon = sprint ? CalendarDays : Inbox;
+  const tip = sprint
+    ? `Scheduled in ${sprint.name} (${fmtDate(sprint.startDate)} - ${fmtDate(sprint.finishDate)}). It's here as the parent of work in this view, so Select all leaves it out.`
+    : "In the team backlog, not in any sprint. It's here as the parent of work in this sprint, so Select all leaves it out. Moving it here brings it into the sprint with its tasks.";
+  return (
+    <Tip content={tip}>
+      <span className="flex shrink-0 items-center gap-1 rounded-full bg-sunken px-1.5 py-px text-[10.5px] font-medium text-ink-3">
+        <Icon size={10} />
+        {sprint ? sprint.name : 'Backlog'}
+      </span>
+    </Tip>
+  );
+}
+
+/** Just the state's color dot, with its name on hover: for lists with no room for a State column. */
+export function StateDot({ item }) {
+  const { types } = useApp();
+  const s = stateInfo(types, item);
+  return (
+    <Tip content={item.state}>
+      <span role="img" aria-label={item.state} className="size-2 shrink-0 rounded-full" style={{ background: s.color }} />
+    </Tip>
   );
 }
 

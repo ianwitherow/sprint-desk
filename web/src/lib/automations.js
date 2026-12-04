@@ -23,6 +23,10 @@ export function automations(config) {
     intoNow: a.intoNow || null,
     intoNext: a.intoNext || null,
     leaveNext: a.leaveNext || null,
+    // When Claude starts work on an item (the MCP's start_work): pin it to Now (on unless turned off), start a timer
+    // (off unless turned on). The state rules above still decide what happens to its state.
+    claudePin: a.claudePin !== false,
+    claudeTimer: a.claudeTimer === true,
   };
 }
 

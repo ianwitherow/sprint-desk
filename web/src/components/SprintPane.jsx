@@ -10,7 +10,7 @@ import { isDragFrom, readDrag } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { useWarm, zoneMotion } from './Bulk.jsx';
-import { Avatar, Chip, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, Chip, Empty, IconButton, ParentWhere, SectionLabel, Skeleton, StateDot, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { altClick } from '../lib/keys.js';
 
 const CONTAINERS = new Set(['Epic', 'Feature']);
@@ -255,7 +255,7 @@ function Lineage({ item, byId, onOpen }) {
   );
 }
 
-function PaneRow({ row, types, flat, byId, lit, onOpen, onToggle, onDragRow }) {
+function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onToggle, onDragRow }) {
   const { item, depth, hasKids, open } = row;
   const done = isDone(types, item);
   // In the flat list the parents aren't on screen, so hovering the item shows where it sits.
@@ -284,7 +284,10 @@ function PaneRow({ row, types, flat, byId, lit, onOpen, onToggle, onDragRow }) {
             <ChevronRight size={13} className={cx('transition-transform', open && 'rotate-90')} />
           </button>
         ) : (
-          <span className="size-4 shrink-0" />
+          // The chevron's slot shows the state instead: the pane has no State column.
+          <span className="flex size-4 shrink-0 items-center justify-center">
+            <StateDot item={item} />
+          </span>
         )}
         {lineage ? (
           <Tip content={<Lineage item={item} byId={byId} onOpen={onOpen} />} side="left">
@@ -301,6 +304,7 @@ function PaneRow({ row, types, flat, byId, lit, onOpen, onToggle, onDragRow }) {
             <span className="wi-id shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.id}</span>
             <Truncate className={titleClass}>{item.title}</Truncate>
             <PriorityMark item={item} />
+            <ParentWhere item={item} iteration={iteration} />
           </>
         )}
         {item.inSprint && !done && item.remainingWork > 0 && <span className="shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.remainingWork}h</span>}
@@ -317,7 +321,7 @@ function PaneRow({ row, types, flat, byId, lit, onOpen, onToggle, onDragRow }) {
  *
  * iteration: the sprint picked (App resolves `pick`); landed / caught: a card just flew in, or rows were just dropped.
  */
-export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, switcher, onOpen, onCollapse, onDragRow, onDropRows, onMove, aim, landed, caught, released }) {
+export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dragIn, switcher, onOpen, onCollapse, onDragRow, onDropRows, onMove, aim, landed, caught, released }) {
   const { types, config } = useApp();
   const reduce = useReducedMotion();
   const q = useSprint(team, iteration?.id);
@@ -355,8 +359,16 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
     if (!items) return [];
     const filters = { text: '', column: null, group: null, hideDone, needsDrive: false };
     if (!flat) return visibleRows(items, { types, scope, filters, collapsed, columns });
+    // The list is the plan: each story and bug once. Epics and Features are left out, and so are tasks whose story
+    // or bug is in the sprint too (tree mode shows them); a task whose story sits elsewhere stands in for it.
+    const all = new Map(items.map((i) => [i.id, i]));
+    const planned = (i) => {
+      if (!i.inSprint || CONTAINERS.has(i.type)) return false;
+      const parent = all.get(i.parentId);
+      return !(parent?.inSprint && !CONTAINERS.has(parent.type));
+    };
     return visibleRows(items, { types, scope, filters, collapsed: new Set(), columns })
-      .filter((r) => r.item.inSprint)
+      .filter((r) => planned(r.item))
       .map((r) => ({ ...r, depth: 0, hasKids: false, open: true }));
   }, [items, types, hideDone, collapsed, columns, flat, picked]);
   const byId = useMemo(() => new Map((items || []).map((i) => [i.id, i])), [items]);
@@ -402,9 +414,10 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
   const pickAccepts = (e, p) => {
     const it = picks[p.id];
     if (!it || p.id === pick) return false;
-    return isDragFrom(e, 'pane') || (isDragFrom(e, 'tree') && it.id !== viewingId);
+    return isDragFrom(e, 'pane') || (isDragFrom(e, 'tree') && (it.id !== viewingId || dragIn));
   };
-  const here = iteration?.id === viewingId;
+  // The tree shows this sprint too, so its rows are already here; dragIn: a greyed parent from it, which isn't.
+  const here = iteration?.id === viewingId && !dragIn;
   // A card is flying in: fill in a beat before it arrives, as the sprint rows under the picker do.
   const warm = useWarm(aim);
 
@@ -595,7 +608,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
                   <span role="radiogroup" aria-label="Show items as" className="flex rounded-lg bg-sunken p-0.5">
                     {[
                       { id: false, label: 'Tree, with parents', icon: ListTree },
-                      { id: true, label: 'List, sprint items only', icon: List },
+                      { id: true, label: 'List, stories and bugs', icon: List },
                     ].map((o) => (
                       <Tip key={o.label} content={o.label}>
                         <button
@@ -652,6 +665,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
                       flat={flat}
                       byId={byId}
                       lit={lit.has(r.item.id)}
+                      iteration={iteration}
                       onOpen={onOpen}
                       onDragRow={onDragRow}
                       onToggle={(id) =>

@@ -9,9 +9,6 @@ import { Button, IconButton, TypeIcon, useApp } from './ui.jsx';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
 
-// The child types offered under each parent type, the first being the usual one.
-export const CHILD_TYPES = { Epic: ['Feature', 'User Story', 'Bug'], Feature: ['User Story', 'Bug'], 'User Story': ['Task', 'Bug'], Bug: ['Task'] };
-
 const DESCRIPTION_FIELDS = ['System.Description', 'Microsoft.VSTS.TCM.ReproSteps'];
 const toHtml = (text) =>
   text
@@ -26,10 +23,12 @@ const toHtml = (text) =>
  * current sprint" (on by default while viewing the current sprint) sends it there instead.
  */
 export function AddChild({ parent, iteration, onCreated, text }) {
-  const { config, team, types, flyTo } = useApp();
-  const kinds = CHILD_TYPES[parent.type];
+  const { config, team, types, flyTo, childTypes } = useApp();
+  // What the team's backlog takes under this type, the usual one first (Bugs follow its "Working with bugs" setting).
+  const kinds = childTypes?.[parent.type];
   const [open, setOpen] = useState(false);
-  const [type, setType] = useState(kinds?.[0]);
+  const [picked, setType] = useState(null);
+  const type = kinds?.includes(picked) ? picked : kinds?.[0];
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [mine, setMine] = useState(true);

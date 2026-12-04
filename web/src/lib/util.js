@@ -11,6 +11,24 @@ export function timeAgo(iso) {
   return `${Math.floor(s / 86400 / 365)}y ago`;
 }
 
+/**
+ * The moment `n` workdays after `iso`, at the same time of day, skipping Saturdays and Sundays. Something from a
+ * weekend counts from the start of Monday.
+ */
+export function workdaysAfter(iso, n) {
+  const d = new Date(iso);
+  const weekend = () => d.getDay() === 0 || d.getDay() === 6;
+  if (weekend()) {
+    while (weekend()) d.setDate(d.getDate() + 1);
+    d.setHours(0, 0, 0, 0);
+  }
+  for (let left = n; left > 0; ) {
+    d.setDate(d.getDate() + 1);
+    if (!weekend()) left--;
+  }
+  return d;
+}
+
 export function dayLabel(iso) {
   const d = new Date(iso);
   const today = new Date();

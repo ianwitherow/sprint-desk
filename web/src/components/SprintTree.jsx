@@ -3,14 +3,15 @@ import { CalendarDays, Check, ChevronRight, CircleCheck, ChevronsDownUp, Chevron
 import { dragItem } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
 import { SessionBadge } from './Sessions.jsx';
-import { cx, fmtDate } from '../lib/util.js';
+import { cx } from '../lib/util.js';
 import { TREE_TOPS, isDone, isMine } from '../lib/workitems.js';
 import { Segmented } from './BranchSettings.jsx';
 import { NewMark } from './Feed.jsx';
-import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, Chip, Empty, IconButton, ParentWhere, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { StateMenu } from './StateMenu.jsx';
 import { AddChild } from './AddChild.jsx';
+import { TreeTopMenu } from './TreeHeader.jsx';
 import { treeHover } from './SprintPane.jsx';
 
 const INDENT = 22;
@@ -53,11 +54,6 @@ export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, 
             Hide nice-to-haves
           </Chip>
         </Tip>
-      )}
-      {filters.column != null && (
-        <Chip on onClick={() => setFilter('column', null)}>
-          {filters.columnName} <X size={12} />
-        </Chip>
       )}
       {stats.unattached > 0 && (
         <Chip tone="warn" on={filters.needsDrive} onClick={() => setFilter('needsDrive', !filters.needsDrive)} count={stats.unattached}>
@@ -216,10 +212,8 @@ function RowCheck({ item, checked, onCheck }) {
 }
 
 const Row = memo(function Row({ row, index, selected, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
-  const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx, sprintByPath } = useApp();
+  const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
   const { item, depth, hasKids, open, dim } = row;
-  // Shown only as the parent of work here, while it's scheduled in another sprint.
-  const elsewhere = !item.inSprint && item.iterationPath !== iteration?.path ? sprintByPath?.get(item.iterationPath) : null;
   const lane = focusLane?.get(item.id);
   const cover = !lane ? focusInherited?.get(item.id) : null;
   const familyLane = lane || cover?.lane;
@@ -308,14 +302,7 @@ const Row = memo(function Row({ row, index, selected, checked, inside, onSelect,
             <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-semibold text-accent-text tabular-nums">{inside} checked</span>
           </Tip>
         )}
-        {elsewhere && (
-          <Tip content={`Scheduled in ${elsewhere.name} (${fmtDate(elsewhere.startDate)} - ${fmtDate(elsewhere.finishDate)}). It's here as the parent of work in this view, so Select all leaves it out.`}>
-            <span className="flex shrink-0 items-center gap-1 rounded-full bg-sunken px-1.5 py-px text-[10.5px] font-medium text-ink-3">
-              <CalendarDays size={10} />
-              {elsewhere.name}
-            </span>
-          </Tip>
-        )}
+        <ParentWhere item={item} iteration={iteration} />
         <SessionBadge entries={sessionsIdx?.get(item.id)} />
         <span className={cx('ml-auto hidden shrink-0 items-center gap-0.5 pl-2 group-hover:flex has-[[data-state=open]]:flex', selected && 'flex')}>
           <AddChild parent={item} iteration={iteration} />
@@ -353,7 +340,37 @@ const Row = memo(function Row({ row, index, selected, checked, inside, onSelect,
   );
 });
 
-export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow }) {
+/**
+ * The tree's sticky column header. With `treeTop`, the WORK ITEM column also holds expand/collapse all and where the
+ * tree starts (the Tree's compact header leaves them out of the toolbar).
+ */
+function ColumnHeader({ treeTop, onTreeTop, anyFolded, onExpandAll, onCollapseAll }) {
+  const controls = treeTop && onTreeTop;
+  return (
+    <div className="paper-soft sticky top-0 z-[1] grid grid-cols-[minmax(0,1fr)_68px_150px_36px] items-baseline border-b border-line bg-panel py-2 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3 backdrop-blur">
+      {controls ? (
+        <span className="flex min-w-0 items-baseline gap-2 pl-1.5">
+          {onExpandAll && onCollapseAll ? (
+            <IconButton label={anyFolded ? 'Expand all' : 'Collapse all'} className="size-[22px] self-center" onClick={anyFolded ? onExpandAll : onCollapseAll}>
+              {anyFolded ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />}
+            </IconButton>
+          ) : (
+            <span className="w-[22px] self-center" />
+          )}
+          <span className="ml-[28px]">Work item</span>
+          <TreeTopMenu value={treeTop} onChange={onTreeTop} />
+        </span>
+      ) : (
+        <span className="pl-[64px]">Work item</span>
+      )}
+      <span>Drive</span>
+      <span>State</span>
+      <span />
+    </div>
+  );
+}
+
+export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow, header }) {
   const ref = useRef(null);
   const hasRows = rows.length > 0;
   useEffect(() => {
@@ -374,16 +391,20 @@ export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onTogg
     );
   }
   if (!rows.length) {
-    return <Empty icon={ListTree} title={hasItems ? 'Nothing matches these filters' : 'No items in this sprint'} />;
+    const empty = <Empty icon={ListTree} title={hasItems ? 'Nothing matches these filters' : 'No items in this sprint'} />;
+    // The compact header's controls stay in reach (where the tree starts, say) when nothing matches.
+    return header?.treeTop ? (
+      <div>
+        <ColumnHeader {...header} />
+        {empty}
+      </div>
+    ) : (
+      empty
+    );
   }
   return (
     <div ref={ref} role="tree" aria-label="Sprint items" aria-multiselectable={!!onCheck} className={cx(checked?.size ? 'pb-20' : 'pb-4')}>
-      <div className="paper-soft sticky top-0 z-[1] grid grid-cols-[minmax(0,1fr)_68px_150px_36px] border-b border-line bg-panel py-2 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3 backdrop-blur">
-        <span className="pl-[64px]">Work item</span>
-        <span>Drive</span>
-        <span>State</span>
-        <span />
-      </div>
+      <ColumnHeader {...header} />
       <div className="pt-1">
         {rows.map((row, i) => (
           <Fragment key={row.item.id}>

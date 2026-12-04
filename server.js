@@ -13,8 +13,6 @@ import { Ado, AdoError } from "./lib/ado.js";
 import { exportData, importData, summarize } from "./lib/backup.js";
 
 // Which item types can be created from the Tree, and under which parent types.
-const CHILD_TYPES_OF = { Epic: ["Feature", "User Story", "Bug"], Feature: ["User Story", "Bug"], "User Story": ["Task", "Bug"], Bug: ["Task"] };
-const CHILD_TYPES = { Feature: 1, "User Story": 1, Bug: 1, Task: 1 };
 
 const PUBLIC_DIR = path.join(APP_DIR, "web", "dist");
 const MAX_UPLOAD = 130 * 1024 * 1024;
@@ -138,11 +136,13 @@ const json = async (req) =>
  * names and the "by feature" summary works offline. Fetched once per work item.
  */
 async function rowMeta(key, meta) {
-  if (key.startsWith("label:"))
-    return {
-      kind: "label",
-      label: String(meta?.label || key.slice(6)).slice(0, 80),
-    };
+  // A label row keeps the name it was given (the key is lowercase, so it can't stand in for it). Only a name sent with
+  // the call sets one: a new row, or a rename.
+  if (key.startsWith("label:")) {
+    if (meta?.label && String(meta.label).trim())
+      return { kind: "label", label: String(meta.label).trim().slice(0, 80) };
+    return timesheet.getMeta(key) ? undefined : { kind: "label", label: key.slice(6) };
+  }
   const have = timesheet.getMeta(key);
   if (have?.group) return undefined;
   const [s] = await ado()
@@ -152,37 +152,14 @@ async function rowMeta(key, meta) {
     return have
       ? undefined
       : { kind: "item", id: Number(key.slice(3)), title: meta?.title || key };
-  const chain = [...s.path, { id: s.id, type: s.type, title: s.title }];
-  const group = [...chain].reverse().find((a) => a.type === "Feature") ||
-    chain.find((a) => a.type === "Epic") || { id: s.id, title: s.title };
-  return {
-    kind: "item",
-    id: s.id,
-    title: s.title,
-    type: s.type,
-    group: { id: group.id, title: group.title },
-  };
+  return timesheet.itemMeta(s);
 }
 
 const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'usePriority', 'finishStates', 'startStates', 'timerStartsWork', 'automations'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
-/**
- * When to next ask whether a timer is still running: the check-in interval from `from`, or the next end of day
- * if that comes first. Null when both are turned off.
- */
-function checkInFrom(from) {
-  const c = loadConfig();
-  const times = [];
-  if (c.timerCheckInHours > 0) times.push(from.getTime() + c.timerCheckInHours * 3600000);
-  if (c.timerEndOfDay) {
-    const [h, m] = c.timerEndOfDay.split(":").map(Number);
-    const eod = new Date(from.getFullYear(), from.getMonth(), from.getDate(), h, m);
-    if (eod <= from) eod.setDate(eod.getDate() + 1);
-    times.push(eod.getTime());
-  }
-  return times.length ? new Date(Math.min(...times)).toISOString() : null;
-}
+/** When to next ask whether a timer is still running (Settings > Time tracking). */
+const checkInFrom = (from) => timesheet.checkInFrom(from, loadConfig());
 
 // Sprint checks run one at a time, so several open tabs asking together share one look at Azure DevOps.
 let feedChain = Promise.resolve();
@@ -622,6 +599,7 @@ const routes = [
     /^\/api\/timesheet\/entries$/,
     (req, url) => timesheet.listEntries(url.searchParams.get("week") || timesheet.weekOf(new Date())),
   ],
+  ["PATCH", /^\/api\/timesheet\/label$/, async (req) => timesheet.renameLabel(await json(req))],
   [
     "PATCH",
     /^\/api\/timesheet\/entries\/([^/]+)$/,
@@ -815,6 +793,8 @@ const routes = [
       res.end(buffer);
     },
   ],
+  // What can go directly under each work item type in the team's backlog (for Add child).
+  ["GET", /^\/api\/child-types$/, async (req, url) => ado().childTypes(url.searchParams.get("team") || loadConfig().team)],
   [
     // Creates a work item under an existing parent, in a sprint (by path) or the team's backlog.
     "POST",
@@ -827,10 +807,10 @@ const routes = [
       const title = String(b.title || "").trim().slice(0, 255);
       const parentId = Number(b.parentId);
       if (!title) throw new AdoError(400, "A title is required");
-      if (!CHILD_TYPES[b.type]) throw new AdoError(400, `Can't create a ${b.type} here`);
       const [parent] = await a.summaries([parentId]);
       if (!parent) throw new AdoError(404, `Parent #${parentId} was not found`);
-      if (!(CHILD_TYPES_OF[parent.type] || []).includes(b.type)) throw new AdoError(400, `A ${b.type} can't go under a ${parent.type}`);
+      const problem = await a.childTypeProblem(t, parent.type, b.type);
+      if (problem) throw new AdoError(400, problem);
       const ts = await a.teamSettings(t);
       const iterationPath = b.iteration === "backlog" || !b.iteration ? ts.backlogIteration : String(b.iteration);
       const fields = {};

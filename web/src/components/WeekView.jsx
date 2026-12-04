@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Command, defaultFilter } from 'cmdk';
-import { Check, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Pin, Plus, Tag, Trash2 } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Pencil, Pin, Plus, Tag, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, rowTitle, setCellUndoable, slotOf, useAddRow, useRemoveRow, useSetCell,
+  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, rowTitle, setCellUndoable, slotOf, useAddRow, useRemoveRow, useRenameLabel, useSetCell,
   useWeek, useWeeks, weekLabel, weekOf,
 } from '../lib/time.js';
 import { cx, load, save } from '../lib/util.js';
@@ -122,6 +122,57 @@ export function Cell({ value, onCommit, row, col, today, ghost, boxed = false })
   );
 }
 
+/**
+ * A label row's name, renamed in place: the pencil on hover, or a double-click. The new name shows in every week, since
+ * the row's hours and entries stay with it.
+ */
+export function LabelName({ rowKey, label, className }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(label);
+  const rename = useRenameLabel();
+  const start = () => (setText(label), setEditing(true));
+  const commit = () => {
+    setEditing(false);
+    const name = text.trim();
+    if (!name || name === label) return;
+    rename.mutate({ key: rowKey, label: name }, { onError: (e) => toast.error("Couldn't rename the label", { description: e.message }) });
+  };
+  if (editing)
+    return (
+      <input
+        autoFocus
+        value={text}
+        maxLength={80}
+        aria-label="Label name"
+        onChange={(e) => setText(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          else if (e.key === 'Escape') (setText(label), setEditing(false));
+        }}
+        className={cx('h-6 min-w-0 flex-1 rounded-md border border-accent-text/60 bg-raised px-1.5 text-ink outline-none', className)}
+      />
+    );
+  // While the rename saves, show the new name.
+  const shown = rename.isPending ? rename.variables?.label : label;
+  return (
+    <span className="group/label flex min-w-0 flex-1 items-center gap-1" onDoubleClick={start}>
+      <Truncate className={cx('min-w-0', className)}>{shown}</Truncate>
+      <Tip content="Rename">
+        <button
+          type="button"
+          aria-label={`Rename ${label}`}
+          onClick={start}
+          className="flex size-5 shrink-0 items-center justify-center rounded text-ink-3 opacity-0 group-hover/label:opacity-100 hover:text-ink focus-visible:opacity-100"
+        >
+          <Pencil size={11} />
+        </button>
+      </Tip>
+    </span>
+  );
+}
+
 const RANK = { doing: 0, todo: 1, done: 2, removed: 3 };
 
 /**
@@ -154,6 +205,9 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [] }) {
   const outside = (remote.data?.matches || []).filter((m) => !sprintIds.has(m.id) && !taken.has(itemKey(m.id))).slice(0, 10);
   const labels = [...new Map(weeks.flatMap((w) => w.items).filter((i) => i.key.startsWith('label:') && !taken.has(i.key)).map((i) => [i.key, i.title])).entries()];
   const searching = label.length > 0;
+  // Typing a label you've used (any case, or its name since a rename) adds that row again rather than a new one.
+  const knownLabel = new Map(weeks.flatMap((w) => w.items).filter((i) => i.key.startsWith('label:')).map((i) => [i.title.trim().toLowerCase(), i.key]));
+  const typedKey = knownLabel.get(label.toLowerCase());
 
   const itemRow = (i, prefix) => (
     <Command.Item
@@ -196,7 +250,7 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [] }) {
               {label && (
                 <Command.Group>
                   {label && !idMatch && (
-                    <Command.Item value={`label-new-${label}`} keywords={[label]} onSelect={() => pick({ key: labelKey(label), meta: { kind: 'label', label } })} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px]">
+                    <Command.Item value={`label-new-${label}`} keywords={[label]} onSelect={() => pick(typedKey ? { key: typedKey } : { key: labelKey(label), meta: { kind: 'label', label } })} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px]">
                       <Tag size={14} className="text-ink-3" /> Add label <span className="font-medium">"{label}"</span>
                     </Command.Item>
                   )}
@@ -411,14 +465,18 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
                   <div className="flex min-w-0 items-center gap-2">
                     {isLabel ? <Tag size={13} className="ml-1 shrink-0 text-ink-3" /> : <TypeIcon type={type} size={10} />}
                     {id && <span className="shrink-0 font-mono text-[11px] text-ink-2">{id}</span>}
-                    <Truncate
-                      as="button"
-                      type="button"
-                      onClick={() => id && onOpen(id)}
-                      className={cx('min-w-0 text-left text-[13px] text-ink', id && 'hover:underline')}
-                    >
-                      {title}
-                    </Truncate>
+                    {isLabel ? (
+                      <LabelName rowKey={r.key} label={title} className="text-[13px] text-ink" />
+                    ) : (
+                      <Truncate
+                        as="button"
+                        type="button"
+                        onClick={() => id && onOpen(id)}
+                        className={cx('min-w-0 text-left text-[13px] text-ink', id && 'hover:underline')}
+                      >
+                        {title}
+                      </Truncate>
+                    )}
                     {pinnedIds.includes(id) && <Pin size={11} className="shrink-0 -rotate-45 text-ink-3" />}
                   </div>
                 </td>

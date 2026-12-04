@@ -158,6 +158,10 @@ export function useAddRow() {
   const invalidate = useInvalidateTime();
   return useMutation({ mutationFn: (b) => post('/api/timesheet/row', b), onSettled: invalidate });
 }
+export function useRenameLabel() {
+  const invalidate = useInvalidateTime();
+  return useMutation({ mutationFn: (b) => post('/api/timesheet/label', b, 'PATCH'), onSettled: invalidate });
+}
 export function useRemoveRow() {
   const invalidate = useInvalidateTime();
   return useMutation({

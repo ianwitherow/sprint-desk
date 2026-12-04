@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { ChevronsDownUp, ChevronsUpDown, EyeOff, ListTree, Moon, Paperclip, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS, api, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
+import { automatedState, automations, returnedState } from './lib/automations.js';
 import { fmtHours, itemKey, useWeek, useWeekTotals, weekOf } from './lib/time.js';
 import { branchName, cx, displayName, limitUpcoming, load, save, sprintRels } from './lib/util.js';
 import { TREE_TOPS, childrenMap, isDone, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
@@ -64,6 +65,10 @@ function isTyping(e) {
 
 const LANE_NAME = { now: 'Now', next: 'Up next' };
 const laneIds = (f) => ({ now: f.now.map((e) => e.id), next: f.next.map((e) => e.id) });
+// The state changes automations made as items went into Up next, so saving the lanes back (Undo) keeps them.
+const movedOf = (f) => Object.fromEntries(f.next.filter((e) => e.moved).map((e) => [e.id, e.moved]));
+// What automations did, for a toast: "Moved to Active (was New)" or "#1 to Active, #2 to New".
+const movesText = (moves) => `${moves.length === 1 ? `Moved to ${moves[0].to} (was ${moves[0].from})` : moves.map((m) => `#${m.id} to ${m.to}`).join(', ')} · Automations`;
 const bumpedNotice = (bumped) => (bumped.length ? { title: `Moved ${bumped.map((x) => `#${x}`).join(', ')} to Up next`, description: `Now holds up to ${NOW_LIMIT} items.` } : null);
 
 export function App() {
@@ -406,14 +411,85 @@ export function App() {
     },
     [items],
   );
-  // Every change to the lanes is one undoable step. `notice` also shows a toast for it with Undo.
+  const setItemState = useSetState();
+  // Pinned items by id, sprint or not. Set further down, once the pins outside the sprint have loaded.
+  const itemFor = useRef(() => null);
+  /**
+   * Settings > Automations for a change of lanes: going into Now or Up next can move an item's state along, and
+   * taking it out of Up next (not into Now, and not folded into a pinned parent) can put back what going in did.
+   * Returns the moves for items already loaded ({ id, from, to, next }), and the ones to look up first.
+   */
+  const planAutomations = useCallback(
+    (before, lanes) => {
+      const rules = automations(config);
+      const moves = [];
+      const later = [];
+      if (!rules.intoNow && !rules.intoNext && !rules.leaveNext) return { moves, later };
+      const wasNow = new Set(before.now);
+      const wasNext = new Set(before.next);
+      const pinned = new Set([...lanes.now, ...lanes.next]);
+      const covered = (id) => {
+        for (let p = byId.get(byId.get(id)?.parentId); p; p = byId.get(p.parentId)) if (pinned.has(p.id)) return true;
+        return !!itemFor.current(id)?.path?.some((a) => pinned.has(a.id));
+      };
+      const wants = [
+        ...(rules.intoNow ? lanes.now.filter((id) => !wasNow.has(id)).map((id) => ({ id, rule: 'intoNow' })) : []),
+        ...(rules.intoNext ? lanes.next.filter((id) => !wasNext.has(id)).map((id) => ({ id, rule: 'intoNext' })) : []),
+        ...before.next.filter((id) => before.moved[id] && !pinned.has(id) && !covered(id)).map((id) => ({ id, rule: 'leaveNext', moved: before.moved[id] })),
+      ];
+      for (const w of wants) {
+        const item = itemFor.current(w.id);
+        if (!item) later.push(w);
+        else {
+          const to = w.rule === 'leaveNext' ? returnedState(config, types, item, w.moved) : automatedState(config, types, w.rule, item);
+          if (to) moves.push({ id: w.id, from: item.state, to, next: w.rule === 'intoNext' });
+        }
+      }
+      return { moves, later };
+    },
+    [config, types, byId],
+  );
+  // Sets each move's `key` state ('to', or 'from' to undo).
+  const applyMoves = useCallback(
+    (moves, key) =>
+      moves.forEach((m) => setItemState.mutate({ id: m.id, state: m[key] }, { onError: (e) => toast.error(`Couldn't move #${m.id} to ${m[key]}`, { description: e.message }) })),
+    [setItemState],
+  );
+  // Every change to the lanes is one undoable step. `notice` also shows a toast for it with Undo. State changes
+  // from Settings > Automations are part of the same step, and always show.
   const saveLanes = useCallback(
     (lanes, label, notice) => {
-      const before = laneIds(focus);
-      saveFocus.mutate(lanes);
-      record(label, { undo: () => saveFocus.mutate(before), redo: () => saveFocus.mutate(lanes) }, notice);
+      const before = { ...laneIds(focus), moved: movedOf(focus) };
+      const { moves, later } = planAutomations(before, lanes);
+      const after = { ...lanes, moved: Object.fromEntries(moves.filter((m) => m.next).map((m) => [m.id, { from: m.from, to: m.to }])) };
+      saveFocus.mutate(after);
+      applyMoves(moves, 'to');
+      record(
+        label,
+        { undo: () => (saveFocus.mutate(before), applyMoves(moves, 'from')), redo: () => (saveFocus.mutate(after), applyMoves(moves, 'to')) },
+        moves.length ? { ...notice, description: [notice?.description, movesText(moves)].filter(Boolean).join(' · ') } : notice,
+      );
+      if (!later.length) return;
+      // Items pinned from outside the sprint aren't loaded yet: look them up, then move them as a step of their own.
+      api(`/api/items?ids=${later.map((w) => w.id).join(',')}`)
+        .then((found) => {
+          const moves = later
+            .map((w) => {
+              const item = found.find((i) => i.id === w.id);
+              const to = !item ? null : w.rule === 'leaveNext' ? returnedState(config, types, item, w.moved) : automatedState(config, types, w.rule, item);
+              return to && { id: w.id, from: item.state, to, next: w.rule === 'intoNext' };
+            })
+            .filter(Boolean);
+          if (!moves.length) return;
+          const marks = Object.fromEntries(moves.filter((m) => m.next).map((m) => [m.id, { from: m.from, to: m.to }]));
+          if (Object.keys(marks).length) saveFocus.mutate({ moved: marks });
+          applyMoves(moves, 'to');
+          const title = moves.length === 1 ? `#${moves[0].id} moved to ${moves[0].to}` : `Moved ${moves.length} items`;
+          record(title, { undo: () => applyMoves(moves, 'from'), redo: () => applyMoves(moves, 'to') }, { title, description: movesText(moves) });
+        })
+        .catch(() => {});
     },
-    [focus, saveFocus],
+    [focus, saveFocus, planAutomations, applyMoves, config, types],
   );
   // The item just added to Now behind the current focus, so the Focus view can offer the switch instead of making it.
   const [nowAdded, setNowAdded] = useState(null);
@@ -481,7 +557,6 @@ export function App() {
     },
     [focus, focusLane, focusInherited, descendantsOf, saveLanes],
   );
-  const setItemState = useSetState();
   // Finishes the Now item (its type's finished state from Settings > Workflow), or moves it to the workflow column
   // `colIdx`, and takes it out of Now.
   const markDone = useCallback(
@@ -559,6 +634,7 @@ export function App() {
     [byId, extraItems],
   );
   const lookupWeekItem = useCallback((id) => lookupItem(id).item, [lookupItem]);
+  itemFor.current = lookupWeekItem;
   // Now and Next items, offered as "Switch to" when the timer checks in.
   const timerTargets = useMemo(
     () =>
@@ -1162,7 +1238,14 @@ export function App() {
             />
           </main>
         ) : (
-        <main className={cx('grid min-h-0 flex-1 grid-cols-1 gap-4 p-4', pushesCollapsed ? 'xl:grid-cols-[minmax(0,1fr)_48px]' : 'xl:grid-cols-[minmax(0,1fr)_440px]')}>
+        <main
+          className={cx(
+            // The side pane stays beside the sprint down to tablet width (narrower until there's room). A phone stacks them,
+            // each a screen tall, and scrolls the page.
+            'grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 max-md:auto-rows-[calc(100dvh-7rem)] max-md:overflow-y-auto',
+            pushesCollapsed ? 'md:grid-cols-[minmax(0,1fr)_48px]' : 'md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_440px]',
+          )}
+        >
           <section className="paper shadow-card relative flex min-h-0 flex-col rounded-2xl border border-line bg-panel">
             {view === 'week' ? (
               <div className="paper-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-6">{weekFull ? null : weekView('panel')}</div>

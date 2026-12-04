@@ -30,6 +30,7 @@ import { TimerCheckIn } from './TimerCheckIn.jsx';
 import { Button, IconButton, ItemLink, Tip, Truncate, useApp } from './ui.jsx';
 import { useChangeState } from '../lib/api.js';
 import { startFor } from '../lib/workflow.js';
+import { automatedState } from '../lib/automations.js';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
 
@@ -100,10 +101,11 @@ export function TimerProvider({ enabled, titleFor, lookupItem, switchTargets = [
           reportStopped(r.stopped);
           const title = key === paused?.key ? 'Timer resumed' : 'Timer started';
           const description = at ? [`${titleFor(key)}, from ${clock(r.timer.start)}.`, startNotes(r)].filter(Boolean).join(' ') : titleFor(key);
-          // Timing something still New usually means you've started it: move it along (setting on), or offer to.
+          // Timing something usually means you've started it: move it along (Settings > Automations), or offer to.
           const item = key.startsWith('wi:') ? lookupItem?.(Number(key.slice(3))) : null;
+          const auto = automatedState(app?.config, app?.types, 'timerStart', item);
           const target = startFor(app?.config, app?.types, item);
-          if (target && app?.config?.timerStartsWork) changeState(item, target, { title, description: `${description} · moved to ${target} (was ${item.state})` });
+          if (auto) changeState(item, auto, { title, description: `${description} · moved to ${auto} (was ${item.state})` });
           else if (target) toast(title, { description, duration: 8000, action: { label: `Set to ${target}`, onClick: () => changeState(item, target) } });
           else toast(title, { description });
         },
@@ -437,32 +439,22 @@ export function StartedAt({ className }) {
   );
 }
 
-/** Beside a Start button: start the clock from when you actually began. `children` is the trigger. */
-export function StartEarlier({ rowKey, meta, resume = false, children }) {
+/** Starts (or resumes) the clock from when you actually began. */
+export function StartFromEditor({ rowKey, meta, resume = false, onDone }) {
   const ctl = useTimerControl();
-  const [open, setOpen] = useState(false);
   if (!ctl) return null;
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>{children}</Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content sideOffset={6} align="end" collisionPadding={16} onCloseAutoFocus={(e) => e.preventDefault()} className={editorBox}>
-          {open && (
-            <StartEditor
-              base={Date.now()}
-              verb={resume ? 'Resume from' : 'Start from'}
-              suffix="ago"
-              heading={resume ? 'When did you get back to it?' : undefined}
-              note={ctl.timer ? 'The timer running now stops at that time instead.' : 'If another timer was running then, the overlap comes off it.'}
-              onSet={(d) => {
-                setOpen(false);
-                ctl.startTimer(rowKey, meta, d);
-              }}
-            />
-          )}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+    <StartEditor
+      base={Date.now()}
+      verb={resume ? 'Resume from' : 'Start from'}
+      suffix="ago"
+      heading={resume ? 'When did you get back to it?' : undefined}
+      note={ctl.timer ? 'The timer running now stops at that time instead.' : 'If another timer was running then, the overlap comes off it.'}
+      onSet={(d) => {
+        onDone?.();
+        ctl.startTimer(rowKey, meta, d);
+      }}
+    />
   );
 }
 
@@ -641,6 +633,25 @@ const QUICK = [0.25, 0.5, 1, 2];
  */
 export function LogHours({ targets, weekHours, children }) {
   const [open, setOpen] = useState(false);
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>{children}</Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={6}
+          onClick={(e) => e.stopPropagation()}
+          className="z-[80] w-[300px] rounded-xl border border-line-strong bg-raised p-3 shadow-2xl shadow-black/25 data-[state=open]:animate-rise"
+        >
+          <LogHoursForm targets={targets} weekHours={weekHours} onDone={() => setOpen(false)} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** LogHours' form on its own, for a popover that holds other things too. It starts fresh each time it's shown. */
+export function LogHoursForm({ targets, weekHours, onDone }) {
   const [targetKey, setTargetKey] = useState(targets[0]?.key);
   const today = slotOf();
   const [slot, setSlot] = useState(DAYS.indexOf(today) < 5 ? today : 'fri');
@@ -665,93 +676,77 @@ export function LogHours({ targets, weekHours, children }) {
       },
     );
     setCustom('');
-    setOpen(false);
+    onDone?.();
   };
 
   return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o);
-        if (o) setTargetKey(targets[0]?.key);
-      }}
-    >
-      <Popover.Trigger asChild>{children}</Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={6}
-          onClick={(e) => e.stopPropagation()}
-          className="z-[80] w-[300px] rounded-xl border border-line-strong bg-raised p-3 shadow-2xl shadow-black/25 data-[state=open]:animate-rise"
+    <>
+      <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3">
+        <TimerIcon size={12} /> Log time
+        {weekHours != null && <span className="ml-auto normal-case tracking-normal">{fmtHours(weekHours)}h this week</span>}
+      </div>
+      {targets.length > 1 && (
+        <select
+          value={targetKey}
+          onChange={(e) => setTargetKey(e.target.value)}
+          aria-label="Log to"
+          className="mt-2.5 h-8 w-full rounded-lg border border-line bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text"
         >
-          <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3">
-            <TimerIcon size={12} /> Log time
-            {weekHours != null && <span className="ml-auto normal-case tracking-normal">{fmtHours(weekHours)}h this week</span>}
-          </div>
-          {targets.length > 1 && (
-            <select
-              value={targetKey}
-              onChange={(e) => setTargetKey(e.target.value)}
-              aria-label="Log to"
-              className="mt-2.5 h-8 w-full rounded-lg border border-line bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text"
-            >
-              {targets.map((t) => (
-                <option key={t.key} value={t.key}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          )}
-          <div className="mt-2.5 inline-flex flex-wrap rounded-lg border border-line bg-sunken p-0.5" role="radiogroup" aria-label="Day">
-            {['mon', 'tue', 'wed', 'thu', 'fri'].map((s) => (
-              <button
-                key={s}
-                type="button"
-                role="radio"
-                aria-checked={slot === s}
-                onClick={() => setSlot(s)}
-                className={cx(
-                  'h-6 rounded-md px-2 text-[11.5px] font-medium transition-colors',
-                  slot === s ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink',
-                  s === today && slot !== s && 'underline decoration-dotted underline-offset-2',
-                )}
-              >
-                {s === 'any' ? 'Any day' : DAY_LABELS[s]}
-              </button>
-            ))}
-          </div>
-          <div className="mt-2.5 grid grid-cols-4 gap-1">
-            {QUICK.map((h) => (
-              <button
-                key={h}
-                type="button"
-                onClick={() => log(h)}
-                className="h-8 rounded-lg border border-line bg-panel font-mono text-[12.5px] text-ink hover:border-accent-text/60 hover:bg-accent-soft"
-              >
-                +{h < 1 ? `${h * 60}m` : `${h}h`}
-              </button>
-            ))}
-          </div>
-          <form
-            className="mt-2 flex gap-1.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              log(evalMath(custom));
-            }}
+          {targets.map((t) => (
+            <option key={t.key} value={t.key}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+      )}
+      <div className="mt-2.5 inline-flex flex-wrap rounded-lg border border-line bg-sunken p-0.5" role="radiogroup" aria-label="Day">
+        {['mon', 'tue', 'wed', 'thu', 'fri'].map((s) => (
+          <button
+            key={s}
+            type="button"
+            role="radio"
+            aria-checked={slot === s}
+            onClick={() => setSlot(s)}
+            className={cx(
+              'h-6 rounded-md px-2 text-[11.5px] font-medium transition-colors',
+              slot === s ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink',
+              s === today && slot !== s && 'underline decoration-dotted underline-offset-2',
+            )}
           >
-            <MathInput
-              value={custom}
-              onValue={setCustom}
-              placeholder="Hours, e.g. 3.5"
-              aria-label="Hours"
-              className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-panel px-2.5 font-mono text-[12.5px] outline-none placeholder:font-sans placeholder:text-ink-3 focus:border-accent-text"
-            />
-            <Button size="sm" variant="primary" type="submit" disabled={!(evalMath(custom) > 0)}>
-              Log
-            </Button>
-          </form>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+            {s === 'any' ? 'Any day' : DAY_LABELS[s]}
+          </button>
+        ))}
+      </div>
+      <div className="mt-2.5 grid grid-cols-4 gap-1">
+        {QUICK.map((h) => (
+          <button
+            key={h}
+            type="button"
+            onClick={() => log(h)}
+            className="h-8 rounded-lg border border-line bg-panel font-mono text-[12.5px] text-ink hover:border-accent-text/60 hover:bg-accent-soft"
+          >
+            +{h < 1 ? `${h * 60}m` : `${h}h`}
+          </button>
+        ))}
+      </div>
+      <form
+        className="mt-2 flex gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          log(evalMath(custom));
+        }}
+      >
+        <MathInput
+          value={custom}
+          onValue={setCustom}
+          placeholder="Hours, e.g. 3.5"
+          aria-label="Hours"
+          className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-panel px-2.5 font-mono text-[12.5px] outline-none placeholder:font-sans placeholder:text-ink-3 focus:border-accent-text"
+        />
+        <Button size="sm" variant="primary" type="submit" disabled={!(evalMath(custom) > 0)}>
+          Log
+        </Button>
+      </form>
+    </>
   );
 }

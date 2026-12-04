@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Plus, RotateCcw, TriangleAlert, X } from 'lucide-re
 import { useSaveConfig } from '../lib/api.js';
 import { cx } from '../lib/util.js';
 import { columnIndex, defaultColumns, finishState, startState, targetState } from '../lib/workflow.js';
+import { BEFORE, STARTED, automations, ruleStateFor } from '../lib/automations.js';
 import { toast } from 'sonner';
 import { Button, IconButton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 
@@ -264,7 +265,7 @@ export function WorkflowSettings({ config }) {
               </Fragment>
             ))}
         </div>
-        <p className="mt-2 text-[12px] text-ink-3">Where a New item goes when you start it: the Set to button on the timer's toast and the Now card, and starting a timer when that's turned on below.</p>
+        <p className="mt-2 text-[12px] text-ink-3">Where a New item goes when you start it: the Set to button on the timer's toast and the Now card, and Settings &gt; Automations rules set to the started state.</p>
       </div>
       <div className="border-t border-line pt-4 text-[12.5px] text-ink-2">
         <div>Finished work goes to</div>
@@ -296,15 +297,107 @@ export function WorkflowSettings({ config }) {
         </div>
         <p className="mt-2 text-[12px] text-ink-3">The Now card's Mark done button and Claude both use these when work is finished. The button's menu offers the Board's columns too.</p>
       </div>
-      <label className="flex items-start gap-3 border-t border-line pt-4 text-[12.5px] text-ink-2">
-        <input type="checkbox" checked={!!config.timerStartsWork} onChange={(e) => save.mutate({ timerStartsWork: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" />
-        <span>
-          <span className="text-ink">Starting a timer starts the work</span>
-          <span className="mt-1 block text-[12px] text-ink-3">
-            Starting a timer on an item that hasn't been started (New, To Do) moves it to its type's first in-progress state, such as Active, with Undo in the toast. Off, the toast offers it as a button instead, and the Now card has one too.
-          </span>
-        </span>
-      </label>
+    </div>
+  );
+}
+
+const RULES = [
+  { key: 'timerStart', label: 'A timer starts on it' },
+  { key: 'intoNow', label: 'It goes into Now' },
+  { key: 'intoNext', label: 'It goes into Up next' },
+];
+const selectBox = 'h-8 w-full rounded-lg border border-line-strong bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text disabled:opacity-50';
+const DESK_TYPES = [...SHOWN_TYPES, 'Feature', 'Epic'];
+
+/** Settings > Automations: state changes made for you as work moves around the Desk. Saved as soon as they change. */
+export function AutomationSettings({ config }) {
+  const { types } = useApp();
+  const save = useSaveConfig();
+  const rules = automations(config);
+  const deskTypes = DESK_TYPES.filter((t) => types?.[t]);
+  const set = (key, value) => save.mutate({ automations: { ...(config.automations || {}), [key]: value } });
+  // The states the Desk's types have, by category. New is left out of the forward rules: everything starts there.
+  const statesIn = (category) => {
+    const out = [];
+    for (const t of deskTypes) for (const [s, v] of Object.entries(types[t].states)) if (v.category === category && !out.includes(s)) out.push(s);
+    return out;
+  };
+  const notStarted = statesIn('Proposed');
+  const firstOnly = (s) => deskTypes.every((t) => !types[t].states[s] || Object.keys(types[t].states)[0] === s);
+  const groups = [
+    { label: 'Not started', states: notStarted.filter((s) => !firstOnly(s)) },
+    { label: 'In progress', states: statesIn('InProgress') },
+  ].filter((g) => g.states.length);
+  // What a target means per type: "In Progress: User Story, Bug · Active: Feature", or which types lack it.
+  const appliesTo = (target) => {
+    if (!target || target === BEFORE) return null;
+    const by = new Map();
+    const without = [];
+    for (const t of deskTypes) {
+      const s = ruleStateFor(config, types, target, t);
+      if (s) by.set(s, [...(by.get(s) || []), t]);
+      else without.push(t);
+    }
+    if (target === STARTED) return [...by].map(([s, ts]) => `${s}: ${ts.join(', ')}`).join(' · ');
+    if (!by.size) return `None of your types have ${target}, so this does nothing.`;
+    return without.length ? `${without.join(', ')} ${without.length === 1 ? "doesn't" : "don't"} have ${target}, so ${without.length === 1 ? "it's" : "they're"} left alone.` : null;
+  };
+  // A saved state the types no longer have still shows, so it's clear why nothing happens.
+  const known = new Set([STARTED, BEFORE, ...notStarted, ...statesIn('InProgress')]);
+  const gone = (value) => value && !known.has(value) && <option value={value}>{value} (no type has it now)</option>;
+  const hint = (text) => text && <div className="col-start-2 -mt-1 text-[11.5px] text-ink-3">{text}</div>;
+
+  return (
+    <div className="space-y-4 text-[12.5px] text-ink-2">
+      <p className="text-[12px] text-ink-3">
+        State changes Sprint Desk makes for you. They only touch work that hasn't been started yet (New, Ready) and only move it forward, so nothing in progress or finished changes. Each one shows in a toast with Undo, and Claude's pins follow them too.
+      </p>
+      <div className="border-t border-line pt-4">
+        <div className="text-ink">When...</div>
+        <div className="mt-2 grid max-w-[540px] grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5">
+          {RULES.map((r) => (
+            <Fragment key={r.key}>
+              <label htmlFor={`auto-${r.key}`}>{r.label}</label>
+              <select id={`auto-${r.key}`} value={rules[r.key] || ''} onChange={(e) => set(r.key, e.target.value)} className={selectBox}>
+                <option value="">Leave its state alone</option>
+                {gone(rules[r.key])}
+                <option value={STARTED}>Set it to its started state</option>
+                {groups.map((g) => (
+                  <optgroup key={g.label} label={g.label}>
+                    {g.states.map((s) => (
+                      <option key={s} value={s}>
+                        Set it to {s}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              {hint(appliesTo(rules[r.key]))}
+            </Fragment>
+          ))}
+          <label htmlFor="auto-leaveNext" className={cx(!rules.intoNext && 'opacity-50')}>
+            It comes out of Up next
+          </label>
+          <select id="auto-leaveNext" value={rules.leaveNext || ''} disabled={!rules.intoNext} onChange={(e) => set('leaveNext', e.target.value)} className={selectBox}>
+            <option value="">Leave its state alone</option>
+            {gone(rules.leaveNext)}
+            <option value={BEFORE}>Put it back how it was</option>
+            {notStarted.map((s) => (
+              <option key={s} value={s}>
+                Put it back to {s}
+              </option>
+            ))}
+          </select>
+          {hint(
+            rules.intoNext
+              ? ["For work you queued and didn't get to: only when going into Up next changed its state and it's still in that state, and not when it goes into Now.", appliesTo(rules.leaveNext)].filter(Boolean).join(' ')
+              : 'This undoes what going into Up next does, so set that first.',
+          )}
+        </div>
+      </div>
+      <p className="border-t border-line pt-4 text-[12px] text-ink-3">
+        Each type's started state is set in Settings &gt; Workflow. With no timer rule, the timer's toast offers to start a New item instead, and the Now card has a button for it.
+      </p>
     </div>
   );
 }

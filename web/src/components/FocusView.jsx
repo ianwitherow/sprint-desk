@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { LayoutGroup, MotionConfig, motion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
 import { toast } from 'sonner';
-import { ArrowLeftRight, ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, Columns2, Columns3, GitCommitHorizontal, Hourglass, MessageSquare, Paperclip, Pause, Pin, Play, Square, X } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, ClockPlus, Columns2, Columns3, GitCommitHorizontal, History, Hourglass, MessageSquare, Paperclip, Pause, Pin, Play, Square, X } from 'lucide-react';
 import { attachmentUrl, useChangeState, useFeed, usePushes } from '../lib/api.js';
 import { CommentText, KIND, kindOf, whoName } from './Feed.jsx';
 import { fmtElapsed, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
@@ -13,7 +13,7 @@ import { buildCards } from './SprintBoard.jsx';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
 import { CommitMessage, RefText } from './PushFeed.jsx';
 import { SprintLink } from './SprintHeader.jsx';
-import { LogHours, StartEarlier, StartedAt, useTimerControl, useTodayTotal } from './Time.jsx';
+import { LogHoursForm, StartFromEditor, StartedAt, useTimerControl, useTodayTotal } from './Time.jsx';
 import { attachmentFile, previewClick } from './Preview.jsx';
 import { Avatar, CopyId, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ColumnMenu, ItemContextMenu } from './ItemContextMenu.jsx';
@@ -58,12 +58,19 @@ function Dot({ color, className }) {
   return <span className={cx('size-2 shrink-0 rounded-full', className)} style={{ background: color }} />;
 }
 
+/** The dot between details on one line. */
+const Sep = () => (
+  <span aria-hidden className="opacity-40">
+    ·
+  </span>
+);
+
 /** The one item in Now: path, title, live clock, and the three things you do with it. */
 const shortClock = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 /**
- * Today's time on one item as a single chip; it opens the day's entries, each of which can be adjusted or deleted.
- * The chip lights up for a minute after something is logged (e.g. stopping the clock).
+ * "2 entries today" in the Now card's details (with a separator before it); it opens the day's entries, each of
+ * which can be adjusted or deleted. It lights up for a minute after something is logged (e.g. stopping the clock).
  */
 function TodayEntries({ itemId }) {
   const week = weekOf();
@@ -79,18 +86,11 @@ function TodayEntries({ itemId }) {
   const fresh = list.some(isFresh);
   return (
     <Popover.Root>
+      <Sep />
       <Popover.Trigger asChild>
-        <button
-          type="button"
-          className={cx(
-            'inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11.5px] transition-colors duration-1000',
-            fresh ? 'bg-spot text-spot-ink' : 'bg-hero-ink/10 hover:bg-hero-ink/15',
-          )}
-        >
-          <span className="opacity-75">Today</span>
-          <span className="font-mono">{fmtHours(total)}h</span>
-          {list.length > 1 && <span className="opacity-75">· {list.length} entries</span>}
-          <ChevronDown size={12} className="opacity-70" />
+        <button type="button" className={cx('inline-flex items-baseline gap-0.5 transition-colors duration-1000 hover:text-hero-ink', fresh && 'font-medium text-accent-text')}>
+          {list.length} {list.length === 1 ? 'entry' : 'entries'} today
+          <ChevronDown size={11} className="self-center opacity-60" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -129,56 +129,44 @@ function TodayEntries({ itemId }) {
   );
 }
 
-/**
- * "Mark done": moves the item to its type's finished state (Settings > Workflow), with a menu to move it to any
- * workflow column instead.
- */
-function FinishButton({ item, onDone }) {
+const MENU_BOX = 'z-[80] min-w-[240px] rounded-xl border border-line-strong bg-raised p-1.5 text-ink shadow-2xl shadow-black/25 data-[state=open]:animate-rise';
+
+/** "Mark done", or "Move to Resolved" when the type's finished state isn't a completed one, so it says what it does. */
+function useFinishLabel(item) {
   const { types, config } = useApp();
-  const [open, setOpen] = useState(false);
+  const finish = finishState(config, types, item.type);
+  const completed = types?.[item.type]?.states?.[finish]?.category === 'Completed';
+  return !finish || completed ? 'Mark done' : `Move to ${finish}`;
+}
+
+/** The workflow's columns, to move the item to one (and take it out of Now). The finished one is ticked. */
+function MoveMenu({ item, onPick }) {
+  const { types, config } = useApp();
   const columns = workflowColumns(config, types);
   const finish = finishState(config, types, item.type);
   const main = finish ? columnIndex(columns, { type: item.type, state: finish }, types) : -1;
   const current = columnIndex(columns, item, types);
-  // A finished state that isn't a completed one (Resolved, say) is named, so the button says what it will do.
-  const completed = types?.[item.type]?.states?.[finish]?.category === 'Completed';
-  const label = !finish || completed ? 'Mark done' : `Move to ${finish}`;
-  const base = 'glass inline-flex h-11 items-center border border-hero-ink/30 text-[14px] font-medium transition-colors';
   return (
-    <div className="flex">
-      <button type="button" onClick={() => onDone(null)} className={cx(base, 'gap-2 rounded-l-xl border-r-0 px-4')}>
-        <Check size={15} /> {label}
-      </button>
-      <Popover.Root open={open} onOpenChange={setOpen}>
-        <Popover.Trigger asChild>
-          <button type="button" aria-label="Move to another column" className={cx(base, 'rounded-r-xl border-l-hero-ink/20 px-2.5')}>
-            <ChevronDown size={15} />
+    <>
+      <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Move to, and take out of Now</div>
+      {columns.map((c, i) => {
+        const state = targetState(c, item, types);
+        return (
+          <button
+            key={c.name + i}
+            type="button"
+            disabled={!state || i === current}
+            onClick={() => onPick(i)}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink hover:bg-hover disabled:pointer-events-none disabled:opacity-40"
+          >
+            <span className="size-2 shrink-0 rounded-full" style={{ background: columnColor(c, types) }} />
+            <span className="flex-1">{c.name}</span>
+            <span className="text-[11.5px] text-ink-3">{i === current ? 'current' : state || 'no state'}</span>
+            {i === main && <Check size={13} className="text-accent-text" />}
           </button>
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content align="end" sideOffset={6} className="z-[80] min-w-[240px] rounded-xl border border-line-strong bg-raised p-1.5 shadow-2xl shadow-black/25 data-[state=open]:animate-rise">
-            <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Move to, and take out of Now</div>
-            {columns.map((c, i) => {
-              const state = targetState(c, item, types);
-              return (
-                <button
-                  key={c.name + i}
-                  type="button"
-                  disabled={!state || i === current}
-                  onClick={() => (setOpen(false), onDone(i))}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink hover:bg-hover disabled:pointer-events-none disabled:opacity-40"
-                >
-                  <span className="size-2 shrink-0 rounded-full" style={{ background: columnColor(c, types) }} />
-                  <span className="flex-1">{c.name}</span>
-                  <span className="text-[11.5px] text-ink-3">{i === current ? 'current' : state || 'no state'}</span>
-                  {i === main && <Check size={13} className="text-accent-text" />}
-                </button>
-              );
-            })}
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
-    </div>
+        );
+      })}
+    </>
   );
 }
 
@@ -215,25 +203,106 @@ function useFitTitle(title) {
   return [boxRef, measureRef, fit];
 }
 
-function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stack }) {
+/**
+ * The state with its next step beside it: "Set to Active" for an item that's still New, else "Mark done" (or "Move
+ * to Resolved"). The state itself opens the column menu.
+ */
+function StateStep({ item, startAs, onDone }) {
+  const { types } = useApp();
+  const changeState = useChangeState();
+  const label = useFinishLabel(item);
+  const [open, setOpen] = useState(false);
+  const st = stateInfo(types, item);
+  return (
+    <span className="inline-flex h-7 shrink-0 items-stretch overflow-hidden rounded-lg bg-hero-ink/10 text-[12px]">
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger asChild>
+          <button type="button" aria-label={`${item.state}: move to another column`} className="inline-flex items-center gap-1.5 pr-1.5 pl-2.5 transition-colors hover:bg-hero-ink/[0.07]">
+            <Dot color={st.color} className="size-1.5" />
+            {item.state}
+            <ChevronDown size={12} className="opacity-70" />
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content align="end" sideOffset={6} className={MENU_BOX}>
+            <MoveMenu item={item} onPick={(i) => (setOpen(false), onDone(i))} />
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      <span aria-hidden className="my-1.5 w-px bg-hero-ink/15" />
+      {startAs ? (
+        <button type="button" onClick={() => changeState(item, startAs)} className="inline-flex items-center gap-1 bg-accent-soft pr-2.5 pl-2 font-semibold text-accent-text transition-[filter] hover:brightness-95">
+          <ArrowRight size={12} /> Set to {startAs}
+        </button>
+      ) : (
+        <button type="button" onClick={() => onDone(null)} className="inline-flex items-center gap-1.5 pr-2.5 pl-2 font-semibold transition-colors hover:bg-hero-ink/[0.07]">
+          <Check size={13} /> {label}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** The chevron beside Start or Resume: start from an earlier time, or log time by hand. One popover, three views. */
+function ClockMenu({ item, paused, weekHours, className }) {
+  const [view, setView] = useState(null);
+  const key = itemKey(item.id);
+  const meta = rowMeta(item);
+  const row = 'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink hover:bg-hover';
+  return (
+    <Popover.Root open={!!view} onOpenChange={(o) => setView(o ? 'menu' : null)}>
+      <Popover.Trigger asChild>
+        <button type="button" aria-label={`${paused ? 'Resume' : 'Start'} from an earlier time, or log time`} className={className}>
+          <ChevronDown size={15} />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={6}
+          collisionPadding={16}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          className={cx(MENU_BOX, view === 'log' ? 'w-[300px] p-3' : view === 'earlier' && 'p-3')}
+        >
+          {view === 'menu' && (
+            <>
+              <button type="button" className={row} onClick={() => setView('earlier')}>
+                <History size={14} className="text-ink-3" /> {paused ? 'Resume' : 'Start'} from an earlier time...
+              </button>
+              <button type="button" className={row} onClick={() => setView('log')}>
+                <ClockPlus size={14} className="text-ink-3" /> Log time by hand...
+              </button>
+            </>
+          )}
+          {view === 'earlier' && <StartFromEditor rowKey={key} meta={meta} resume={paused} onDone={() => setView(null)} />}
+          {view === 'log' && <LogHoursForm targets={[{ key, label: item.title, title: item.title, meta }]} weekHours={weekHours} onDone={() => setView(null)} />}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/**
+ * The item being worked on. The state carries the next step, and everything about the clock sits on one row under
+ * the title: Pause and Stop while it runs; Start or Resume, with a menu for starting from earlier or logging by hand,
+ * when it doesn't.
+ */
+function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
   const [titleBox, titleMeasure, titleFit] = useFitTitle(item.title);
   const { types, config } = useApp();
   const timer = useTimerControl();
   const key = itemKey(item.id);
   const running = timer?.isRunning(key);
-  // A clock running on something else (Now changed without moving it).
   const other = !running && timer?.timer ? timer.timer : null;
   const now = useNow(running || !!other);
   const paused = timer?.isPaused(key);
-  // The clock is the item's time today, so it carries on across pauses and switches.
   const total = useTodayTotal();
-  const elapsed = fmtElapsed(total(key, now));
-  // Still New? One click starts it (the type's first in-progress state, e.g. Active).
-  const changeState = useChangeState();
+  const ms = total(key, now);
   const startAs = startFor(config, types, item);
-  const [h, m, s] = elapsed.split(':').length === 3 ? elapsed.split(':') : ['0', ...elapsed.split(':')];
-  const clock = `${h.padStart(2, '0')}:${m.padStart(2, '0')}:${(s || '00').padStart(2, '0')}`;
-  const st = stateInfo(types, item);
+  const secs = Math.floor(ms / 1000);
+  const two = (n) => String(n).padStart(2, '0');
+  const clock = `${Math.floor(secs / 3600)}:${two(Math.floor((secs % 3600) / 60))}:${two(secs % 60)}`;
+  const spot = 'inline-flex h-10 items-center bg-spot text-spot-ink transition-opacity hover:opacity-90';
 
   return (
     <motion.div layoutId={`now-${item.id}`} style={{ borderRadius: 24 }} className="relative z-10 overflow-hidden shadow-card">
@@ -256,7 +325,7 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stac
             </button>
           </Tip>
         )}
-        <span className="flex min-w-0 items-center gap-1.5 overflow-hidden opacity-75">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden opacity-75">
           {path.map((p, i) => (
             <span key={p.id ?? i} className="flex min-w-0 items-center gap-1.5">
               {i > 0 && <span className="opacity-60">›</span>}
@@ -264,36 +333,16 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stac
             </span>
           ))}
         </span>
+        <span className="-my-1 flex shrink-0 items-center gap-3">
+          <StateStep item={item} startAs={startAs} onDone={onDone} />
+          <CopyId id={item.id} className="text-[11.5px] opacity-70 hover:opacity-100" />
+        </span>
       </div>
       <div ref={titleBox} className="relative mt-4 min-w-0">
         <span ref={titleMeasure} aria-hidden className="pointer-events-none invisible absolute top-0 left-0 font-display font-medium whitespace-nowrap" style={{ fontSize: TITLE_MAX }}>
           {item.title}
         </span>
         <ItemLink item={item} iconSize={16} lines={titleFit.lines} className="gap-3 font-display leading-tight font-medium" style={{ fontSize: titleFit.size }} />
-      </div>
-      <div className="relative mt-4 flex flex-wrap gap-2 text-[12px]">
-        <span className="inline-flex items-center gap-1.5 rounded-md bg-hero-ink/10 px-2 py-1">
-          <Dot color={st.color} className="size-1.5" /> {item.state}
-        </span>
-        {startAs && (
-          <Tip content={`Set to ${startAs}`}>
-            <button
-              type="button"
-              onClick={() => changeState(item, startAs)}
-              className="inline-flex items-center gap-1 rounded-md border border-dashed border-hero-ink/30 px-2 py-1 transition-colors hover:border-hero-ink/60 hover:bg-hero-ink/10"
-            >
-              <ArrowRight size={11} /> {startAs}
-            </button>
-          </Tip>
-        )}
-        <span className="rounded-md bg-hero-ink/10 px-2 py-1">
-          <CopyId id={item.id} />
-        </span>
-        {group && (
-          <span className="inline-flex min-w-0 items-center rounded-md bg-hero-ink/10 px-2 py-1">
-            <ItemLink item={group} iconSize={9} />
-          </span>
-        )}
       </div>
       {other && (
         <div className="relative mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-spot/40 bg-hero-ink/[0.04] px-3.5 py-2.5 text-[13px]">
@@ -305,63 +354,58 @@ function NowCard({ item, path, group, weekHours, onDone, onShowLog, reveal, stac
           <button type="button" onClick={() => timer.startTimer(key, rowMeta(item))} className="h-8 rounded-lg bg-spot px-3 text-[12.5px] font-semibold text-spot-ink transition-opacity hover:opacity-90">
             Switch to this
           </button>
-          <button type="button" onClick={timer.stopTimer} className="h-8 rounded-lg border border-hero-ink/30 px-3 text-[12.5px] font-medium transition-colors hover:bg-hero-ink/[0.06]">
+          <button type="button" onClick={() => timer.stopTimer()} className="h-8 rounded-lg border border-hero-ink/30 px-3 text-[12.5px] font-medium transition-colors hover:bg-hero-ink/[0.06]">
             Stop it
           </button>
         </div>
       )}
-      <div className="relative mt-6 flex flex-wrap items-end gap-x-4 gap-y-4 border-t border-hero-ink/15 pt-5">
-        {/* Takes the room the buttons leave, so its notes wrap under the clock before the buttons drop to a row of their own. */}
-        <div className="flex-1">
-          <div className={cx('font-mono text-[52px] leading-none tracking-tight tabular-nums', !running && 'opacity-80')}>{clock}</div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-            {running && <StartedAt className="text-[12px] opacity-70 hover:opacity-100" />}
-            {paused && (
-              <span className="text-[12px] opacity-70">Paused {new Date(timer.paused.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+      <div className="relative mt-5 flex items-center gap-4 border-t border-hero-ink/15 pt-4">
+        {running ? <span className="live-dot -mr-1.5 size-2 shrink-0 rounded-full bg-spot" /> : paused ? <Pause size={12} className="-mr-1.5 shrink-0 fill-current opacity-50" /> : null}
+        {/* The clock and its details share a baseline. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-1">
+          {running || ms > 0 ? (
+            <span className={cx('font-mono text-[26px] leading-none tracking-tight tabular-nums', !running && 'opacity-55')}>{clock}</span>
+          ) : (
+            <span className="text-[15px] font-medium opacity-75">Not started today</span>
+          )}
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-[12px] text-hero-ink/75">
+            {running && (
+              <>
+                <StartedAt className="hover:text-hero-ink" />
+                <Sep />
+              </>
             )}
-            <button type="button" onClick={onShowLog} className="text-[12px] opacity-70 hover:underline hover:opacity-100">
-              {fmtHours(weekHours)}h logged this week
+            {paused && (
+              <>
+                <span>Paused at {shortClock(timer.paused.at)}</span>
+                <Sep />
+              </>
+            )}
+            <button type="button" onClick={onShowLog} className="hover:text-hero-ink hover:underline">
+              {fmtHours(weekHours)}h this week
             </button>
             <TodayEntries itemId={item.id} />
-          </div>
+          </span>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-        {/* Split like Mark done: Stop with Pause beside it while running; Start (or Resume) with "from earlier" when not. */}
-        <span className="inline-flex">
-          <button
-            type="button"
-            onClick={() => (running ? timer.stopTimer() : timer?.startTimer(key, rowMeta(item)))}
-            className="inline-flex h-11 items-center gap-2 rounded-l-xl bg-spot px-5 text-[14px] font-semibold text-spot-ink transition-opacity hover:opacity-90"
-          >
-            {running ? <Square size={15} className="fill-current" /> : <Play size={15} className="fill-current" />}
-            {running ? 'Stop clock' : paused ? 'Resume clock' : 'Start clock'}
-          </button>
-          {running ? (
-            <Tip content="Pause (logs the time so far)" icon>
-              <button type="button" onClick={timer.pauseTimer} aria-label="Pause clock" className="inline-flex h-11 items-center rounded-r-xl border-l border-spot-ink/20 bg-spot px-3 text-spot-ink transition-opacity hover:opacity-90">
-                <Pause size={15} className="fill-current" />
+        {running ? (
+          <span className="inline-flex shrink-0">
+            <button type="button" onClick={() => timer.pauseTimer()} className={cx(spot, 'gap-2 rounded-l-xl pr-4 pl-[18px] text-[13.5px] font-semibold')}>
+              <Pause size={14} className="fill-current" /> Pause
+            </button>
+            <Tip content="Stop (logs the time)" icon>
+              <button type="button" onClick={() => timer.stopTimer()} aria-label="Stop clock" className={cx(spot, 'rounded-r-xl border-l border-spot-ink/20 px-3')}>
+                <Square size={13} className="fill-current" />
               </button>
             </Tip>
-          ) : (
-            // Already working on it? Start the clock from when you began.
-            <StartEarlier rowKey={key} meta={rowMeta(item)} resume={paused}>
-              <button
-                type="button"
-                aria-label={paused ? 'Resume from an earlier time' : 'Start from an earlier time'}
-                className="inline-flex h-11 items-center rounded-r-xl border-l border-spot-ink/20 bg-spot px-2.5 text-spot-ink transition-opacity hover:opacity-90"
-              >
-                <ChevronDown size={15} />
-              </button>
-            </StartEarlier>
-          )}
-        </span>
-        <LogHours targets={[{ key, label: item.title, title: item.title, meta: rowMeta(item) }]} weekHours={weekHours}>
-          <button type="button" className="glass h-11 rounded-xl border border-hero-ink/30 px-4 text-[14px] font-medium transition-colors">
-            Log time
-          </button>
-        </LogHours>
-        <FinishButton item={item} onDone={onDone} />
-        </div>
+          </span>
+        ) : (
+          <span className="inline-flex shrink-0">
+            <button type="button" onClick={() => timer?.startTimer(key, rowMeta(item))} className={cx(spot, 'gap-2 rounded-l-xl pr-4 pl-[18px] text-[13.5px] font-semibold')}>
+              <Play size={14} className="fill-current" /> {paused ? 'Resume' : 'Start clock'}
+            </button>
+            <ClockMenu item={item} paused={paused} weekHours={weekHours} className={cx(spot, 'rounded-r-xl border-l border-spot-ink/20 px-2.5')} />
+          </span>
+        )}
       </div>
       </motion.div>
     </section>
@@ -1305,7 +1349,7 @@ export function FocusView({ items, iteration, currentSprint, onIteration, focus,
             added={nowAdded}
             onToNext={(id) => pin(id, 'next', focus.next[0]?.id ?? null)}
             renderCard={(item, reveal, stack) => (
-              <NowCard item={item} stack={stack} path={pathOf(item)} group={groupFor(item)} weekHours={weekTotals.get(itemKey(item.id)) || 0} onDone={(colIdx) => onDone(item, colIdx)} onShowLog={onShowLog} reveal={reveal} />
+              <NowCard item={item} stack={stack} path={pathOf(item)} weekHours={weekTotals.get(itemKey(item.id)) || 0} onDone={(colIdx) => onDone(item, colIdx)} onShowLog={onShowLog} reveal={reveal} />
             )}
           />
         ) : upNext.length ? (

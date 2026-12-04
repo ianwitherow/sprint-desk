@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Bell, Check, Rocket, Sparkles, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X } from 'lucide-react';
+import { Bell, Check, Rocket, Sparkles, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X, Zap } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
@@ -9,7 +9,7 @@ import { cx, displayName, load, save } from '../lib/util.js';
 import { Avatar, Button, IconButton, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 import { BranchSettings } from './BranchSettings.jsx';
-import { BoardSettings, WorkflowSettings } from './WorkflowSettings.jsx';
+import { AutomationSettings, BoardSettings, WorkflowSettings } from './WorkflowSettings.jsx';
 import { MathInput } from './MathInput.jsx';
 import { DataSettings } from './DataSettings.jsx';
 import { evalMath } from '../lib/math.js';
@@ -22,6 +22,7 @@ const TABS = [
   { id: 'team', label: 'My team', icon: Users },
   { id: 'board', label: 'Board', icon: Columns3 },
   { id: 'workflow', label: 'Workflow', icon: Workflow },
+  { id: 'automations', label: 'Automations', icon: Zap },
   { id: 'branches', label: 'Branch names', icon: GitBranch },
   { id: 'time', label: 'Time tracking', icon: Timer },
   { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -659,6 +660,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
                 </>
               )}
               {tab === 'workflow' && <WorkflowSettings config={config} />}
+              {tab === 'automations' && <AutomationSettings config={config} />}
               {tab === 'branches' && (
                 <>
           <BranchSettings config={config} sampleItems={sampleItems} onDirty={setDirty} />

@@ -184,7 +184,7 @@ export function PushRail({ repo, config, onExpand, side = 'pushes' }) {
       <button
         type="button"
         onClick={onExpand}
-        className="paper shadow-card hidden min-h-0 flex-col items-center gap-3 rounded-2xl border border-line bg-panel py-4 text-ink-3 transition-colors hover:text-ink xl:flex"
+        className="paper shadow-card hidden min-h-0 flex-col items-center gap-3 rounded-2xl border border-line bg-panel py-4 text-ink-3 transition-colors hover:text-ink md:flex"
       >
         <PanelRightOpen size={17} />
         <span className="relative">
@@ -248,7 +248,7 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse, titl
             <RefreshCw size={15} className={q.isFetching ? 'animate-spin' : ''} />
           </IconButton>
           {onCollapse && (
-            <IconButton label="Collapse pushes" className="-ml-1 hidden xl:inline-flex" onClick={onCollapse}>
+            <IconButton label="Collapse pushes" className="-ml-1 hidden md:inline-flex" onClick={onCollapse}>
               <PanelRightClose size={16} />
             </IconButton>
           )}

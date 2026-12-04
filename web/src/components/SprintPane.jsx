@@ -445,7 +445,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, sw
             <RefreshCw size={15} className={q.isFetching ? 'animate-spin' : ''} />
           </IconButton>
           {onCollapse && (
-            <IconButton label="Collapse" className="-ml-1 hidden xl:inline-flex" onClick={onCollapse}>
+            <IconButton label="Collapse" className="-ml-1 hidden md:inline-flex" onClick={onCollapse}>
               <PanelRightClose size={16} />
             </IconButton>
           )}

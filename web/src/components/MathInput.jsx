@@ -1,7 +1,8 @@
 import { forwardRef, useRef } from 'react';
 import { cleanMath, evalMath, isExpression } from '../lib/math.js';
 
-const OPERATORS = ['+', '-', '*', '/', 'x', '('];
+// Not "(": with the value selected it replaces it and starts a bracketed sum, since "20(" would be NaN.
+const OPERATORS = ['+', '-', '*', '/', 'x'];
 
 /**
  * A number field that does sums, like YNAB's: focusing selects the value, and typing an operator while it's
@@ -19,7 +20,8 @@ export const MathInput = forwardRef(function MathInput({ value, onValue, onFocus
   const resolve = () => {
     if (!isExpression(value)) return;
     const n = evalMath(value);
-    if (Number.isFinite(n)) onValue(String(Math.round(n * 100) / 100));
+    // EPSILON nudges halves that float error leaves just short (1.005) up to the next cent.
+    if (Number.isFinite(n)) onValue(String((Math.sign(n) * Math.round(Math.abs(n) * 100 * (1 + Number.EPSILON))) / 100));
   };
   return (
     <input
@@ -35,7 +37,9 @@ export const MathInput = forwardRef(function MathInput({ value, onValue, onFocus
       }}
       onKeyDown={(e) => {
         const el = e.currentTarget;
-        if (OPERATORS.includes(e.key) && el.value && el.selectionStart === 0 && el.selectionEnd === el.value.length) {
+        // Shortcuts (Ctrl+X to cut, Ctrl+- to zoom out) are left to the browser.
+        const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+        if (plain && OPERATORS.includes(e.key) && el.value && el.selectionStart === 0 && el.selectionEnd === el.value.length) {
           e.preventDefault();
           const next = el.value + e.key;
           onValue(next);

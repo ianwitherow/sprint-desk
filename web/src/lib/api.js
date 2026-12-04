@@ -252,7 +252,10 @@ export const useItems = (ids) =>
     refetchOnWindowFocus: true,
   });
 
-/** Saves the Now/Next lanes ({ now: [ids], next: [ids] }), showing the change immediately. */
+/**
+ * Saves the Now/Next lanes ({ now: [ids], next: [ids] }), showing the change immediately. `moved` ({ [id]: { from,
+ * to } }) records what automations did going in; a lane left out stays as it is.
+ */
 export function useSaveFocus() {
   const qc = useQueryClient();
   return useMutation({
@@ -261,7 +264,11 @@ export function useSaveFocus() {
       await qc.cancelQueries({ queryKey: ['focus'] });
       const prev = qc.getQueryData(['focus']);
       const at = new Date().toISOString();
-      const keep = (lane) => lanes[lane].map((id) => prev?.[lane]?.find((e) => e.id === id) || { id, since: at });
+      const keep = (lane) =>
+        (lanes[lane] || prev?.[lane]?.map((e) => e.id) || []).map((id) => {
+          const e = prev?.[lane]?.find((x) => x.id === id) || { id, since: at };
+          return lanes.moved?.[id] ? { ...e, moved: lanes.moved[id] } : e;
+        });
       qc.setQueryData(['focus'], { ...prev, now: keep('now'), next: keep('next') });
       return { prev };
     },

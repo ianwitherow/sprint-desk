@@ -226,6 +226,8 @@ That comment is how the link and the file are tied together, so the mapping live
 claude mcp add ado -s user -- node /path/to/SprintDesk/mcp.js
 ```
 
+`npm run build` also bundles the server into `dist-mcp/`, which it starts from in well under a second (from source it can take ten seconds under WSL, where every file read from the Windows drive is slow). After a code change and before the next build it starts from source, so it's never out of date.
+
 Tools:
 
 | Tool | Purpose |

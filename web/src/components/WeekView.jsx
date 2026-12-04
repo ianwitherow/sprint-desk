@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Command, defaultFilter } from 'cmdk';
-import { Check, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Pencil, Pin, Plus, Tag, Trash2 } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Pencil, Pin, Plus, Tag, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, rowTitle, setCellUndoable, slotOf, useAddRow, useRemoveRow, useRenameLabel, useSetCell,
+  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, rowTitle, setCellUndoable, slotOf, useAddRow, useDismissSuggestion, useRemoveRow, useRenameLabel, useSetCell,
   useWeek, useWeeks, weekLabel, weekOf,
 } from '../lib/time.js';
 import { cx, load, save } from '../lib/util.js';
@@ -404,6 +404,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   const setCell = useSetCell();
   const addRow = useAddRow();
   const removeRow = useRemoveRow();
+  const dismiss = useDismissSuggestion();
   const [weekend, setWeekend] = useState(() => load('showWeekend', false));
   const [mode, setMode] = useState(() => load('weekMode', 'grid'));
   const rows = q.data?.rows || [];
@@ -413,8 +414,9 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   const slots = [...WEEKDAYS, ...(weekend || hasWeekendHours ? ['sat', 'sun'] : []), 'any'];
   const total = rows.reduce((a, r) => a + r.total, 0);
 
-  // Pinned items appear as empty rows this week so time can be entered without adding them first.
-  const ghosts = isThisWeek ? pinnedIds.filter((id) => !rows.some((r) => r.key === itemKey(id))) : [];
+  // Pinned items appear as empty rows this week so time can be entered without adding them first, unless dismissed.
+  const dismissed = new Set(q.data?.dismissed || []);
+  const ghosts = isThisWeek ? pinnedIds.filter((id) => !rows.some((r) => r.key === itemKey(id)) && !dismissed.has(itemKey(id))) : [];
   const allRows = [
     ...rows.map((r) => ({ ...r, ghost: false })),
     ...ghosts.map((id) => {
@@ -487,6 +489,11 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
                 <td className="border-t border-line py-1">
                   <div className="flex items-center justify-end gap-0.5">
                     {isThisWeek && <TimerButton rowKey={r.key} meta={r.meta} compact />}
+                    {r.ghost && (
+                      <IconButton label="Not this week" className="size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => dismiss({ week, key: r.key, name: title })}>
+                        <X size={13} />
+                      </IconButton>
+                    )}
                     {!r.ghost && (
                       <IconButton
                         label="Remove row from this week"

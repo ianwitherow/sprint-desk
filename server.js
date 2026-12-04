@@ -600,6 +600,7 @@ const routes = [
     (req, url) => timesheet.listEntries(url.searchParams.get("week") || timesheet.weekOf(new Date())),
   ],
   ["PATCH", /^\/api\/timesheet\/label$/, async (req) => timesheet.renameLabel(await json(req))],
+  ["POST", /^\/api\/timesheet\/dismiss$/, async (req) => timesheet.dismissSuggestion(await json(req))],
   [
     "PATCH",
     /^\/api\/timesheet\/entries\/([^/]+)$/,

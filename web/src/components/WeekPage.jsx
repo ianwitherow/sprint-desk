@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Copy, Plus, Tag, Trash2 } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Plus, Tag, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePushes } from '../lib/api.js';
-import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quarter, recordLogged, rowTitle, setCellUndoable, slotOf, useAddRow, useAdjust, useEntries, useRemoveRow, useSetCell, useWeek, weekLabel, weekOf } from '../lib/time.js';
+import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quarter, recordLogged, rowTitle, setCellUndoable, slotOf, useAddRow, useAdjust, useDismissSuggestion, useEntries, useRemoveRow, useSetCell, useWeek, weekLabel, weekOf } from '../lib/time.js';
 import { cx, load, save, timeAgo } from '../lib/util.js';
 import { groupNodeOf } from '../lib/workitems.js';
 import { hashColor } from './SprintBoard.jsx';
@@ -360,6 +360,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
   const adjust = useAdjust();
   const addRow = useAddRow();
   const removeRow = useRemoveRow();
+  const dismiss = useDismissSuggestion();
   const rows = q.data?.rows || [];
   const isThisWeek = week === weekOf();
   const todaySlot = isThisWeek ? slotOf() : null;
@@ -380,7 +381,8 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
     for (const w of suggestions.find((s) => s.id === id)?.why || []) if (!seen.has(w.short)) seen.set(w.short, w);
     return [...seen.values()];
   };
-  const ghostIds = isThisWeek ? [...new Set(suggestions.map((s) => s.id))].filter((id) => !rows.some((r) => r.key === itemKey(id))) : [];
+  const dismissed = new Set(q.data?.dismissed || []);
+  const ghostIds = isThisWeek ? [...new Set(suggestions.map((s) => s.id))].filter((id) => !rows.some((r) => r.key === itemKey(id)) && !dismissed.has(itemKey(id))) : [];
   const allRows = [
     ...rows.map((r) => ({ ...r, ghost: false })),
     ...ghostIds.map((id) => {
@@ -569,6 +571,11 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                     <span className="text-right font-mono text-[13px] font-semibold text-ink tabular-nums">{r.total ? `${fmtHours(r.total)}h` : '–'}</span>
                     <span className="flex items-center justify-end gap-0.5 pl-2">
                       {isThisWeek && !r.ghost && <TimerButton rowKey={r.key} meta={r.meta} compact />}
+                      {r.ghost && (
+                        <IconButton label="Not this week" className="size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => dismiss({ week, key: r.key, name: item?.title })}>
+                          <X size={13} />
+                        </IconButton>
+                      )}
                       {!r.ghost && (
                         <IconButton
                           label="Remove row from this week"

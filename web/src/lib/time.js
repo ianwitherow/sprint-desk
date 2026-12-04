@@ -158,6 +158,33 @@ export function useAddRow() {
   const invalidate = useInvalidateTime();
   return useMutation({ mutationFn: (b) => post('/api/timesheet/row', b), onSettled: invalidate });
 }
+/**
+ * Hides a suggested row for the rest of its week (on: false brings it back), with Undo in the toast. `name` is what
+ * the toast calls it.
+ */
+export function useDismissSuggestion() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateTime();
+  const m = useMutation({
+    mutationFn: (b) => post('/api/timesheet/dismiss', b),
+    onMutate: ({ week, key, on = true }) =>
+      qc.setQueryData(['timesheet', week], (old) => {
+        if (!old) return old;
+        const list = new Set(old.dismissed || []);
+        on ? list.add(key) : list.delete(key);
+        return { ...old, dismissed: [...list] };
+      }),
+    onSettled: invalidate,
+  });
+  return ({ week, key, name }) =>
+    m.mutate(
+      { week, key },
+      {
+        onSuccess: () => toast(`${name ? `"${name}"` : 'Suggestion'} hidden for this week`, { action: { label: 'Undo', onClick: () => m.mutate({ week, key, on: false }) } }),
+        onError: (e) => toast.error("Couldn't hide the suggestion", { description: e.message }),
+      },
+    );
+}
 export function useRenameLabel() {
   const invalidate = useInvalidateTime();
   return useMutation({ mutationFn: (b) => post('/api/timesheet/label', b, 'PATCH'), onSettled: invalidate });

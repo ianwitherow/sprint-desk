@@ -94,24 +94,34 @@ function validPattern(p) {
   }
 }
 
-export function Segmented({ label, value, options, onChange }) {
+/** Options: { id, label, tip? }; a tip shows on hover. */
+export function Segmented({ label, value, options, onChange, className }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-sunken p-0.5">
-      {options.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          role="radio"
-          aria-checked={value === o.id}
-          onClick={() => onChange(o.id)}
-          className={cx(
-            'inline-flex h-7 items-center rounded-md px-3 text-[12.5px] font-medium transition-colors',
-            value === o.id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink',
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
+    <div role="radiogroup" aria-label={label} className={cx('inline-flex rounded-lg border border-line bg-sunken p-0.5', className)}>
+      {options.map((o) => {
+        const button = (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={value === o.id}
+            onClick={() => onChange(o.id)}
+            className={cx(
+              'inline-flex h-7 items-center rounded-md px-3 text-[12.5px] font-medium transition-colors',
+              value === o.id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink',
+            )}
+          >
+            {o.label}
+          </button>
+        );
+        return o.tip ? (
+          <Tip key={o.id} content={o.tip}>
+            {button}
+          </Tip>
+        ) : (
+          button
+        );
+      })}
     </div>
   );
 }

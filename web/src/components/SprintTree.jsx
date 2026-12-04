@@ -4,7 +4,8 @@ import { dragItem } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
 import { SessionBadge } from './Sessions.jsx';
 import { cx, fmtDate } from '../lib/util.js';
-import { isDone, isMine } from '../lib/workitems.js';
+import { TREE_TOPS, isDone, isMine } from '../lib/workitems.js';
+import { Segmented } from './BranchSettings.jsx';
 import { NewMark } from './Feed.jsx';
 import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
@@ -14,7 +15,7 @@ import { treeHover } from './SprintPane.jsx';
 
 const INDENT = 22;
 
-export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, onExpandAll, onCollapseAll, anyFolded, onRefresh, refreshing, searchRef, usePriority }) {
+export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, treeTop, onTreeTop, onExpandAll, onCollapseAll, anyFolded, onRefresh, refreshing, searchRef, usePriority }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative">
@@ -64,6 +65,8 @@ export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, 
         </Chip>
       )}
       <div className="ml-auto flex items-center gap-0.5">
+        {/* Where the tree starts (tree only): on this row so it's always in view, not past the feature chips. */}
+        {treeTop && onTreeTop && <Segmented label="Tree starts at" value={treeTop} options={TREE_TOPS} onChange={onTreeTop} className="mr-1.5" />}
         {/* One button: Expand all while anything is folded, Collapse all once everything is open. */}
         {onExpandAll && onCollapseAll && (
           <IconButton label={anyFolded ? 'Expand all' : 'Collapse all'} onClick={anyFolded ? onExpandAll : onCollapseAll}>

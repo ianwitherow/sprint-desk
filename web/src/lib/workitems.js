@@ -50,10 +50,10 @@ export function isMine(me, person) {
   return person.id === me.id || (!!person.uniqueName && person.uniqueName.toLowerCase() === me.uniqueName?.toLowerCase());
 }
 
-export function childrenMap(items) {
+export function childrenMap(items, parentOf = (i) => i.parentId) {
   const map = new Map();
   for (const i of items) {
-    const k = i.parentId ?? 0;
+    const k = parentOf(i) ?? 0;
     if (!map.has(k)) map.set(k, []);
     map.get(k).push(i);
   }
@@ -90,9 +90,12 @@ export function inScope(scope, item) {
  * assigned to you". Parents in `revealed` show those children anyway, dimmed (`row.dim`), with their own subtrees,
  * after the note.
  */
-export function visibleRows(items, { types, scope, filters, collapsed, columns = [], revealed = EMPTY_SET }) {
+export function visibleRows(items, { types, scope, filters, collapsed, columns = [], revealed = EMPTY_SET, top = 'epic' }) {
   const text = filters.text.trim().toLowerCase().replace(/^#(?=\d+$)/, '');
+  // byId keeps every item, so the feature filter and nice-to-have checks still see ancestors the tree leaves out.
   const byId = new Map(items.map((i) => [i.id, i]));
+  const above = ABOVE_TOP[top] || EMPTY_SET;
+  const treeItems = above.size ? items.filter((i) => !above.has(i.type)) : items;
   const sprintParents = new Set(items.filter((i) => i.inSprint && i.parentId).map((i) => i.parentId));
   const selfMatches = (item, ignoreScope) => {
     if (!item.inSprint) return false;
@@ -106,7 +109,9 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
     if (text && !`${item.id} ${item.title} ${item.tags.join(' ')} ${item.assignedTo?.displayName || ''}`.toLowerCase().includes(text)) return false;
     return true;
   };
-  const kids = childrenMap(items);
+  // Under a higher top level, work whose parent is left out (a story under a Feature, a task straight under a
+  // Feature) becomes a root.
+  const kids = childrenMap(treeItems, above.size ? (i) => (above.has(byId.get(i.parentId)?.type) ? 0 : i.parentId) : undefined);
   // Visible with the person filter, and visible if it were off (every other filter still applies).
   const memo = [new Map(), new Map()];
   const visibleBy = (item, ignoreScope) => {
@@ -159,6 +164,14 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
 }
 
 const EMPTY_SET = new Set();
+
+/** Where the tree starts: the types above that level are left out and what was under them moves up to the top. */
+export const TREE_TOPS = [
+  { id: 'epic', label: 'Epics', tip: 'Start the tree at Epics, with Features and stories under them' },
+  { id: 'feature', label: 'Features', tip: 'Start the tree at Features; Epics are left out' },
+  { id: 'story', label: 'Stories', tip: 'Start the tree at stories and bugs, in backlog order, as in a standup; Epics and Features are left out' },
+];
+const ABOVE_TOP = { feature: new Set(['Epic']), story: new Set(['Epic', 'Feature']) };
 
 export function isFiltering(filters) {
   return filters.hideDone || filters.hideNice || filters.needsDrive || !!filters.group || filters.column != null || !!filters.text.trim();

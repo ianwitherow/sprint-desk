@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ChevronsDownUp, ChevronsUpDown, EyeOff, Moon, Paperclip, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
+import { ChevronsDownUp, ChevronsUpDown, EyeOff, ListTree, Moon, Paperclip, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS, api, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { fmtHours, itemKey, useWeek, useWeekTotals, weekOf } from './lib/time.js';
 import { branchName, cx, displayName, limitUpcoming, load, save, sprintRels } from './lib/util.js';
-import { childrenMap, isDone, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
+import { TREE_TOPS, childrenMap, isDone, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
 import { AppContext, Button, Empty } from './components/ui.jsx';
 import { TopBar } from './components/TopBar.jsx';
@@ -109,6 +109,9 @@ export function App() {
   const urlPlace = useRef({ team: readUrl().team, sprint: readUrl().sprint });
   // Whose work the sprint view shows: 'me' (default), 'all', 'unassigned', or a teammate's identity id.
   const [scopeKey, setScopeKey] = useState(() => load('scope', 'me'));
+  // The type the tree starts at ('epic', 'feature' or 'story'); types above it are left out.
+  const [treeTop, setTreeTopState] = useState(() => load('treeTop', 'epic'));
+  const setTreeTop = useCallback((t) => (setTreeTopState(t), save('treeTop', t)), []);
   const [savedCollapsed, setSavedCollapsed] = useState(() => new Set(load('collapsed', [])));
   // While filtering, everything starts expanded so matches are never hidden, but carets still work.
   // That collapse state is temporary and resets whenever the filters change.
@@ -281,8 +284,8 @@ export function App() {
     setRevealed(new Set());
   }, []);
   const rows = useMemo(
-    () => visibleRows(items, { types, scope, filters, collapsed, revealed, columns: workflowColumns(config, types) }),
-    [items, types, scope, filters, collapsed, revealed, config],
+    () => visibleRows(items, { types, scope, filters, collapsed, revealed, top: treeTop, columns: workflowColumns(config, types) }),
+    [items, types, scope, filters, collapsed, revealed, treeTop, config],
   );
   const stats = useMemo(() => sprintStats(items, types, scope, workflowColumns(config, types)), [items, types, scope, config]);
   // Everyone assigned to something in the loaded sprint, offered as teammates in Settings.
@@ -294,8 +297,8 @@ export function App() {
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   // Every row the filters show, folded or not: what Select all and Ctrl+A check.
   const allRows = useMemo(
-    () => (collapsed.size ? visibleRows(items, { types, scope, filters, collapsed: new Set(), revealed, columns: workflowColumns(config, types) }) : rows),
-    [rows, items, types, scope, filters, collapsed, revealed, config],
+    () => (collapsed.size ? visibleRows(items, { types, scope, filters, collapsed: new Set(), revealed, top: treeTop, columns: workflowColumns(config, types) }) : rows),
+    [rows, items, types, scope, filters, collapsed, revealed, treeTop, config],
   );
   // Checked rows hidden inside a folded parent, counted on that parent so nothing is checked out of sight.
   const checkedInside = useMemo(() => {
@@ -1003,6 +1006,12 @@ export function App() {
       ? [{ id: 'nice', label: filters.hideNice ? 'Show nice-to-haves' : 'Hide nice-to-haves (priority 4)', icon: <EyeOff size={15} className="text-ink-3" />, run: () => setFilter('hideNice', !filters.hideNice) }]
       : []),
     { id: 'drive', label: filters.needsDrive ? 'Show all items' : 'Show items with Drive files to attach', icon: <Paperclip size={15} className="text-ink-3" />, run: () => setFilter('needsDrive', !filters.needsDrive) },
+    ...TREE_TOPS.filter((t) => t.id !== treeTop).map((t) => ({
+      id: `top-${t.id}`,
+      label: `Tree: start at ${t.label}`,
+      icon: <ListTree size={15} className="text-ink-3" />,
+      run: () => setTreeTop(t.id),
+    })),
     { id: 'expand', label: 'Expand all', icon: <ChevronsUpDown size={15} className="text-ink-3" />, run: expandAll },
     { id: 'collapse', label: 'Collapse all', icon: <ChevronsDownUp size={15} className="text-ink-3" />, run: collapseAll },
     { id: 'refresh', label: 'Refresh everything', icon: <RefreshCw size={15} className="text-ink-3" />, run: refreshAll },
@@ -1187,6 +1196,8 @@ export function App() {
                 scope={scope}
                 onClearScope={() => changeScope('all')}
                 stats={stats}
+                treeTop={view === 'board' ? null : treeTop}
+                onTreeTop={setTreeTop}
                 onExpandAll={view === 'board' ? null : expandAll}
                 onCollapseAll={view === 'board' ? null : collapseAll}
                 anyFolded={rows.some((r) => r.hasKids && !r.open)}

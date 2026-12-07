@@ -10,6 +10,7 @@ import { AssigneeMenu, ItemContextMenu } from './ItemContextMenu.jsx';
 import { dragItem } from '../lib/drag.js';
 import { IterationMenu, MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { PriorityMenu } from './Priority.jsx';
+import { PointsMenu, takesPoints } from './Points.jsx';
 import { StateMenu } from './StateMenu.jsx';
 import { SessionsSection } from './Sessions.jsx';
 import { LogHours, TimerButton } from './Time.jsx';
@@ -316,6 +317,7 @@ function Body({ item, onOpen }) {
     item.remainingWork != null && ['Remaining', `${item.remainingWork}h`],
     // Only for teams that use Priority (Settings > Board); otherwise it's a default nobody chose.
     config?.usePriority && item.priority != null && ['Priority', <PriorityMenu item={item} />],
+    config?.useStoryPoints && takesPoints(item) && ['Story points', <PointsMenu item={item} />],
     ['Updated', <Tip content={new Date(item.changedDate).toLocaleString()}><span>{timeAgo(item.changedDate)} · {displayName(item.changedBy).split(' ')[0]}</span></Tip>],
   ].filter(Boolean);
   const unattached = item.driveLinks.filter((l) => !l.attachments.length && l.kind !== 'folder').length;

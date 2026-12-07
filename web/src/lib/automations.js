@@ -27,6 +27,8 @@ export function automations(config) {
     // set), pin it to Now (on unless turned off), start a timer (off unless turned on). Pinning and the timer still
     // follow intoNow and timerStart, which leave alone work this already started.
     claudeStart: a.claudeStart || null,
+    // Finished work (done or removed) comes off Now and Up next. Off unless turned on.
+    finishedOff: a.finishedOff === true,
     claudePin: a.claudePin !== false,
     claudeTimer: a.claudeTimer === true,
   };

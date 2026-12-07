@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ChevronsDownUp, ChevronsUpDown, EyeOff, ListTree, Moon, Paperclip, Pin, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
-import { ALL_REPOS, FAVORITE_REPOS, api, useChildTypes, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
+import { ALL_REPOS, FAVORITE_REPOS, api, useChildTypes, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
 import { fmtHours, itemKey, useNow, useWeek, useWeekTotals, weekOf } from './lib/time.js';
@@ -182,6 +182,8 @@ export function App() {
   // The tree drag includes a story or bug shown only as a parent (greyed: it's scheduled somewhere else), so the sprint
   // on show takes the drop too: that moves it in.
   const [treeDragIn, setTreeDragIn] = useState(false);
+  // The rows being dragged in the tree, so other rows can offer to take them as their children.
+  const [treeDragIds, setTreeDragIds] = useState(null);
   // The sprint rows were just dropped on: the panel stays open a beat while it waggles, then closes.
   const [dropCaught, setDropCaught] = useState(null);
   const dropHold = useRef(false);
@@ -485,9 +487,14 @@ export function App() {
   );
   // Every change to the lanes is one undoable step. `notice` also shows a toast for it with Undo. State changes
   // from Settings > Automations are part of the same step, and always show.
+  // Items pinned in this tab, so an item pinned while already finished isn't taken straight back off (Settings >
+  // Automations).
+  const pinnedHere = useRef(new Set());
   const saveLanes = useCallback(
     (lanes, label, notice) => {
       const before = { ...laneIds(focus), moved: movedOf(focus) };
+      const had = new Set([...before.now, ...before.next]);
+      for (const id of [...lanes.now, ...lanes.next]) if (!had.has(id)) pinnedHere.current.add(id);
       const { moves, later } = planAutomations(before, lanes);
       const after = { ...lanes, moved: Object.fromEntries(moves.filter((m) => m.next).map((m) => [m.id, { from: m.from, to: m.to }])) };
       saveFocus.mutate(after);
@@ -641,6 +648,36 @@ export function App() {
     () => (missingPins.length ? { ...focus, now: focus.now.filter((e) => !missingPins.includes(e.id)), next: focus.next.filter((e) => !missingPins.includes(e.id)) } : focus),
     [focus, missingPins],
   );
+  // Settings > Automations: finished work comes off Now and Up next, wherever it was finished. What you pin while it's
+  // already finished stays (remembered in this browser), and so does anything put back with Undo.
+  const finishedOff = automations(config).finishedOff;
+  const seenOpen = useRef(new Set());
+  // Taken off already: skipped while the Desk catches up, so it happens once.
+  const takenOff = useRef(new Set());
+  useEffect(() => {
+    const itemOf = (id) => byId.get(id) || extraItems?.find((i) => i.id === id);
+    const keep = new Set(load('pinnedDone', []));
+    const done = [];
+    for (const id of pinnedIds) {
+      const it = itemOf(id);
+      if (!it?.state) continue;
+      if (!isDone(types, it)) (seenOpen.current.add(id), keep.delete(id));
+      else if (keep.has(id) || takenOff.current.has(id)) continue;
+      // Pinned here while already finished: it stays.
+      else if (pinnedHere.current.has(id) && !seenOpen.current.has(id)) keep.add(id);
+      else if (finishedOff) done.push(id);
+    }
+    // Finished items taken off are remembered too, so Undo can put them back for good.
+    save('pinnedDone', [...new Set([...keep, ...done])].slice(-100));
+    if (!done.length) return;
+    done.forEach((id) => takenOff.current.add(id));
+    const off = (x) => !done.includes(x);
+    const what = done.length === 1 ? `#${done[0]}` : `${done.length} finished items`;
+    saveLanes({ now: focus.now.map((e) => e.id).filter(off), next: focus.next.map((e) => e.id).filter(off) }, `Took ${what} off the Desk`, {
+      title: `Took ${what} off the Desk`,
+      description: done.length === 1 ? `It's ${itemOf(done[0]).state}` : done.map((x) => `#${x}`).join(', '),
+    });
+  }, [finishedOff, pinnedIds, byId, extraItems, types]);
   const toldMissing = useRef(new Set());
   useEffect(() => {
     for (const id of missingPins) {
@@ -959,12 +996,13 @@ export function App() {
         setDragFrom(null);
         setTreeDragIn(outside);
         setTreeDrag(ids.length);
+        setTreeDragIds(ids);
       }, 0);
     },
     [checked, byId],
   );
   useEffect(() => {
-    const end = () => !dropHold.current && setTreeDrag(0);
+    const end = () => (setTreeDragIds(null), !dropHold.current && setTreeDrag(0));
     document.addEventListener('dragend', end);
     document.addEventListener('drop', end);
     return () => {
@@ -1179,6 +1217,50 @@ export function App() {
   // Dated sprints by path, so a row that's only here as a parent can say which sprint it's scheduled in.
   const sprintByPath = useMemo(() => new Map(iterations.filter((i) => i.startDate).map((i) => [i.path, i])), [iterations]);
   const childTypes = useChildTypes(team).data;
+  // Dropping tree rows onto another row moves them under it, when the team's backlog takes that type there.
+  const setParent = useSetParent();
+  const canAdopt = useCallback(
+    (parent) => {
+      if (!treeDragIds?.length || !childTypes) return false;
+      const allowed = childTypes[parent.type] || [];
+      let moves = 0;
+      for (const x of treeDragIds) {
+        const it = byId.get(x);
+        if (!it || !allowed.includes(it.type)) return false;
+        // Not under itself or anything below it.
+        for (let p = parent; p; p = byId.get(p.parentId)) if (p.id === x) return false;
+        if (it.parentId !== parent.id) moves++;
+      }
+      return moves > 0;
+    },
+    [treeDragIds, childTypes, byId],
+  );
+  const adopt = useCallback(
+    (parent) => {
+      const list = (treeDragIds || []).map((x) => byId.get(x)).filter((it) => it && it.parentId !== parent.id);
+      if (!list.length) return;
+      const go = (to) => Promise.all(list.map((it) => setParent.mutateAsync({ id: it.id, to: to(it), team })));
+      // Open the new parent, so what moved in shows.
+      const open = (c) => new Set([...c].filter((x) => x !== parent.id));
+      setSavedCollapsed((c) => {
+        const next = open(c);
+        save('collapsed', [...next]);
+        return next;
+      });
+      setFilterCollapsed(open);
+      const what = list.length === 1 ? `#${list[0].id}` : `${list.length} items`;
+      go(() => parent.id).then(
+        () =>
+          record(
+            `Moved ${what} under #${parent.id}`,
+            { undo: () => go((it) => it.parentId ?? null), redo: () => go(() => parent.id) },
+            { title: `Moved ${what} under #${parent.id}`, description: parent.title },
+          ),
+        (e) => toast.error(`Couldn't move ${what} under #${parent.id}`, { description: e.message }),
+      );
+    },
+    [treeDragIds, byId, setParent, team],
+  );
   const inTree = useCallback((id) => treeIds.current.has(id), []);
   const ctx = useMemo(
     () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree }),
@@ -1535,6 +1617,7 @@ export function App() {
                   hasItems={items.length > 0}
                   selectedId={selectedId}
                   flashId={flashId}
+                  adopt={treeDragIds ? { can: canAdopt, drop: adopt } : null}
                   onSelect={setSelectedId}
                   onOpen={openItem}
                   onToggle={toggle}

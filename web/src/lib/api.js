@@ -150,6 +150,51 @@ export function useSetAssignee() {
 }
 
 /** Changes Priority, showing it right away; the refetch settles anything that failed. */
+/** Moves an item under another (`to`, or null for no parent), updating the sprint right away. */
+export function useSetParent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, to, team }) => api(`/api/workitem/${id}/parent`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to, team }) }),
+    onMutate: async ({ id, to }) => {
+      await qc.cancelQueries({ queryKey: ['sprint'] });
+      const sprints = qc.getQueriesData({ queryKey: ['sprint'] });
+      qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old ? { ...old, items: old.items.map((i) => (i.id === id ? { ...i, parentId: to } : i)) } : old));
+      return { sprints };
+    },
+    onError: (_e, _v, ctx) => ctx?.sprints?.forEach(([key, data]) => qc.setQueryData(key, data)),
+    onSettled: (_d, _e, { id }) => {
+      qc.invalidateQueries({ queryKey: ['workitem'] });
+      qc.invalidateQueries({ queryKey: ['sprint'] });
+      qc.invalidateQueries({ queryKey: ['items'] });
+    },
+  });
+}
+
+/** Sets story points (null clears them), updating the sprint and the open item right away. */
+export function useSetPoints() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, points }) => api(`/api/workitem/${id}/points`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ points }) }),
+    onMutate: async ({ id, points }) => {
+      await qc.cancelQueries({ queryKey: ['sprint'] });
+      const sprints = qc.getQueriesData({ queryKey: ['sprint'] });
+      const detail = qc.getQueryData(['workitem', id]);
+      qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old ? { ...old, items: old.items.map((i) => (i.id === id ? { ...i, effort: points } : i)) } : old));
+      if (detail) qc.setQueryData(['workitem', id], { ...detail, effort: points });
+      return { sprints, detail };
+    },
+    onError: (_e, { id }, ctx) => {
+      ctx?.sprints?.forEach(([key, data]) => qc.setQueryData(key, data));
+      if (ctx?.detail) qc.setQueryData(['workitem', id], ctx.detail);
+    },
+    onSettled: (_d, _e, { id }) => {
+      qc.invalidateQueries({ queryKey: ['workitem', id] });
+      qc.invalidateQueries({ queryKey: ['sprint'] });
+      qc.invalidateQueries({ queryKey: ['items'] });
+    },
+  });
+}
+
 export function useSetPriority() {
   const qc = useQueryClient();
   return useMutation({

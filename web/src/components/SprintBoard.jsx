@@ -8,6 +8,7 @@ import { childrenMap, groupKey, groupNodeOf, inScope, isDone, typeColor } from '
 import { columnColor, columnIndex, targetState, workflowColumns } from '../lib/workflow.js';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
+import { PointsMark } from './Points.jsx';
 import { isNiceToHave } from '../lib/priority.js';
 import { NewMark } from './Feed.jsx';
 import { Avatar, CopyId, IconButton, ItemLink, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -119,6 +120,7 @@ function Card({ card, columns, col, onOpen, onMove, showOwner }) {
       <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 empty:hidden">
         {item.state !== columns[col].states[0] && <StateLabel item={item} className="text-[11.5px]" />}
         <PriorityMark item={item} />
+        <PointsMark item={item} />
         {card.progress && (
           <span className="font-mono text-[11px] text-ink-3">
             {card.progress.done}/{card.progress.total} tasks

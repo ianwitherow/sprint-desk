@@ -1,7 +1,8 @@
-import { Fragment, memo, useEffect, useRef } from 'react';
+import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { CalendarDays, Check, ChevronRight, CircleCheck, ChevronsDownUp, ChevronsUpDown, ExternalLink, GitBranch, ListTree, Paperclip, Pin, PinOff, RefreshCw, Search, X } from 'lucide-react';
 import { dragItem } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
+import { PointsMark } from './Points.jsx';
 import { SessionBadge } from './Sessions.jsx';
 import { cx, displayName } from '../lib/util.js';
 import { TREE_TOPS, isDone, isMine } from '../lib/workitems.js';
@@ -237,7 +238,7 @@ function RowCheck({ item, checked, onCheck }) {
   );
 }
 
-const Row = memo(function Row({ row, index, selected, flash, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
+const Row = memo(function Row({ row, index, selected, flash, adoptOk, adoptOver, onAdoptOver, onAdopt, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
   const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx, nameStyle } = useApp();
   const { item, depth, hasKids, open, dim } = row;
   const lane = focusLane?.get(item.id);
@@ -257,6 +258,18 @@ const Row = memo(function Row({ row, index, selected, flash, checked, inside, on
       onMouseEnter={() => treeHover.enter(item.id)}
       onMouseLeave={treeHover.leave}
       onDragStart={(e) => (onDragRow ? onDragRow(e, item.id) : dragItem(e, item.id, 'tree'))}
+      // While other rows are dragged: a row that can be their parent takes them.
+      onDragOver={
+        adoptOk
+          ? (e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              if (!adoptOver) onAdoptOver(item.id);
+            }
+          : undefined
+      }
+      onDragLeave={adoptOk ? (e) => !e.currentTarget.contains(e.relatedTarget) && onAdoptOver(null) : undefined}
+      onDrop={adoptOk ? (e) => (e.preventDefault(), onAdoptOver(null), onAdopt(item)) : undefined}
       /* Shift-click would otherwise select the text between the two rows. */
       onMouseDown={(e) => onCheck && e.shiftKey && e.preventDefault()}
       onClick={(e) => {
@@ -273,6 +286,7 @@ const Row = memo(function Row({ row, index, selected, flash, checked, inside, on
         selected ? 'bg-select' : checked ? 'bg-accent-soft/70 hover:bg-accent-soft' : 'hover:bg-hover',
         dim && !selected && !checked && 'opacity-55 hover:opacity-100',
         flash && 'reveal-flash',
+        adoptOver && 'bg-accent-soft outline-2 -outline-offset-2 outline-accent-text/60 outline-dashed',
       )}
       style={index < 20 ? { animationDelay: `${index * 10}ms` } : undefined}
     >
@@ -325,6 +339,8 @@ const Row = memo(function Row({ row, index, selected, flash, checked, inside, on
           {item.title}
         </Truncate>
         <PriorityMark item={item} />
+        <PointsMark item={item} />
+        {adoptOver && <span className="shrink-0 rounded-full bg-accent px-2 text-[10.5px] leading-[18px] font-semibold text-accent-ink">Move under this</span>}
         {!open && inside > 0 && (
           <Tip content="Checked items inside this folded row">
             <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-semibold text-accent-text tabular-nums">{inside} checked</span>
@@ -402,9 +418,12 @@ function ColumnHeader({ treeTop, onTreeTop, anyFolded, onExpandAll, onCollapseAl
   );
 }
 
-export function SprintTree({ rows, loading, selectedId, flashId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow, header }) {
+export function SprintTree({ rows, loading, selectedId, flashId, adopt, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow, header }) {
   const ref = useRef(null);
   const hasRows = rows.length > 0;
+  // The row a dragged row is over, when it would move under it.
+  const [adoptOver, setAdoptOver] = useState(null);
+  useEffect(() => !adopt && setAdoptOver(null), [adopt]);
   useEffect(() => {
     ref.current?.querySelector(`[data-id="${selectedId}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selectedId, hasRows, loading]);
@@ -449,6 +468,10 @@ export function SprintTree({ rows, loading, selectedId, flashId, onSelect, onOpe
               index={i}
               selected={row.item.id === selectedId}
               flash={row.item.id === flashId}
+              adoptOk={!!adopt && adopt.can(row.item)}
+              adoptOver={adoptOver === row.item.id}
+              onAdoptOver={setAdoptOver}
+              onAdopt={adopt?.drop}
               checked={!!checked?.has(row.item.id)}
               inside={checkedInside?.get(row.item.id) || 0}
               onCheck={onCheck}

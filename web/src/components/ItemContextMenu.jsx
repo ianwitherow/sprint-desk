@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import * as CM from '@radix-ui/react-context-menu';
-import { CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Flag, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Square, User, X } from 'lucide-react';
+import { CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Flag, Gauge, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Square, User, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { useChangeState, useIterations, useSetAssignee, useSetIteration } from '../lib/api.js';
@@ -13,6 +13,7 @@ import { Avatar, Truncate, useApp } from './ui.jsx';
 import { MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { useChangePriority } from './Priority.jsx';
 import { PRIORITIES } from '../lib/priority.js';
+import { POINT_VALUES, takesPoints, useChangePoints } from './Points.jsx';
 
 const PANEL = 'glass-panel z-[95] min-w-[220px] rounded-xl border border-line-strong p-1.5 text-[13px] text-ink data-[state=open]:animate-rise';
 const ROW =
@@ -154,6 +155,28 @@ function PrioritySub({ current, onPick }) {
   );
 }
 
+/** Story points, for teams that use them. */
+function PointsSub({ current, onPick }) {
+  return (
+    <Sub icon={Gauge} label="Story points">
+      {POINT_VALUES.map((v) => (
+        <CM.Item key={v} className={ROW} disabled={v === current} onSelect={() => onPick(v)}>
+          <span className="flex-1 font-mono tabular-nums">{v}</span>
+          {v === current && <Check size={13} className="text-accent-text" />}
+        </CM.Item>
+      ))}
+      {current != null && (
+        <>
+          <Sep />
+          <CM.Item className={ROW} onSelect={() => onPick(null)}>
+            Clear points
+          </CM.Item>
+        </>
+      )}
+    </Sub>
+  );
+}
+
 async function copy(text, label) {
   try {
     await navigator.clipboard.writeText(text);
@@ -261,6 +284,7 @@ function MenuBody({ item, app, origin }) {
   const move = useSetIteration();
   const assign = useAssign();
   const changePriority = useChangePriority();
+  const changePoints = useChangePoints();
   const iterations = useIterations(team).data || [];
   const current = iterations.find((i) => i.timeFrame === 'current');
   const inCurrent = !!current && item.iterationPath === current.path;
@@ -380,6 +404,7 @@ function MenuBody({ item, app, origin }) {
       )}
       <AssignSub app={app} current={item.assignedTo || null} onPick={changeAssignee} />
       {config?.usePriority && item.priority != null && <PrioritySub current={item.priority} onPick={(p) => changePriority(item, p)} />}
+      {config?.useStoryPoints && takesPoints(item) && <PointsSub current={item.effort ?? null} onPick={(p) => changePoints(item, p)} />}
       {current && item.iterationPath && (
         inCurrent ? (
           <Item icon={Inbox} onSelect={() => changeSprint('backlog')}>

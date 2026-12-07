@@ -291,6 +291,13 @@ export function BoardSettings({ config, onDirty }) {
           </span>
         </span>
       </label>
+      <label className="flex items-start gap-3 text-[12.5px] text-ink-2">
+        <input type="checkbox" checked={!!config.useStoryPoints} onChange={(e) => save.mutate({ useStoryPoints: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" />
+        <span>
+          <span className="text-ink">Use story points</span>
+          <span className="mt-1 block text-[12px] text-ink-3">Points on stories and bugs, and points done in the sprint. Off, Sprint Desk shows nothing about them.</span>
+        </span>
+      </label>
     </div>
   );
 }
@@ -463,6 +470,13 @@ export function AutomationSettings({ config }) {
               : 'This undoes what going into Up next does, so set that first.',
           )}
         </div>
+      </div>
+      <div className="border-t border-line pt-4">
+        <div className="text-ink">When work is finished...</div>
+        <label className="mt-2.5 flex items-start gap-3">
+          <input type="checkbox" checked={rules.finishedOff} onChange={(e) => set('finishedOff', e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
+          <span className="text-ink">Take it off Now and Up next</span>
+        </label>
       </div>
       <div className="border-t border-line pt-4">
         <div className="text-ink">When Claude starts work on an item...</div>

@@ -8,6 +8,7 @@ import { isDone, sprintStats, stateInfo, visibleRows } from '../lib/workitems.js
 import { columnColor, columnIndex, workflowColumns } from '../lib/workflow.js';
 import { isDragFrom, readDrag } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
+import { PointsMark } from './Points.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { useWarm, zoneMotion } from './Bulk.jsx';
 import { Avatar, Chip, Empty, IconButton, ParentWhere, SectionLabel, Skeleton, StateDot, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -296,6 +297,7 @@ function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onToggle, onD
               <span className="wi-id shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.id}</span>
               <span className={cx('truncate', titleClass)}>{item.title}</span>
               <PriorityMark item={item} />
+              <PointsMark item={item} />
             </span>
           </Tip>
         ) : (
@@ -304,6 +306,7 @@ function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onToggle, onD
             <span className="wi-id shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.id}</span>
             <Truncate className={titleClass}>{item.title}</Truncate>
             <PriorityMark item={item} />
+            <PointsMark item={item} />
             <ParentWhere item={item} iteration={iteration} />
           </>
         )}

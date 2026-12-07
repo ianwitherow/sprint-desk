@@ -155,7 +155,7 @@ async function rowMeta(key, meta) {
   return timesheet.itemMeta(s);
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'usePriority', 'finishStates', 'startStates', 'timerStartsWork', 'automations'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'timerStartsWork', 'automations'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /** When to next ask whether a timer is still running (Settings > Time tracking). */
@@ -873,6 +873,24 @@ const routes = [
       const { to } = await json(req);
       if (typeof to !== "string") throw new AdoError(400, 'to must be a uniqueName, or "" to unassign');
       return ado().setAssignee(Number(m[1]), to.trim().slice(0, 256));
+    },
+  ],
+  [
+    "POST",
+    /^\/api\/workitem\/(\d+)\/parent$/,
+    async (req, url, m) => {
+      const { to, team } = await json(req);
+      if (to !== null && !Number.isInteger(to)) throw new AdoError(400, "to must be a work item id, or null to take it out from under its parent");
+      return ado().setParent(Number(m[1]), to, typeof team === "string" ? team : "");
+    },
+  ],
+  [
+    "POST",
+    /^\/api\/workitem\/(\d+)\/points$/,
+    async (req, url, m) => {
+      const { points } = await json(req);
+      if (points !== null && !(typeof points === "number" && points >= 0 && points <= 1000)) throw new AdoError(400, "points must be a number from 0 to 1000, or null to clear");
+      return ado().setPoints(Number(m[1]), points);
     },
   ],
   [

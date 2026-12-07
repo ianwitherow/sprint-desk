@@ -179,6 +179,7 @@ export function isFiltering(filters) {
 }
 
 const CONTAINER_TYPES = new Set(['Epic', 'Feature']);
+const sumPoints = (list) => Math.round(list.reduce((s, i) => s + i.effort, 0) * 100) / 100;
 
 /**
  * Counts are over the work you actually do: sprint items that aren't Epics/Features and don't have their own
@@ -208,7 +209,11 @@ export function sprintStats(items, types, scope, columns = []) {
     }
     else other[i.state] = (other[i.state] || 0) + 1;
   }
+  // Story points sit on stories and bugs (parents of tasks included), so they're summed over those, not the counts above.
+  const pointed = all.filter((i) => i.effort != null && !CONTAINER_TYPES.has(i.type) && stateInfo(types, i).category !== 'removed');
+  const points = { total: sumPoints(pointed), done: sumPoints(pointed.filter((i) => stateInfo(types, i).category === 'done')) };
   return {
+    points,
     byColumn,
     columnStates,
     other,

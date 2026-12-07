@@ -150,7 +150,7 @@ server.registerTool(
           // Only for teams that use it (Settings > Board); otherwise it's a default nobody set.
           cfg.usePriority && d.priority != null ? `Priority: ${d.priority}` : null,
           d.tags.length ? `Tags: ${d.tags.join(', ')}` : null,
-          d.effort != null ? `Effort: ${d.effort}` : null,
+          cfg.useStoryPoints && d.effort != null ? `Story points: ${d.effort}` : null,
           d.remainingWork != null ? `Remaining: ${d.remainingWork}h` : null,
           `URL: ${d.url}`,
           `Suggested branch: ${branchName(cfg, d)} (call branch_name before creating one)`,

@@ -103,13 +103,16 @@ export function SprintLine({ team, iteration, stats, scopeLabel, className }) {
 }
 
 function SprintLineBar({ iteration, stats, scopeLabel }) {
+  const { config } = useApp();
   const pace = usePace(iteration, stats);
+  const points = config?.useStoryPoints && stats.points?.total ? stats.points : null;
   const { columns } = pace;
   const counts = columns.map((c, i) => (stats.byColumn[i] ? `${stats.byColumn[i]} ${c.name.toLowerCase()}` : null)).filter(Boolean);
   for (const [state, n] of Object.entries(stats.other || {})) counts.push(`${n} ${state.toLowerCase()}`);
   const tip = [
     `${scopeLabel ? `${scopeLabel}: ` : ''}${counts.join(' · ') || 'nothing yet'}`,
     stats.remaining > 0 ? `${stats.remaining} hrs remaining` : null,
+    points ? `${points.done} of ${points.total} points done` : null,
     iteration.timeFrame === 'current' ? paceText(pace) : `${Math.round(pace.donePct)}% done`,
   ]
     .filter(Boolean)
@@ -121,6 +124,14 @@ function SprintLineBar({ iteration, stats, scopeLabel }) {
         {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
       </span>
       <SprintBar pace={pace} tip={tip} className="min-w-[100px] flex-1 self-center" />
+      {points && (
+        <span className="shrink-0 text-[12.5px] whitespace-nowrap text-ink-2">
+          <span className="font-mono tabular-nums">
+            {points.done}/{points.total}
+          </span>{' '}
+          pts
+        </span>
+      )}
       {iteration.timeFrame === 'current' ? (
         <Tip content={paceText(pace)}>
           <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] whitespace-nowrap text-ink-2">
@@ -137,6 +148,7 @@ function SprintLineBar({ iteration, stats, scopeLabel }) {
 
 /** The progress bar with a "today" marker, and (unless collapsed) the counts by workflow column under it. */
 function Timeline({ iteration, stats, scopeLabel, collapsed }) {
+  const { config } = useApp();
   const pace = usePace(iteration, stats);
   const { types, columns, workdaysLeft, elapsedPct, donePct, ahead } = pace;
 
@@ -170,6 +182,11 @@ function Timeline({ iteration, stats, scopeLabel, collapsed }) {
         {stats.remaining > 0 && (
           <span>
             <b className="font-semibold text-ink tabular-nums">{stats.remaining}</b> hrs remaining
+          </span>
+        )}
+        {config?.useStoryPoints && stats.points?.total > 0 && (
+          <span>
+            <b className="font-semibold text-ink tabular-nums">{stats.points.done}</b> of {stats.points.total} points done
           </span>
         )}
         {iteration.timeFrame === 'current' && (

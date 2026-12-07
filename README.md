@@ -182,14 +182,14 @@ Sessions started before this existed register once their MCP restarts (new sessi
 
 ## Updates (notifications)
 
-The bell collects what others do that concerns you, and Sprint Desk shows a browser notification for each check that finds something (it stays up until you close it; clicking opens the item, or the list for several):
+Sprint Desk collects what others do that concerns you into Focus's "On the team" stream. The kinds set to Notify in Settings also go under the bell, and each check that finds one shows a browser notification (it stays up until you close it; clicking opens the item, or the list for several):
 
 - **Items added to or taken out of** your team's current sprint (moved in or out, created there, or moved into or out of the team's area), including your own moves, so a change Claude made from another session doesn't slip by. Added items are marked **New** on the Board and Tree.
 - **Comments that mention you**, on any item (Azure DevOps keeps 30 days of these).
 - **Comments on items assigned to you**, and optionally on every item in the sprint (off by default).
 - **Attachments** added to items assigned to you.
 
-Your own comments and attachments are ignored. Updates stay under the bell until you dismiss them (with Undo / Ctrl+Z) and also appear in Focus's "On the team", which has toggles for pushes, sprint changes, comments and files. Choose what to watch in Settings → Notifications.
+Your own comments and attachments are ignored. Updates stay under the bell until you dismiss them (with Undo / Ctrl+Z); dismissing leaves them in "On the team", which has toggles for pushes, sprint changes, comments and files. Choose what to watch, and what to be notified about, in Settings → Notifications (Feed and Notify columns).
 
 Checks run every 30 minutes while any Sprint Desk tab is open. Comments and attachments are read back from Azure DevOps since the last check (up to two weeks), so nothing is missed while the app is closed; the very first check quietly fills in the last three days. With several tabs open, only the one you used last shows the notification; **Check now** skips the tab you clicked it in, so you can demo it from Settings in a second tab. The browser asks for permission on your first click in the app.
 

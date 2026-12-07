@@ -1080,7 +1080,7 @@ export function App() {
     () =>
       new Map(
         (feed?.events || [])
-          .filter((e) => (e.kind || 'added') === 'added' && newClock < workdaysAfter(e.at, NEW_WORKDAYS).getTime())
+          .filter((e) => !e.dismissed && (e.kind || 'added') === 'added' && newClock < workdaysAfter(e.at, NEW_WORKDAYS).getTime())
           .map((e) => [e.itemId, e]),
       ),
     [feed, newClock],

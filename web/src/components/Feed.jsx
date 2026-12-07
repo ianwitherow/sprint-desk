@@ -208,8 +208,9 @@ export function FeedButton({ feed, open, onOpenChange, lookup }) {
   const { seen, dismiss } = useFeedActions();
   const saveConfig = useSaveConfig();
   const checkNow = useCheckNow();
-  const events = feed?.events || [];
-  const unseen = feed?.unseen || 0;
+  // The bell holds only the kinds set to Notify; everything with Feed on shows in Focus's "On the team" stream.
+  const events = useMemo(() => (feed?.events || []).filter((e) => !e.dismissed && alerts(e, config)), [feed, config]);
+  const unseen = events.filter((e) => !e.seen).length;
   const groups = useMemo(() => groupEvents(events), [events]);
   const myTeam = config.team || team;
   const checked = feed?.checked?.[myTeam];
@@ -285,7 +286,7 @@ export function FeedButton({ feed, open, onOpenChange, lookup }) {
                 <CircleCheck size={22} className="text-ink-3" />
                 <div className="mt-2 text-[13.5px] font-medium text-ink-2">Nothing new</div>
                 <p className="mt-1 text-[12px] leading-relaxed text-ink-3">
-                  When others add to the sprint, mention you, or comment on your items, it shows up here.
+                  Updates you've set to Notify in Settings show up here. The rest are in On the team on Focus.
                 </p>
               </div>
             ) : (
@@ -413,7 +414,7 @@ export function FeedSettings() {
             </div>
           ))}
         </div>
-        <p className="mt-2 text-[12px] text-ink-3">Feed collects updates under the bell. Notify also pops up a browser notification, so it turns Feed on too.</p>
+        <p className="mt-2 text-[12px] text-ink-3">Feed shows updates in On the team on Focus. Notify also lists them under the bell and pops up a browser notification, so it turns Feed on too.</p>
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
         <span className="w-[160px] text-ink-2">Check every</span>

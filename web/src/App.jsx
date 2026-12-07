@@ -1679,7 +1679,7 @@ export function App() {
       {weekFull && view === 'week' && (
         <div className="paper fixed inset-0 z-30 bg-panel p-6 pt-5">{weekView('full')}</div>
       )}
-      <DetailSheet id={drawerId} onClose={closeItem} onOpen={openItem} onStep={step} full={full} onToggleFull={() => setFull((f) => !f)} />
+      <DetailSheet id={drawerId} onClose={closeItem} onOpen={openItem} full={full} onToggleFull={() => setFull((f) => !f)} />
       <ReleaseNoteDialog open={releaseOpen} onOpenChange={setReleaseOpen} candidates={noteCandidates} team={team} />
       <PatDialog open={pat.open && !!config} onOpenChange={(o) => setPat((p) => ({ ...p, open: o }))} reason={pat.reason} />
       <CommandPalette

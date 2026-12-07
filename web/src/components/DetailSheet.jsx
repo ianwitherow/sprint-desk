@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useAttach, useWorkItem } from '../lib/api.js';
 import { branchName, cx, displayName, fmtSize, sanitize, timeAgo } from '../lib/util.js';
 import { Avatar, Button, CopyId, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -506,7 +506,7 @@ function Body({ item, onOpen }) {
   );
 }
 
-export function DetailSheet({ id, onClose, onOpen, onStep, full, onToggleFull }) {
+export function DetailSheet({ id, onClose, onOpen, full, onToggleFull }) {
   const q = useWorkItem(id);
   const item = q.data;
   return (
@@ -539,6 +539,9 @@ export function DetailSheet({ id, onClose, onOpen, onStep, full, onToggleFull })
                 </span>
               ))}
             </nav>
+            <IconButton label="Refresh" onClick={() => q.refetch()} disabled={q.isFetching}>
+              <RefreshCw size={15} className={cx(q.isFetching && 'animate-spin')} />
+            </IconButton>
             {item && (
               <ItemContextMenu item={item}>
                 <IconButton
@@ -560,12 +563,6 @@ export function DetailSheet({ id, onClose, onOpen, onStep, full, onToggleFull })
               <SquareArrowOutUpRight size={15} />
             </IconButton>
             <span className="mx-1 h-5 w-px bg-line" />
-            <IconButton label="Previous item (↑)" onClick={() => onStep(-1)}>
-              <ArrowUp size={16} />
-            </IconButton>
-            <IconButton label="Next item (↓)" onClick={() => onStep(1)}>
-              <ArrowDown size={16} />
-            </IconButton>
             <IconButton label="Close (Esc)" onClick={onClose}>
               <X size={17} />
             </IconButton>

@@ -233,7 +233,7 @@ function loadByPerson(items, types) {
 }
 
 /** The item's parents, top first, drawn as a small indented tree ending at the item itself; click a line to open it. */
-function Lineage({ item, byId, onOpen }) {
+export function Lineage({ item, byId, onOpen }) {
   const chain = [];
   for (let p = byId.get(item.parentId); p && chain.length < 10; p = byId.get(p.parentId)) chain.unshift(p);
   return (

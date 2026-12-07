@@ -11,8 +11,9 @@ import { PriorityMark } from './Priority.jsx';
 import { PointsMark } from './Points.jsx';
 import { isNiceToHave } from '../lib/priority.js';
 import { NewMark } from './Feed.jsx';
-import { Avatar, CopyId, IconButton, ItemLink, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, CopyId, IconButton, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
+import { Lineage } from './SprintPane.jsx';
 
 const CONTAINERS = new Set(['Epic', 'Feature']);
 const GROUP_COLORS = ['#e8590c', '#0ca678', '#7048e8', '#d6336c', '#1c7ed6', '#868e96', '#f59f00', '#15aabf'];
@@ -61,7 +62,7 @@ export function buildCards(items, { mode, types, scope, filters }) {
   return cards;
 }
 
-function Card({ card, columns, col, onOpen, onMove, showOwner }) {
+function Card({ card, byId, columns, col, onOpen, onMove, showOwner }) {
   const { item } = card;
   const { focusLane, focusInherited, types } = useApp();
   const lane = focusLane.get(item.id);
@@ -88,33 +89,25 @@ function Card({ card, columns, col, onOpen, onMove, showOwner }) {
         inNow ? 'border-accent-text/70 ring-1 ring-accent-text/40' : 'border-line',
       )}
     >
-      {/*
-        One line of context above the title: the feature, then (for a task in a story) its parent. When they don't fit,
-        both shorten, the feature three times as fast (shrink weights scale with length, so neither is squeezed away);
-        a cut name shows whole in its tooltip.
-        Every icon on the card (these and the title's) sits in the same column, the same size.
-      */}
-      <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-ink-3">
-        {card.groupNode ? (
-          <ItemLink item={card.groupNode} iconSize={10} className={cx('hover:text-ink', card.parent && 'shrink-[3]')} />
-        ) : (
-          <Truncate className="min-w-0">{card.group}</Truncate>
-        )}
-        {card.parent && (
-          <>
-            <span aria-hidden className="shrink-0 text-ink-3/50">
-              ›
-            </span>
-            <ItemLink item={card.parent} iconSize={10} className="hover:text-ink" />
-          </>
-        )}
+      <div className="flex min-w-0 items-center gap-2">
+        <CopyId id={item.id} className="text-[11px] text-ink-3" />
+        <NewMark id={item.id} />
       </div>
-      {/* The type icon leads the title, as on tree rows and item links, centred on its first line. */}
-      <div className="mt-2 flex gap-1.5 text-[13.5px] leading-snug">
+      {/* The type icon leads the title, as on tree rows and item links, centred on its first line. Hovering the title
+          shows where the item sits (its parents, top first), as the Sprint pane's list does. */}
+      <div className="mt-1.5 flex gap-1.5 text-[13.5px] leading-snug">
         <span className="flex h-[1lh] shrink-0 items-center">
           <TypeIcon type={item.type} size={10} />
         </span>
-        <Truncate as="div" lines={3} className="min-w-0 font-medium text-ink">{item.title}</Truncate>
+        {byId.has(item.parentId) ? (
+          <Tip content={<Lineage item={item} byId={byId} onOpen={onOpen} />} side="right">
+            <div className="line-clamp-3 min-w-0 font-medium text-ink">{item.title}</div>
+          </Tip>
+        ) : (
+          <Truncate as="div" lines={3} className="min-w-0 font-medium text-ink">
+            {item.title}
+          </Truncate>
+        )}
       </div>
       {/* Only there when it has something to say (empty:hidden), so a plain card doesn't carry an empty row. */}
       <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 empty:hidden">
@@ -140,9 +133,6 @@ function Card({ card, columns, col, onOpen, onMove, showOwner }) {
       </div>
       {/* Pinning is by drag or the right-click menu; the row only moves the card between columns. */}
       <div className="mt-2.5 flex items-center gap-1.5 border-t border-line pt-2.5">
-        <NewMark id={item.id} />
-        <CopyId id={item.id} className="text-[11px] text-ink-3" />
-        <span className="flex-1" />
         {prev && (
           <Tip content={`Back to ${prev.name}`} icon>
             <button
@@ -159,9 +149,9 @@ function Card({ card, columns, col, onOpen, onMove, showOwner }) {
           <button
             type="button"
             onClick={stop(() => onMove(item, col + 1))}
-            className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-line-strong bg-raised px-3 text-[12.5px] font-medium text-ink transition-colors hover:border-ink-3"
+            className="inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-raised px-3 text-[12.5px] font-medium text-ink transition-colors hover:border-ink-3"
           >
-            <Truncate className="">{next.name}</Truncate> <ArrowRight size={14} className="shrink-0" />
+            <Truncate className="min-w-0">{next.name}</Truncate> <ArrowRight size={14} className="shrink-0" />
           </button>
         )}
       </div>
@@ -239,6 +229,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
     });
 
   const cards = useMemo(() => buildCards(items, { mode, types, scope, filters }), [items, mode, types, scope, filters]);
+  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const group = filters.group && cards.some((c) => c.groupKey === filters.group) ? filters.group : null;
   // The Tree's status filter (one workflow column) doesn't apply here: the Board's columns already separate them.
   const shown = cards.filter((c) => !group || c.groupKey === group);
@@ -348,7 +339,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
             </header>
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
               {byColumn[i].map((card) => (
-                <Card key={card.item.id} card={card} columns={columns} col={i} onOpen={onOpen} onMove={move} showOwner={scope.kind !== 'person'} />
+                <Card key={card.item.id} card={card} byId={byId} columns={columns} col={i} onOpen={onOpen} onMove={move} showOwner={scope.kind !== 'person'} />
               ))}
               {!byColumn[i].length && <div className="rounded-xl border border-dashed border-line-strong/70 px-3 py-6 text-center text-[12px] text-ink-3">Drop work here</div>}
             </div>

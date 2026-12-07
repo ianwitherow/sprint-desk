@@ -99,6 +99,45 @@ export function firstName(name) {
   return displayName(name).split(' ')[0];
 }
 
+/** How names show in the Tree (Settings > Appearance). */
+export const NAME_STYLES = [
+  { id: 'initials', label: 'Initials' },
+  { id: 'first', label: 'First name' },
+  { id: 'full', label: 'Full name' },
+];
+
+/**
+ * Labels names in a style. 'first' gives the first name, with the last initial when two of `people` share that first
+ * name ("Chris B."), and the full name when they share the initial too. 'full' and 'initials' give the full name.
+ */
+export function nameFormatter(people, style) {
+  const clean = (name) => displayName(name).replace(/\(.*?\)|<.*?>/g, ' ').replace(/\s+/g, ' ').trim();
+  const split = (name) => {
+    const p = clean(name).split(' ');
+    return { full: p.join(' '), first: p[0] || '', initial: p.length > 1 ? p.at(-1)[0].toUpperCase() : '' };
+  };
+  // Who shares a first name, and a first name and initial. People count by full name: the same person can come from the
+  // team list and from an assignment with different ids.
+  const who = new Map();
+  const add = (k, name) => (who.get(k) || who.set(k, new Set()).get(k)).add(name);
+  for (const p of people) {
+    if (!p?.displayName) continue;
+    const { full, first, initial } = split(p.displayName);
+    add(first.toLowerCase(), full.toLowerCase());
+    add(`${first} ${initial}`.toLowerCase(), full.toLowerCase());
+  }
+  const shared = (k) => (who.get(k.toLowerCase())?.size || 0) > 1;
+  return (name) => {
+    if (!name) return '';
+    if (style !== 'first') return displayName(name);
+    const { full, first, initial } = split(name);
+    if (!first) return displayName(name);
+    if (!shared(first)) return first;
+    if (initial && !shared(`${first} ${initial}`)) return `${first} ${initial}.`;
+    return full;
+  };
+}
+
 export { branchName } from '../../../lib/branch.js';
 
 /**

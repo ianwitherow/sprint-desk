@@ -608,7 +608,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
       <div className="flex h-full min-h-0 flex-col gap-4">
         {header}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="min-h-0 overflow-y-auto">{mode === 'log' ? <EntryLog week={week} lookupItem={lookupItem} /> : grid}</div>
+          <div className="min-h-0 overflow-y-auto">{mode === 'log' ? <EntryLog week={week} lookupItem={lookupItem} candidates={sprintItems} /> : grid}</div>
           <div className="min-h-0 space-y-5 overflow-y-auto">
             <Summary rows={rows} iterations={iterations} week={week} />
             <PastWeeks current={week} onPick={setWeek} vertical />
@@ -620,7 +620,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   return (
     <div className="space-y-6 pt-4 pb-6">
       {header}
-      {mode === 'log' ? <EntryLog week={week} lookupItem={lookupItem} /> : grid}
+      {mode === 'log' ? <EntryLog week={week} lookupItem={lookupItem} candidates={sprintItems} /> : grid}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
         <Summary rows={rows} iterations={iterations} week={week} />
         <PastWeeks current={week} onPick={setWeek} vertical limit={4} />

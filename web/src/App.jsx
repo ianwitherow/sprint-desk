@@ -6,7 +6,7 @@ import { ALL_REPOS, FAVORITE_REPOS, api, useChildTypes, useConfig, useFocus, use
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
 import { fmtHours, itemKey, useNow, useWeek, useWeekTotals, weekOf } from './lib/time.js';
-import { branchName, cx, displayName, limitUpcoming, load, save, sprintRels, workdaysAfter } from './lib/util.js';
+import { branchName, cx, displayName, limitUpcoming, load, nameFormatter, save, sprintRels, workdaysAfter } from './lib/util.js';
 import { TREE_TOPS, childrenMap, isDone, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
 import { AppContext, Button, Chip, Empty, IconButton, Skeleton, Tip } from './components/ui.jsx';
@@ -307,6 +307,10 @@ export function App() {
     for (const i of items) if (i.assignedTo?.id && !m.has(i.assignedTo.id)) m.set(i.assignedTo.id, i.assignedTo);
     return [...m.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
   }, [items]);
+  // How the Tree shows who's assigned (Settings > Appearance). First names are told apart across the team and the sprint.
+  const [nameStyle, setNameStyleState] = useState(() => load('treeNames', 'initials'));
+  const setNameStyle = useCallback((s) => (setNameStyleState(s), save('treeNames', s)), []);
+  const nameOf = useMemo(() => nameFormatter([me, ...people, ...sprintPeople], nameStyle), [me, people, sprintPeople, nameStyle]);
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   // Every row the filters show, folded or not: what Select all and Ctrl+A check.
   const allRows = useMemo(
@@ -1090,8 +1094,8 @@ export function App() {
   const sprintByPath = useMemo(() => new Map(iterations.filter((i) => i.startDate).map((i) => [i.path, i])), [iterations]);
   const childTypes = useChildTypes(team).data;
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes }),
-    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople }),
+    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.

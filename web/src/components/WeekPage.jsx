@@ -393,22 +393,6 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
   const dayTotal = (s) => rows.reduce((a, r) => a + (r.hours[s] || 0), 0);
 
   // Items offered when logging from the Log view: pinned first, then anything with hours this week.
-  const asTarget = (id) => {
-    const i = lookupItem(id);
-    return i ? { id, title: i.title, type: i.type, group: groupNodeOf(i, byId)?.title } : null;
-  };
-  const logTargets = [
-    ...new Set([...focus.now.map((e) => e.id), ...focus.next.map((e) => e.id), ...rows.filter((r) => r.key.startsWith('wi:') && r.total).map((r) => Number(r.key.slice(3)))]),
-  ]
-    .map(asTarget)
-    .filter(Boolean)
-    .slice(0, 8);
-  const searchItems = (text) => {
-    const t = text.trim().toLowerCase().replace(/^#/, '');
-    if (/^\d{5,7}$/.test(t) && !sprintItems.some((i) => String(i.id) === t)) return [{ id: Number(t), title: `#${t}` }];
-    return sprintItems.filter((i) => `${i.id} ${i.title}`.toLowerCase().includes(t)).map((i) => ({ id: i.id, title: i.title, type: i.type }));
-  };
-
   const commit = (row, slot, hours) => setCellUndoable(setCell, { week, row, slot, hours });
   const logToday = (item, hours) => {
     const change = { week: weekOf(), slot: slotOf(), delta: hours };
@@ -484,7 +468,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
 
         {mode === 'log' ? (
           <div className="mt-5">
-            <EntryLog week={week} lookupItem={lookupItem} dayTarget={target / 5} targets={logTargets} search={searchItems} />
+            <EntryLog week={week} lookupItem={lookupItem} dayTarget={target / 5} candidates={sprintItems} />
           </div>
         ) : (
           <div className="mt-5 overflow-x-auto rounded-xl border border-line bg-raised">

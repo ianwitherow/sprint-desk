@@ -5,8 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
 import { SCHEMES, TEXTURES } from '../lib/theme.js';
-import { cx, displayName, load, save } from '../lib/util.js';
-import { Avatar, Button, IconButton, Truncate } from './ui.jsx';
+import { cx, displayName, load, NAME_STYLES, save } from '../lib/util.js';
+import { Avatar, Button, IconButton, Truncate, useApp } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 import { BranchSettings } from './BranchSettings.jsx';
 import { AutomationSettings, BoardSettings, WorkflowSettings } from './WorkflowSettings.jsx';
@@ -78,6 +78,58 @@ function SchemeCard({ scheme, active, dark, onClick }) {
 }
 
 /** The people you work with, shown in the top-bar person picker. Independent of Azure's team membership. */
+const NAME_HELP = {
+  initials: 'A colored circle with their initials. Hover it for the name.',
+  first: 'First names. Two people with the same first name get a last initial (Chris B.), and full names if that matches too.',
+  full: 'Full names. The column is wider, so titles get a little less room.',
+};
+
+/** How the Tree shows who's assigned, previewed with the people in this sprint. */
+function NameSettings() {
+  const { nameStyle, setNameStyle, nameOf, sprintPeople = [] } = useApp();
+  const sample = sprintPeople.slice(0, 10);
+  return (
+    <div className="mt-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-[13px] font-medium text-ink">Names in the Tree</span>
+        <div role="radiogroup" aria-label="Names in the Tree" className="inline-flex rounded-lg border border-line bg-sunken p-0.5">
+          {NAME_STYLES.map((n) => (
+            <button
+              key={n.id}
+              type="button"
+              role="radio"
+              aria-checked={nameStyle === n.id}
+              onClick={() => setNameStyle(n.id)}
+              className={cx(
+                'inline-flex h-7 items-center rounded-md px-3 text-[12.5px] font-medium transition-colors',
+                nameStyle === n.id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink',
+              )}
+            >
+              {n.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="mt-1.5 text-[12px] leading-relaxed text-ink-3">{NAME_HELP[nameStyle] || NAME_HELP.initials}</p>
+      {sample.length > 0 && (
+        // The caption and the names are different sizes: they share a baseline.
+        <div className="mt-2 flex flex-wrap items-baseline gap-1.5">
+          <span className="mr-1 text-[11.5px] text-ink-3">This sprint</span>
+          {sample.map((p) =>
+            nameStyle === 'first' || nameStyle === 'full' ? (
+              <span key={p.id || p.displayName} className="rounded-md border border-line bg-raised px-2 py-0.5 text-[12.5px] text-ink-2">
+                {nameOf(p.displayName)}
+              </span>
+            ) : (
+              <Avatar key={p.id || p.displayName} person={p} size={22} ring={false} />
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MyTeam({ config, team, sprintPeople, open }) {
   const save = useSaveConfig();
   const members = useQuery({
@@ -647,6 +699,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
               </div>
             )}
           </div>
+          <NameSettings />
                 </>
               )}
               {tab === 'team' && (

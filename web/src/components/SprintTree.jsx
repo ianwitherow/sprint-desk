@@ -3,7 +3,7 @@ import { CalendarDays, Check, ChevronRight, CircleCheck, ChevronsDownUp, Chevron
 import { dragItem } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
 import { SessionBadge } from './Sessions.jsx';
-import { cx } from '../lib/util.js';
+import { cx, displayName } from '../lib/util.js';
 import { TREE_TOPS, isDone, isMine } from '../lib/workitems.js';
 import { Segmented } from './BranchSettings.jsx';
 import { NewMark } from './Feed.jsx';
@@ -15,6 +15,32 @@ import { TreeTopMenu } from './TreeHeader.jsx';
 import { treeHover } from './SprintPane.jsx';
 
 const INDENT = 22;
+// The last column fits the names setting (Settings > Appearance): an avatar, or a first or full name.
+const GRID = {
+  initials: 'grid-cols-[minmax(0,1fr)_68px_150px_36px]',
+  first: 'grid-cols-[minmax(0,1fr)_68px_150px_104px]',
+  full: 'grid-cols-[minmax(0,1fr)_68px_150px_150px]',
+};
+const gridFor = (style) => GRID[style] || GRID.initials;
+
+/** Who's assigned, as the names setting says: the avatar, or their name (yours in the accent color). */
+function Assignee({ person }) {
+  const { me, nameStyle, nameOf } = useApp();
+  if (nameStyle !== 'first' && nameStyle !== 'full') {
+    return (
+      <span className="flex justify-end">
+        <Avatar person={person} size={24} />
+      </span>
+    );
+  }
+  if (!person?.displayName) return <span className="truncate pl-3 text-[12.5px] text-ink-3/70">Unassigned</span>;
+  const mine = isMine(me, person);
+  return (
+    <Tip content={`${displayName(person.displayName)}${mine ? ' (you)' : ''}`}>
+      <span className={cx('truncate pl-3 text-[12.5px]', mine ? 'font-medium text-accent-text' : 'text-ink-2')}>{nameOf(person.displayName)}</span>
+    </Tip>
+  );
+}
 
 export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, treeTop, onTreeTop, onExpandAll, onCollapseAll, anyFolded, onRefresh, refreshing, searchRef, usePriority }) {
   return (
@@ -212,7 +238,7 @@ function RowCheck({ item, checked, onCheck }) {
 }
 
 const Row = memo(function Row({ row, index, selected, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
-  const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
+  const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx, nameStyle } = useApp();
   const { item, depth, hasKids, open, dim } = row;
   const lane = focusLane?.get(item.id);
   const cover = !lane ? focusInherited?.get(item.id) : null;
@@ -241,7 +267,8 @@ const Row = memo(function Row({ row, index, selected, checked, inside, onSelect,
         onOpen(item.id);
       }}
       className={cx(
-        'group relative grid h-[38px] cursor-pointer grid-cols-[minmax(0,1fr)_68px_150px_36px] items-center rounded-lg pr-2 transition-colors',
+        'group relative grid h-[38px] cursor-pointer items-center rounded-lg pr-2 transition-colors',
+        gridFor(nameStyle),
         index < 20 && 'animate-rise',
         selected ? 'bg-select' : checked ? 'bg-accent-soft/70 hover:bg-accent-soft' : 'hover:bg-hover',
         dim && !selected && !checked && 'opacity-55 hover:opacity-100',
@@ -332,9 +359,7 @@ const Row = memo(function Row({ row, index, selected, checked, inside, onSelect,
       </div>
       <DriveCell item={item} />
       <StateMenu item={item} className="max-w-full" />
-      <span className="flex justify-end">
-        <Avatar person={item.assignedTo} size={24} />
-      </span>
+      <Assignee person={item.assignedTo} />
     </div>
     </ItemContextMenu>
   );
@@ -346,8 +371,14 @@ const Row = memo(function Row({ row, index, selected, checked, inside, onSelect,
  */
 function ColumnHeader({ treeTop, onTreeTop, anyFolded, onExpandAll, onCollapseAll }) {
   const controls = treeTop && onTreeTop;
+  const { nameStyle } = useApp();
   return (
-    <div className="paper-soft sticky top-0 z-[1] grid grid-cols-[minmax(0,1fr)_68px_150px_36px] items-baseline border-b border-line bg-panel py-2 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3 backdrop-blur">
+    <div
+      className={cx(
+        'paper-soft sticky top-0 z-[1] grid items-baseline border-b border-line bg-panel py-2 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3 backdrop-blur',
+        gridFor(nameStyle),
+      )}
+    >
       {controls ? (
         <span className="flex min-w-0 items-baseline gap-2 pl-1.5">
           {onExpandAll && onCollapseAll ? (
@@ -365,7 +396,7 @@ function ColumnHeader({ treeTop, onTreeTop, anyFolded, onExpandAll, onCollapseAl
       )}
       <span>Drive</span>
       <span>State</span>
-      <span />
+      {nameStyle === 'first' || nameStyle === 'full' ? <span className="pl-3">Assigned</span> : <span />}
     </div>
   );
 }

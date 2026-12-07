@@ -825,14 +825,25 @@ server.registerTool(
         done.push('Linked this session to it.');
       }
       let state = item.state;
+      // Its own state rule first, so pinning and the timer (which only move work that hasn't started) see the result.
+      const to = automatedState(cfg, await ado.workItemTypes(), 'claudeStart', item);
+      if (to) {
+        try {
+          await ado.setState(id, to);
+          state = to;
+          done.push(`Moved it from ${item.state} to ${to} (Settings > Automations).`);
+        } catch (e) {
+          done.push(`Settings > Automations would move it to ${to}, but that failed: ${e.message}`);
+        }
+      }
       if (rules.claudePin) {
-        const r = await pinToDesk(ado, item, 'now');
+        const r = await pinToDesk(ado, { ...item, state }, 'now');
         if (r.covered) done.push(`It's already on the Desk through its pinned parent #${r.covered.id} "${r.covered.title}".`);
         else done.push(`${r.already ? 'It was already in Now.' : 'Pinned it to Now.'}${r.moved}`);
         state = r.state;
       }
       if (rules.claudeTimer) done.push(await startTimerOn(ado, cfg, { ...item, state }));
-      if (!rules.claudePin && !rules.claudeTimer) done.push('Pinning and the timer are turned off for Claude in Settings > Automations, so the Desk is unchanged.');
+      if (!rules.claudePin && !rules.claudeTimer && !to) done.push('Pinning, the timer and the state change are turned off for Claude in Settings > Automations, so nothing else changed.');
       return `Started on ${item.type} #${id} "${item.title}". ${done.join(' ')}`;
     }),
 );

@@ -11,7 +11,7 @@ export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
 
 /** A work item reference anywhere in the app: type icon and title; click opens it, right-click shows the item menu. */
-export function ItemLink({ item, className, style, iconSize = 10, lines, children }) {
+export function ItemLink({ item, className, style, iconSize = 10, icon = true, lines, children }) {
   const app = useApp();
   if (!item) return null;
   return (
@@ -33,7 +33,8 @@ export function ItemLink({ item, className, style, iconSize = 10, lines, childre
       className={cx('group/link inline-flex max-w-full min-w-0 items-center gap-1.5 text-left', className)}
       style={style}
     >
-      {item.type &&
+      {icon &&
+        item.type &&
         (lines ? (
           // A wrapping title keeps its icon centred on the first line, which is one line-height tall.
           <span className="flex h-[1lh] shrink-0 items-center self-start">

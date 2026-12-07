@@ -189,6 +189,14 @@ export function useRenameLabel() {
   const invalidate = useInvalidateTime();
   return useMutation({ mutationFn: (b) => post('/api/timesheet/label', b, 'PATCH'), onSettled: invalidate });
 }
+/** Starts a week with the rows another week had hours on, without the hours. */
+export function useCopyRows() {
+  const invalidate = useInvalidateTime();
+  const copy = useMutation({ mutationFn: (b) => post('/api/timesheet/copy-rows', b), onSettled: invalidate });
+  // Takes the copied rows off again, only those still empty.
+  const undo = useMutation({ mutationFn: (b) => post('/api/timesheet/copy-rows/undo', b), onSettled: invalidate });
+  return { copy, undo };
+}
 export function useRemoveRow() {
   const invalidate = useInvalidateTime();
   return useMutation({

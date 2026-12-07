@@ -93,7 +93,7 @@ export function DataSettings() {
       <section className="rounded-xl border border-line px-4 py-3.5">
         <div className="font-medium text-ink">Export</div>
         <p className="mt-0.5 text-ink-3">
-          One file with your hours and time log, release notes, Desk, settings and this browser's preferences. Your Azure DevOps token isn't included.
+          Your hours, release notes, Desk and settings in one file. Your token isn't included.
         </p>
         <Button size="sm" className="mt-3" onClick={exportAll} disabled={busy}>
           <Download size={14} /> Export backup
@@ -102,7 +102,7 @@ export function DataSettings() {
 
       <section className="rounded-xl border border-line px-4 py-3.5">
         <div className="font-medium text-ink">Import</div>
-        <p className="mt-0.5 text-ink-3">Replaces what's here with what's in a backup. What you have now is saved first, under backups in the data folder.</p>
+        <p className="mt-0.5 text-ink-3">Replaces what's here. What you have now is saved first.</p>
         <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={(e) => choose(e.target.files?.[0])} />
         {!pending ? (
           <Button size="sm" className="mt-3" onClick={() => file.current?.click()}>

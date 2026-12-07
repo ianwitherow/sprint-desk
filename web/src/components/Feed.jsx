@@ -378,9 +378,7 @@ export function FeedSettings() {
   return (
     <div className="space-y-5 text-[13px]">
       <p className="text-[12.5px] leading-relaxed text-ink-3">
-        Sprint Desk can tell you when others change things you care about: work assigned to you, and {myTeam ? <span className="text-ink-2">{myTeam}</span> : 'your team'}'s current sprint. The notification
-        stays up until you close it, and clicking it opens the list under the bell, where updates stay until you dismiss them. Checks run while any Sprint Desk tab is open, and
-        catch up on whatever happened while it was closed (up to two weeks; mentions up to 30 days).
+        Sprint Desk can tell you when others change work assigned to you, and {myTeam ? <span className="text-ink-2">{myTeam}</span> : 'your team'}'s current sprint.
       </p>
       <label className="flex cursor-pointer items-center gap-3">
         <input type="checkbox" checked={!!config.notifySprintAdds} onChange={(e) => saveConfig.mutate({ notifySprintAdds: e.target.checked })} className="accent-[var(--accent)]" />
@@ -414,7 +412,7 @@ export function FeedSettings() {
             </div>
           ))}
         </div>
-        <p className="mt-2 text-[12px] text-ink-3">Feed shows updates in On the team on Focus. Notify also lists them under the bell and pops up a browser notification, so it turns Feed on too.</p>
+        <p className="mt-2 text-[12px] text-ink-3">Feed shows updates in On the team on Focus. Notify also lists them under the bell and pops up a browser notification.</p>
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
         <span className="w-[160px] text-ink-2">Check every</span>
@@ -435,10 +433,6 @@ export function FeedSettings() {
         </Button>
       </div>
       {checkNow.result && <p className="-mt-2 text-[12px] text-ink-2">{checkNow.result}</p>}
-      <p className="text-[12px] leading-relaxed text-ink-3">
-        With several tabs open, only the one you used last shows the notification. Check now skips the tab you're in, so you can check from Settings here and see it arrive in
-        another tab.
-      </p>
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
         <span className="w-[160px] text-ink-2">Browser notifications</span>
         {perm === 'granted' ? (

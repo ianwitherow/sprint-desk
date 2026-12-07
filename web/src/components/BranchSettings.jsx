@@ -355,7 +355,7 @@ export function BranchSettings({ config, sampleItems = [], onDirty }) {
       <div className="space-y-2 pt-2">
         <div className="text-[12.5px] font-medium text-ink">Guidelines for Claude</div>
         <p className="text-[12px] leading-relaxed text-ink-3">
-          Claude's <Code>branch_name</Code> tool reads these, along with the repo's current branches, before naming a branch. Your text takes priority over the wiki page.
+          Claude reads these before naming a branch. Your text wins over the wiki page.
         </p>
         <WikiPicker value={b.branchWiki} onChange={(branchWiki) => set({ branchWiki })} />
         <textarea

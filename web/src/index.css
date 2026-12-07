@@ -312,6 +312,15 @@ kbd {
 }
 
 /* A slow fade on "live" dots: enough to read as live without drawing the eye. */
+/* "View in tree": the row it brings you to pulses an accent outline, then settles to the normal selection. */
+@keyframes reveal-flash {
+  0%, 45% { box-shadow: inset 0 0 0 2px var(--accent-text); background-color: var(--accent-soft); }
+  100% { box-shadow: inset 0 0 0 2px transparent; }
+}
+.reveal-flash {
+  animation: reveal-flash 2.4s ease-out 1;
+}
+
 @keyframes live-breathe {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.45; }

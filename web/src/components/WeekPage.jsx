@@ -6,7 +6,7 @@ import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quar
 import { cx, load, save, timeAgo } from '../lib/util.js';
 import { groupNodeOf } from '../lib/workitems.js';
 import { hashColor } from './SprintBoard.jsx';
-import { EntryLog } from './EntryLog.jsx';
+import { CopyLastWeek, EntryLog } from './EntryLog.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerButton } from './Time.jsx';
 import { Button, CopyId, IconButton, ItemLink, Tip, Truncate, useApp } from './ui.jsx';
@@ -466,6 +466,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
           </div>
         )}
 
+        <CopyLastWeek week={week} className="mt-5" />
         {mode === 'log' ? (
           <div className="mt-5">
             <EntryLog week={week} lookupItem={lookupItem} dayTarget={target / 5} candidates={sprintItems} />
@@ -599,6 +600,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
           <div className="mt-3 flex items-center gap-3">
             <AddRow
               candidates={sprintItems}
+              lookupItem={lookupItem}
               existingKeys={allRows.map((r) => r.key)}
               onAdd={(row) => addRow.mutate({ week, ...row }, { onError: (e) => toast.error("Couldn't add row", { description: e.message }) })}
               trigger={
@@ -616,7 +618,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
         {isThisWeek && <WorthLogging suggestions={suggestions} onLog={logToday} />}
         <SummaryCard rows={rows} sprint={sprint} week={week} />
         <section className="shadow-card rounded-2xl border border-line bg-raised p-4">
-          <PastWeeks current={week} onPick={(w) => (setWeek(w), setMode('log'), save('weekMode', 'log'))} vertical limit={4} />
+          <PastWeeks current={week} onPick={(w) => (setWeek(w), setMode('log'), save('weekMode', 'log'))} vertical limit={4} lookupItem={lookupItem} />
         </section>
       </aside>
     </div>

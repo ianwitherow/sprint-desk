@@ -10,10 +10,10 @@ import {
 import { cx, load, save } from '../lib/util.js';
 import { useDebounced, useFind } from '../lib/api.js';
 import { isMine, stateInfo } from '../lib/workitems.js';
-import { IconButton, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { IconButton, ItemLink, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerButton } from './Time.jsx';
-import { EntryLog } from './EntryLog.jsx';
+import { CopyLastWeek, EntryLog } from './EntryLog.jsx';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
 
@@ -179,7 +179,7 @@ const RANK = { doing: 0, todo: 1, done: 2, removed: 3 };
  * Picker for adding a row to the week: your sprint items first (pinned, then in progress, then to do), labels
  * you've used, the rest of the sprint, and project-wide matches once you type. Rows already on the week are left out.
  */
-export function AddRow({ candidates, onAdd, trigger, existingKeys = [] }) {
+export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupItem }) {
   const { me, team, types, focusLane } = useApp();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -195,14 +195,21 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [] }) {
     setOpen(false);
     setSearch('');
   };
-  const fresh = candidates.filter((i) => !taken.has(itemKey(i.id)));
+  // Now, then Up next, first: wherever they are, in this sprint or not, and whoever they're assigned to.
+  const byId = new Map(candidates.map((i) => [i.id, i]));
+  const pinned = [...(focusLane || [])]
+    .sort(([, a], [, b]) => (a === 'now' ? 0 : 1) - (b === 'now' ? 0 : 1))
+    .map(([id]) => byId.get(id) || lookupItem?.(id) || { id, title: `#${id}` })
+    .filter((i) => !taken.has(itemKey(i.id)));
+  const pinnedIds = new Set(pinned.map((i) => i.id));
+  const fresh = candidates.filter((i) => !taken.has(itemKey(i.id)) && !pinnedIds.has(i.id));
   const lanePos = (id) => (focusLane?.get(id) === 'now' ? 0 : focusLane?.get(id) === 'next' ? 1 : 2);
   const mine = fresh
     .filter((i) => isMine(me, i.assignedTo))
     .sort((a, b) => lanePos(a.id) - lanePos(b.id) || RANK[stateInfo(types, a).category] - RANK[stateInfo(types, b).category] || a.id - b.id);
   const rest = fresh.filter((i) => !isMine(me, i.assignedTo));
   const sprintIds = new Set(candidates.map((i) => i.id));
-  const outside = (remote.data?.matches || []).filter((m) => !sprintIds.has(m.id) && !taken.has(itemKey(m.id))).slice(0, 10);
+  const outside = (remote.data?.matches || []).filter((m) => !sprintIds.has(m.id) && !pinnedIds.has(m.id) && !taken.has(itemKey(m.id))).slice(0, 10);
   const labels = [...new Map(weeks.flatMap((w) => w.items).filter((i) => i.key.startsWith('label:') && !taken.has(i.key)).map((i) => [i.key, i.title])).entries()];
   const searching = label.length > 0;
   // Typing a label you've used (any case, or its name since a rename) adds that row again rather than a new one.
@@ -261,6 +268,7 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [] }) {
                   )}
                 </Command.Group>
               )}
+              {pinned.length > 0 && <Command.Group heading="Now and Up next">{pinned.map((i) => itemRow(i, 'pinned'))}</Command.Group>}
               {mine.length > 0 && <Command.Group heading="Yours in this sprint">{mine.map((i) => itemRow(i, 'mine'))}</Command.Group>}
               {labels.length > 0 && (
                 <Command.Group heading="Labels you've used">
@@ -344,45 +352,54 @@ function Summary({ rows, iterations, week }) {
   );
 }
 
-export function PastWeeks({ current, onPick, vertical, limit }) {
+export function PastWeeks({ current, onPick, vertical, limit, lookupItem }) {
   const all = useWeeks().data || [];
   const [more, setMore] = useState(false);
   const weeks = limit && !more ? all.slice(0, limit) : all;
   const thisWeek = weekOf();
   const max = Math.max(1, ...all.map((w) => w.total));
   if (!weeks.length) return null;
+  const shown = vertical ? 5 : 2;
   return (
     <div>
       <SectionLabel className="mb-2">History</SectionLabel>
       <div className={cx(vertical ? 'space-y-1.5' : 'flex gap-2 overflow-x-auto pb-1')}>
         {weeks.map((w) => (
-          <button
+          // The card opens its week; the work items in it are links of their own (open, right-click, drag).
+          <div
             key={w.week}
-            type="button"
             onClick={() => onPick(w.week)}
             className={cx(
-              'shrink-0 rounded-xl border px-3 py-2 text-left transition-colors',
+              'shrink-0 cursor-pointer rounded-xl border px-3 py-2 text-left transition-colors',
               vertical ? 'block w-full' : 'w-[200px]',
               w.week === current ? 'border-accent-text/60 bg-accent-soft/40' : 'border-line bg-raised/60 hover:border-line-strong',
             )}
           >
-            <div className="flex items-baseline gap-2">
-              <span className="text-[12.5px] font-medium text-ink">{w.week === thisWeek ? 'This week' : weekLabel(w.week)}</span>
-              <span className="ml-auto font-mono text-[12px] text-ink-2">{fmtHours(w.total)}h</span>
-            </div>
-            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-line">
-              <div className="h-full rounded-full bg-ink-3" style={{ width: `${(w.total / max) * 100}%` }} />
-            </div>
+            <button type="button" onClick={(e) => (e.stopPropagation(), onPick(w.week))} className="block w-full text-left">
+              <span className="flex items-baseline gap-2">
+                <span className="text-[12.5px] font-medium text-ink">{w.week === thisWeek ? 'This week' : w.week === addWeeks(thisWeek, -1) ? 'Last week' : weekLabel(w.week)}</span>
+                <span className="ml-auto font-mono text-[12px] text-ink-2">{fmtHours(w.total)}h</span>
+              </span>
+              <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-line">
+                <span className="block h-full rounded-full bg-ink-3" style={{ width: `${(w.total / max) * 100}%` }} />
+              </span>
+            </button>
             <div className="mt-1.5 space-y-0.5">
-              {w.items.slice(0, vertical ? 5 : 2).map((i) => (
-                <div key={i.key} className="flex gap-1.5 text-[11.5px] text-ink-3">
-                  <Truncate className="min-w-0 flex-1">{i.title}</Truncate>
+              {w.items.slice(0, shown).map((i) => (
+                <div key={i.key} className="flex items-baseline gap-1.5 text-[11.5px] text-ink-3">
+                  {i.id ? (
+                    <ItemLink item={lookupItem?.(i.id) || { id: i.id, title: i.title, type: i.type }} icon={false} className="min-w-0 flex-1">
+                      {i.title}
+                    </ItemLink>
+                  ) : (
+                    <Truncate className="min-w-0 flex-1">{i.title}</Truncate>
+                  )}
                   <span className="shrink-0 font-mono">{fmtHours(i.hours)}</span>
                 </div>
               ))}
-              {w.items.length > (vertical ? 5 : 2) && <div className="text-[11px] text-ink-3">+{w.items.length - (vertical ? 5 : 2)} more</div>}
+              {w.items.length > shown && <div className="text-[11px] text-ink-3">+{w.items.length - shown} more</div>}
             </div>
-          </button>
+          </div>
         ))}
       </div>
       {limit && all.length > limit && (
@@ -537,6 +554,8 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
       <div className="mt-1">
         <AddRow
           candidates={sprintItems}
+          lookupItem={lookupItem}
+          existingKeys={rows.map((r) => r.key)}
           onAdd={(row) => addRow.mutate({ week, ...row }, { onError: (e) => toast.error("Couldn't add row", { description: e.message }) })}
         />
       </div>
@@ -608,10 +627,13 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
       <div className="flex h-full min-h-0 flex-col gap-4">
         {header}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="min-h-0 overflow-y-auto">{mode === 'log' ? <EntryLog week={week} lookupItem={lookupItem} candidates={sprintItems} /> : grid}</div>
+          <div className="min-h-0 overflow-y-auto">
+            <CopyLastWeek week={week} className="mb-4" />
+            {mode === 'log' ? <EntryLog week={week} lookupItem={lookupItem} candidates={sprintItems} /> : grid}
+          </div>
           <div className="min-h-0 space-y-5 overflow-y-auto">
             <Summary rows={rows} iterations={iterations} week={week} />
-            <PastWeeks current={week} onPick={setWeek} vertical />
+            <PastWeeks current={week} onPick={setWeek} vertical lookupItem={lookupItem} />
           </div>
         </div>
       </div>
@@ -620,10 +642,11 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   return (
     <div className="space-y-6 pt-4 pb-6">
       {header}
+      <CopyLastWeek week={week} />
       {mode === 'log' ? <EntryLog week={week} lookupItem={lookupItem} candidates={sprintItems} /> : grid}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
         <Summary rows={rows} iterations={iterations} week={week} />
-        <PastWeeks current={week} onPick={setWeek} vertical limit={4} />
+        <PastWeeks current={week} onPick={setWeek} vertical limit={4} lookupItem={lookupItem} />
       </div>
     </div>
   );

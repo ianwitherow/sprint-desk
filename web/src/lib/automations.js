@@ -23,8 +23,10 @@ export function automations(config) {
     intoNow: a.intoNow || null,
     intoNext: a.intoNext || null,
     leaveNext: a.leaveNext || null,
-    // When Claude starts work on an item (the MCP's start_work): pin it to Now (on unless turned off), start a timer
-    // (off unless turned on). The state rules above still decide what happens to its state.
+    // When Claude starts work on an item (the MCP's start_work): set its state (a rule like the ones above, off unless
+    // set), pin it to Now (on unless turned off), start a timer (off unless turned on). Pinning and the timer still
+    // follow intoNow and timerStart, which leave alone work this already started.
+    claudeStart: a.claudeStart || null,
     claudePin: a.claudePin !== false,
     claudeTimer: a.claudeTimer === true,
   };
@@ -37,7 +39,7 @@ export function ruleStateFor(config, types, target, type) {
   return types?.[type]?.states?.[target] ? target : null;
 }
 
-/** The state `rule` ('timerStart', 'intoNow' or 'intoNext') moves the item to, or null when it leaves it alone. */
+/** The state `rule` ('timerStart', 'intoNow', 'intoNext' or 'claudeStart') moves the item to, or null when it leaves it alone. */
 export function automatedState(config, types, rule, item) {
   const states = types?.[item?.type]?.states;
   const now = states?.[item?.state];

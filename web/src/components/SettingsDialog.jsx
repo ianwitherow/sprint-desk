@@ -79,10 +79,46 @@ function SchemeCard({ scheme, active, dark, onClick }) {
 
 /** The people you work with, shown in the top-bar person picker. Independent of Azure's team membership. */
 const NAME_HELP = {
-  initials: 'A colored circle with their initials. Hover it for the name.',
-  first: 'First names. Two people with the same first name get a last initial (Chris B.), and full names if that matches too.',
-  full: 'Full names. The column is wider, so titles get a little less room.',
+  initials: 'A colored circle with their initials.',
+  first: 'Adds a last initial when two people share a first name (Chris B.).',
+  full: 'Full names, in a wider column.',
 };
+
+const START_VIEWS = [
+  { id: 'last', label: 'Last view' },
+  { id: 'focus', label: 'Focus' },
+  { id: 'board', label: 'Board' },
+  { id: 'sprint', label: 'Tree' },
+  { id: 'week', label: 'Week' },
+];
+
+/** Where a new visit opens (this browser). */
+function StartViewSetting() {
+  const [start, setStart] = useState(() => load('startView', 'last'));
+  const choose = (v) => (setStart(v), save('startView', v));
+  return (
+    <div className="mt-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-[13px] font-medium text-ink">Start on</span>
+        <div role="radiogroup" aria-label="Start on" className="inline-flex rounded-lg border border-line bg-sunken p-0.5">
+          {START_VIEWS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              role="radio"
+              aria-checked={start === v.id}
+              onClick={() => choose(v.id)}
+              className={cx('inline-flex h-7 items-center rounded-md px-3 text-[12.5px] font-medium transition-colors', start === v.id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink')}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="mt-1.5 text-[12px] text-ink-3">For a new tab. Reloading keeps the view you're on.</p>
+    </div>
+  );
+}
 
 /** How the Tree shows who's assigned, previewed with the people in this sprint. */
 function NameSettings() {
@@ -191,7 +227,7 @@ function MyTeam({ config, team, sprintPeople, open }) {
           { heading: `${team || 'Team'} members in Azure DevOps`, items: fromTeam.map(item) },
         ]}
       />
-      <p className="mt-2 text-[12px] text-ink-3">These people appear in the top-bar picker so you can switch to their view of the sprint.</p>
+      <p className="mt-2 text-[12px] text-ink-3">People you can switch to in the top-bar picker.</p>
       <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
         <span>Upcoming sprints in lists</span>
         <select
@@ -205,7 +241,7 @@ function MyTeam({ config, team, sprintPeople, open }) {
           <option value={0}>All</option>
         </select>
         <p className="basis-full text-[12px] text-ink-3">
-          How many future sprints the sprint picker, search and Move to menus offer. Later sprints stay in Azure DevOps and show up as their turn comes.
+          How many future sprints the sprint picker and Move to menus offer.
         </p>
       </div>
     </div>
@@ -249,7 +285,7 @@ function ExtrasSettings({ config, onDirty }) {
   useEffect(() => () => onDirty?.(null), []);
   return (
     <div className="space-y-4 text-[13px]">
-      <p className="text-ink-3">Features some teams use and others don't. Each is off until you turn it on.</p>
+      <p className="text-ink-3">Optional features, off until you turn them on.</p>
       <section className="rounded-xl border border-line px-4 py-3.5">
         <label className="flex cursor-pointer items-start gap-3">
           <input type="checkbox" checked={x.releaseNotes} onChange={(e) => setX({ ...x, releaseNotes: e.target.checked })} className="mt-1 accent-[var(--accent)]" />
@@ -258,8 +294,7 @@ function ExtrasSettings({ config, onDirty }) {
               <Rocket size={14} className="text-ink-3" /> Production release notes
             </span>
             <span className="mt-0.5 block text-ink-3">
-              A composer for the one-line note posted when something reaches production: date, project, what shipped with <code>#</code> work item links, change number and
-              release links, copied as rich text. Opens from the rocket in the top bar.
+              A composer for the note posted when something reaches production. Opens from the rocket in the top bar.
             </span>
           </span>
         </label>
@@ -296,8 +331,7 @@ function TimeSettings({ config }) {
   return (
     <div className="space-y-5 text-[13px]">
       <p className="text-[12.5px] leading-relaxed text-ink-3">
-        A running timer checks in so a forgotten one doesn't log a whole afternoon. When it's due you can keep going, say when you stopped, log a set amount, or switch items.
-        Esc keeps it running and asks again after the same interval.
+        A running timer checks in so a forgotten one doesn't log a whole afternoon.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <span className="w-[160px] text-ink-2">Hours per week</span>
@@ -700,6 +734,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
             )}
           </div>
           <NameSettings />
+          <StartViewSetting />
                 </>
               )}
               {tab === 'team' && (

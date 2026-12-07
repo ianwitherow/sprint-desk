@@ -532,6 +532,8 @@ const routes = [
       });
     },
   ],
+  ["POST", /^\/api\/timesheet\/copy-rows$/, async (req) => timesheet.copyRows(await json(req))],
+  ["POST", /^\/api\/timesheet\/copy-rows\/undo$/, async (req) => timesheet.uncopyRows(await json(req))],
   ["GET", /^\/api\/feed$/, () => feedView()],
   [
     "POST",

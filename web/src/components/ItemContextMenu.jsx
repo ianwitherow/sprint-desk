@@ -1,15 +1,16 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import * as CM from '@radix-ui/react-context-menu';
-import { CalendarCheck, CalendarDays, Check, ChevronRight, Flag, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Square, User, X } from 'lucide-react';
+import { CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Flag, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Square, User, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { useChangeState, useIterations, useSetAssignee, useSetIteration } from '../lib/api.js';
-import { itemKey } from '../lib/time.js';
-import { branchName } from '../lib/util.js';
+import { itemKey, useAddRow, useCopyRows, useWeek, weekOf } from '../lib/time.js';
+import { branchName, displayName } from '../lib/util.js';
 import { stateInfo } from '../lib/workitems.js';
 import { quickStates, workflowColumns } from '../lib/workflow.js';
 import { useTimerControl } from './Time.jsx';
-import { Avatar, useApp } from './ui.jsx';
+import { Avatar, Truncate, useApp } from './ui.jsx';
+import { MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { useChangePriority } from './Priority.jsx';
 import { PRIORITIES } from '../lib/priority.js';
 
@@ -53,6 +54,62 @@ function assignees(app, current) {
   const list = app.me ? [app.me] : [];
   for (const p of [...(app.config.people || []), current]) if (p && !list.some((x) => samePerson(x, p))) list.push(p);
   return list;
+}
+
+/** Assigns an item (null: unassigns), with Undo in the toast. */
+export function useAssign() {
+  const assign = useSetAssignee();
+  // Waits on the request's promise rather than mutate() callbacks: a menu that closes unmounts before they'd run.
+  return (item, person) => {
+    const from = item.assignedTo || null;
+    return assign.mutateAsync({ id: item.id, person }).then(
+      () =>
+        record(
+          person ? `Assigned #${item.id} to ${person.displayName}` : `Unassigned #${item.id}`,
+          { undo: () => assign.mutate({ id: item.id, person: from }), redo: () => assign.mutate({ id: item.id, person }) },
+          { title: person ? `#${item.id} assigned to ${person.displayName}` : `#${item.id} unassigned`, description: `was ${from?.displayName || 'unassigned'}` },
+        ),
+      (e) => toast.error(`Couldn't assign #${item.id}`, { description: e.message }),
+    );
+  };
+}
+
+/** The Assigned field in the item panel: who has it, and a menu to give it to someone else. */
+export function AssigneeMenu({ item }) {
+  const app = useApp();
+  const assign = useAssign();
+  const [open, setOpen] = useState(false);
+  const current = item.assignedTo || null;
+  const pick = (p) => (setOpen(false), assign(item, p));
+  return (
+    <MenuPopover
+      open={open}
+      onOpenChange={setOpen}
+      heading="Assign to"
+      trigger={
+        <button
+          type="button"
+          aria-label={`Assigned: ${current ? displayName(current.displayName) : 'nobody'}. Change`}
+          className="group/as -ml-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-line/70 data-[state=open]:bg-line/70"
+        >
+          <Avatar person={current} size={20} />
+          <Truncate>{displayName(current?.displayName) || 'Unassigned'}</Truncate>
+          <ChevronDown size={12} className="shrink-0 text-ink-3 opacity-50 transition-opacity group-hover/as:opacity-100 group-data-[state=open]/as:opacity-100" />
+        </button>
+      }
+    >
+      {assignees(app, current).map((p) => (
+        <MenuItem key={p.uniqueName || p.id} icon={<Avatar person={p} size={18} ring={false} />} checked={samePerson(current, p)} disabled={samePerson(current, p)} onClick={() => pick(p)}>
+          {displayName(p.displayName)}
+          {samePerson(p, app.me) && <span className="text-ink-3"> (you)</span>}
+        </MenuItem>
+      ))}
+      <div className="mx-1 my-1 h-px bg-line" />
+      <MenuItem icon={<Avatar person={null} size={18} />} checked={!current} disabled={!current} onClick={() => pick(null)}>
+        Unassigned
+      </MenuItem>
+    </MenuPopover>
+  );
 }
 
 /** current: the item's assignee (null when unassigned), or undefined for several items with mixed assignees. */
@@ -202,7 +259,7 @@ function MenuBody({ item, app, origin }) {
   const timer = useTimerControl();
   const changeState = useChangeState();
   const move = useSetIteration();
-  const assign = useSetAssignee();
+  const assign = useAssign();
   const changePriority = useChangePriority();
   const iterations = useIterations(team).data || [];
   const current = iterations.find((i) => i.timeFrame === 'current');
@@ -211,6 +268,24 @@ function MenuBody({ item, app, origin }) {
   const covered = !lane && focusInherited.get(item.id);
   const key = itemKey(item.id);
   const running = timer?.isRunning(key);
+  // This week's timesheet, for "Add to timesheet" when the item has no row there yet.
+  const week = weekOf();
+  const weekRows = useWeek(week).data?.rows;
+  const onSheet = !weekRows || weekRows.some((r) => r.key === key);
+  const addRow = useAddRow();
+  const { undo: removeEmpty } = useCopyRows();
+  const meta = { kind: 'item', id: item.id, title: item.title, type: item.type };
+  const addToSheet = () =>
+    addRow.mutateAsync({ week, key, meta }).then(
+      () =>
+        record(
+          `Added #${item.id} to the timesheet`,
+          // Undo takes the row off only while it's still empty.
+          { undo: () => removeEmpty.mutate({ week, keys: [key] }), redo: () => addRow.mutate({ week, key, meta }) },
+          { title: `#${item.id} added to this week's timesheet`, description: item.title },
+        ),
+      (e) => toast.error(`Couldn't add #${item.id}`, { description: e.message }),
+    );
   const states = item.state ? quickStates(workflowColumns(config, types), types, item.type) : [];
   const url = item.url || `${location.origin}/#item=${item.id}`;
 
@@ -232,18 +307,7 @@ function MenuBody({ item, app, origin }) {
       (e) => toast.error(`Couldn't move #${item.id}`, { description: e.message }),
     );
   };
-  const changeAssignee = (person) => {
-    const from = item.assignedTo || null;
-    assign.mutateAsync({ id: item.id, person }).then(
-      () =>
-        record(
-          person ? `Assigned #${item.id} to ${person.displayName}` : `Unassigned #${item.id}`,
-          { undo: () => assign.mutate({ id: item.id, person: from }), redo: () => assign.mutate({ id: item.id, person }) },
-          { title: person ? `#${item.id} assigned to ${person.displayName}` : `#${item.id} unassigned`, description: `was ${from?.displayName || 'unassigned'}` },
-        ),
-      (e) => toast.error(`Couldn't assign #${item.id}`, { description: e.message }),
-    );
-  };
+  const changeAssignee = (person) => assign(item, person);
 
   return (
     <>
@@ -256,6 +320,11 @@ function MenuBody({ item, app, origin }) {
       {item.url && (
         <Item icon={ExternalLink} onSelect={() => window.open(item.url, '_blank', 'noopener')}>
           Open in Azure DevOps
+        </Item>
+      )}
+      {app.showInTree && !(app.view === 'sprint' && app.inTree?.(item.id)) && (
+        <Item icon={ListTree} onSelect={() => app.showInTree(item.id)}>
+          View in tree
         </Item>
       )}
       <Sep />
@@ -290,6 +359,11 @@ function MenuBody({ item, app, origin }) {
       {timer && running && (
         <Item icon={Pause} onSelect={() => timer.pauseTimer()}>
           Pause timer
+        </Item>
+      )}
+      {!onSheet && (
+        <Item icon={CalendarPlus} onSelect={addToSheet}>
+          Add to timesheet
         </Item>
       )}
       <Sep />

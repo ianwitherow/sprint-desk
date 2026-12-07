@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, File, FileText, Folder, GitBranch, Hash, Link2, Loader2, Maximize2, MessageSquare, Minimize2, Paperclip, Pin, PinOff, Presentation, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useAttach, useWorkItem } from '../lib/api.js';
 import { branchName, cx, displayName, fmtSize, sanitize, timeAgo } from '../lib/util.js';
 import { Avatar, Button, CopyId, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { attachmentFile, fileIcon, imageFile, openPreview, previewClick } from './Preview.jsx';
-import { ItemContextMenu } from './ItemContextMenu.jsx';
+import { AssigneeMenu, ItemContextMenu } from './ItemContextMenu.jsx';
+import { dragItem } from '../lib/drag.js';
 import { IterationMenu, MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { PriorityMenu } from './Priority.jsx';
 import { StateMenu } from './StateMenu.jsx';
@@ -298,6 +299,7 @@ function Body({ item, onOpen }) {
   const familyHours = logTargets.reduce((a, t) => a + (weekTotals.get(t.key) || 0), 0);
   const branch = branchName(config, item);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [laneOpen, setLaneOpen] = useState(false);
   const copy = async (text, label) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -308,7 +310,7 @@ function Body({ item, onOpen }) {
   };
   const meta = [
     ['State', <StateMenu item={item} showChevron />],
-    ['Assigned', <span className="flex min-w-0 items-center gap-2"><Avatar person={item.assignedTo} size={20} /><Truncate className="">{displayName(item.assignedTo?.displayName) || 'Unassigned'}</Truncate></span>],
+    ['Assigned', <AssigneeMenu item={item} />],
     ['Iteration', <IterationMenu item={item} />],
     item.effort != null && ['Effort', item.effort],
     item.remainingWork != null && ['Remaining', `${item.remainingWork}h`],
@@ -320,9 +322,19 @@ function Body({ item, onOpen }) {
 
   return (
     <>
-      <div className="flex items-center gap-2 text-[12px] font-medium text-ink-3">
-        <TypeIcon type={item.type} size={12} />
-        <span>{item.type}</span>
+      <div className="flex items-center gap-1 text-[12px] font-medium text-ink-3">
+        {/* The handle for dragging the item out (onto Now, Up next, a sprint), so the title stays selectable. */}
+        <Tip content="Drag onto Now, Up next or a sprint">
+          <span
+            draggable
+            onDragStart={(e) => dragItem(e, item.id, 'link')}
+            className="group/drag -ml-1.5 inline-flex cursor-grab items-center gap-1.5 rounded-md py-0.5 pr-1 pl-1.5 hover:bg-hover active:cursor-grabbing"
+          >
+            <TypeIcon type={item.type} size={12} />
+            <span>{item.type}</span>
+            <GripVertical size={12} className="opacity-0 transition-opacity group-hover/drag:opacity-100" />
+          </span>
+        </Tip>
         <CopyId id={item.id} />
       </div>
       <h2 className="mt-2 font-display text-[28px] font-medium leading-[1.15] tracking-[-0.015em] text-ink [font-variation-settings:'opsz'_72]">{item.title}</h2>
@@ -373,6 +385,25 @@ function Body({ item, onOpen }) {
               <Pin size={13} /> Covered by pinned #{cover.root}
             </span>
           </Tip>
+        ) : lane === 'next' ? (
+          // Queued: one control that says so, with moving it to Now or taking it out in its menu.
+          <MenuPopover
+            open={laneOpen}
+            onOpenChange={setLaneOpen}
+            heading="Up next"
+            trigger={
+              <Button className="!border-accent-text/50 !bg-accent-soft !text-accent-text">
+                <Hourglass size={13} /> Up next <ChevronDown size={13} className="-mr-0.5" />
+              </Button>
+            }
+          >
+            <MenuItem icon={<Pin size={15} className="shrink-0 text-ink-3" />} onClick={() => (setLaneOpen(false), pin(item.id, 'now'))}>
+              Move to Now
+            </MenuItem>
+            <MenuItem icon={<X size={15} className="shrink-0 text-ink-3" />} onClick={() => (setLaneOpen(false), unpin(item.id))}>
+              Take it out of Up next
+            </MenuItem>
+          </MenuPopover>
         ) : (
         <Tip content={lane === 'now' ? 'Remove from your Now lane' : 'Pin to your Now lane (only visible to you)'}>
           <Button
@@ -506,6 +537,20 @@ export function DetailSheet({ id, onClose, onOpen, onStep, full, onToggleFull })
                 </span>
               ))}
             </nav>
+            {item && (
+              <ItemContextMenu item={item}>
+                <IconButton
+                  label="More actions"
+                  // Opens the right-click menu under the button, so the panel has every item action.
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    e.currentTarget.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left, clientY: r.bottom + 4 }));
+                  }}
+                >
+                  <MoreHorizontal size={16} />
+                </IconButton>
+              </ItemContextMenu>
+            )}
             <IconButton label={full ? 'Exit full screen (f)' : 'Full screen (f)'} onClick={onToggleFull}>
               {full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </IconButton>

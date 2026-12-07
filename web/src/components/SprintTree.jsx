@@ -237,7 +237,7 @@ function RowCheck({ item, checked, onCheck }) {
   );
 }
 
-const Row = memo(function Row({ row, index, selected, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
+const Row = memo(function Row({ row, index, selected, flash, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
   const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx, nameStyle } = useApp();
   const { item, depth, hasKids, open, dim } = row;
   const lane = focusLane?.get(item.id);
@@ -272,6 +272,7 @@ const Row = memo(function Row({ row, index, selected, checked, inside, onSelect,
         index < 20 && 'animate-rise',
         selected ? 'bg-select' : checked ? 'bg-accent-soft/70 hover:bg-accent-soft' : 'hover:bg-hover',
         dim && !selected && !checked && 'opacity-55 hover:opacity-100',
+        flash && 'reveal-flash',
       )}
       style={index < 20 ? { animationDelay: `${index * 10}ms` } : undefined}
     >
@@ -401,12 +402,16 @@ function ColumnHeader({ treeTop, onTreeTop, anyFolded, onExpandAll, onCollapseAl
   );
 }
 
-export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow, header }) {
+export function SprintTree({ rows, loading, selectedId, flashId, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow, header }) {
   const ref = useRef(null);
   const hasRows = rows.length > 0;
   useEffect(() => {
     ref.current?.querySelector(`[data-id="${selectedId}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selectedId, hasRows, loading]);
+  // A row shown by "View in tree" comes into the middle of the view.
+  useEffect(() => {
+    if (flashId) ref.current?.querySelector(`[data-id="${flashId}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [flashId]);
 
   if (loading) {
     return (
@@ -443,6 +448,7 @@ export function SprintTree({ rows, loading, selectedId, onSelect, onOpen, onTogg
               row={row}
               index={i}
               selected={row.item.id === selectedId}
+              flash={row.item.id === flashId}
               checked={!!checked?.has(row.item.id)}
               inside={checkedInside?.get(row.item.id) || 0}
               onCheck={onCheck}

@@ -56,6 +56,33 @@ const hashId = () => Number(location.hash.match(/^#item=(\d+)$/)?.[1]) || null;
 // ?view=focus|board|tree|week[-full] &team= &sprint=<name, when not the current one> &column=<workflow column> #item=<id>
 const VIEW_PARAM = { sprint: 'tree', board: 'board', focus: 'focus', week: 'week' };
 const parseView = (v) => (v === 'tree' || v === 'sprint' ? 'sprint' : v?.startsWith('week') ? 'week' : ['board', 'focus'].includes(v) ? v : null);
+/** Whose work the sprint view shows, from its key: 'all', 'unassigned', 'me', or a teammate's id. */
+function scopeFrom(key, people, me) {
+  if (key === 'all') return { kind: 'all', label: 'Everyone' };
+  // hidden: how the tree describes children this filter hides ("2 more not assigned to you").
+  if (key === 'unassigned') return { kind: 'unassigned', label: 'Unassigned', hidden: 'assigned to someone' };
+  const p = key !== 'me' && people.find((x) => x.id === key);
+  if (p) {
+    const first = displayName(p.displayName).split(' ')[0];
+    return { kind: 'person', person: p, label: `${first}'s work`, hidden: `not assigned to ${first}` };
+  }
+  return { kind: 'person', person: me, label: 'Your work', hidden: 'not assigned to you' };
+}
+const NO_FOLDS = new Set();
+// What "View in tree" says it turned off.
+const FILTER_NAMES = { text: 'the text filter', group: 'the feature filter', column: 'the status filter', needsDrive: 'Drive files to attach', hideNice: 'Hide nice-to-haves', hideDone: 'Hide done' };
+
+/**
+ * The view a visit starts on when the URL doesn't name one: the last one, or the one set in Settings > Appearance. That
+ * setting is only for fresh visits (a new tab, typing the address); a reload or Back keeps the last view.
+ */
+function startingView() {
+  const last = load('view', 'sprint');
+  const start = load('startView', 'last');
+  const fresh = performance.getEntriesByType?.('navigation')[0]?.type === 'navigate';
+  return (fresh && start !== 'last' && parseView(start)) || last;
+}
+
 function readUrl() {
   const q = new URLSearchParams(location.search);
   // The Tree's status filter: workflow column indexes, comma-separated ("1,2"; a single one from older links works too).
@@ -269,17 +296,7 @@ export function App() {
 
   const me = config?.me;
   const people = config?.people || EMPTY_PEOPLE;
-  const scope = useMemo(() => {
-    if (scopeKey === 'all') return { kind: 'all', label: 'Everyone' };
-    // hidden: how the tree describes children this filter hides ("2 more not assigned to you").
-    if (scopeKey === 'unassigned') return { kind: 'unassigned', label: 'Unassigned', hidden: 'assigned to someone' };
-    const p = scopeKey !== 'me' && people.find((x) => x.id === scopeKey);
-    if (p) {
-      const first = displayName(p.displayName).split(' ')[0];
-      return { kind: 'person', person: p, label: `${first}'s work`, hidden: `not assigned to ${first}` };
-    }
-    return { kind: 'person', person: me, label: 'Your work', hidden: 'not assigned to you' };
-  }, [scopeKey, people, me]);
+  const scope = useMemo(() => scopeFrom(scopeKey, people, me), [scopeKey, people, me]);
   // Parents whose filtered-out children are shown anyway (dimmed). Starts over whenever the person filter changes.
   const [revealed, setRevealed] = useState(() => new Set());
   const toggleReveal = useCallback(
@@ -699,7 +716,7 @@ export function App() {
   const sessions = useSessions(ready).data;
   const sessionsIdx = useMemo(() => sessionsByItem(sessions), [sessions]);
   const [releaseOpen, setReleaseOpen] = useState(() => new URLSearchParams(location.search).has('release-note'));
-  const [view, setView] = useState(() => parseView(urlView) || load('view', 'sprint'));
+  const [view, setView] = useState(() => parseView(urlView) || startingView());
   niceKey.current = view === 'board' ? 'board' : iterationId === 'backlog' ? 'backlog' : 'tree';
   viewSig.current = `${team}|${view}|${iterationId}`;
   // Switching views brings back that view's Hide nice-to-haves; with Priority off it never applies.
@@ -747,6 +764,75 @@ export function App() {
     setView(v);
     save('view', v);
   }, []);
+
+  // "View in tree": the Tree, on the item's sprint, with only the filters that hide it turned off, its parents open,
+  // and its row selected and flashed.
+  const [reveal, setReveal] = useState(null);
+  const [flashId, setFlashId] = useState(null);
+  const treeIds = useRef(new Set());
+  treeIds.current = new Set(rows.map((r) => r.item.id));
+  const showInTree = useCallback(
+    async (id) => {
+      let target = iterationId;
+      if (!byId.has(id)) {
+        let path;
+        try {
+          path = (qc.getQueryData(['workitem', id]) || (await qc.fetchQuery({ queryKey: ['workitem', id], queryFn: () => api(`/api/workitem/${id}`), staleTime: 60000 })))?.iterationPath;
+        } catch (e) {
+          return void toast.error(`Couldn't find #${id}`, { description: e.message });
+        }
+        const p = path?.toLowerCase();
+        target = iterations.find((i) => i.path && i.path.toLowerCase() === p)?.id || 'backlog';
+      }
+      closeItem();
+      switchView('sprint');
+      setIterationId(target);
+      setReveal({ id, iterationId: target });
+    },
+    [byId, iterationId, iterations, qc, closeItem, switchView],
+  );
+  useEffect(() => {
+    if (!reveal || view !== 'sprint' || iterationId !== reveal.iterationId || !sprintQ.data || (sprintQ.isFetching && !byId.has(reveal.id))) return;
+    const { id } = reveal;
+    setReveal(null);
+    const item = byId.get(id);
+    if (!item) return void toast(`#${id} isn't in ${iteration?.name || 'this sprint'}`);
+    const columns = workflowColumns(config, types);
+    const now = { text: filters.text, group: filters.group, column: filters.column, needsDrive: filters.needsDrive, hideNice: !!filters.hideNice, hideDone: filters.hideDone, scope: scopeKey, top: treeTop };
+    const open = { text: '', group: null, column: null, needsDrive: false, hideNice: false, hideDone: false, scope: 'all', top: 'epic' };
+    const ancestors = [];
+    for (let p = byId.get(item.parentId); p; p = byId.get(p.parentId)) ancestors.push(p.id);
+    const shows = (c, shown = revealed) =>
+      visibleRows(items, { types, scope: scopeFrom(c.scope, people, me), filters: c, collapsed: NO_FOLDS, revealed: shown, top: c.top, columns }).some((r) => r.item.id === id);
+    if (!shows(open)) return void toast(`#${id} can't show in the tree here`);
+    // Put back every filter that still lets it show, so only the ones hiding it stay off. Whose work stays as it is
+    // when showing the item dimmed under its parent is enough.
+    let keep = open;
+    let showUnder = null;
+    for (const k of Object.keys(now)) {
+      const next = { ...keep, [k]: now[k] };
+      if (shows(next)) keep = next;
+      else if (k === 'scope' && shows(next, new Set([...revealed, ...ancestors]))) (keep = next), (showUnder = ancestors);
+    }
+    const off = Object.keys(FILTER_NAMES).filter((k) => keep[k] !== now[k]);
+    for (const k of off) setFilter(k, keep[k]);
+    const notes = off.length ? [`Turned off ${off.map((k) => FILTER_NAMES[k]).join(', ')}`] : [];
+    if (keep.scope !== scopeKey) (changeScope(keep.scope), notes.push("Showing everyone's work"));
+    if (keep.top !== treeTop) (setTreeTop(keep.top), notes.push(`The tree starts at ${TREE_TOPS.find((t) => t.id === keep.top)?.label}`));
+    if (showUnder) setRevealed((r) => new Set([...r, ...showUnder]));
+    // Open its parents.
+    const shut = (set) => new Set([...set].filter((x) => !ancestors.includes(x)));
+    setSavedCollapsed((c) => {
+      const next = shut(c);
+      save('collapsed', [...next]);
+      return next;
+    });
+    setFilterCollapsed(shut);
+    setSelectedId(id);
+    setFlashId(id);
+    setTimeout(() => setFlashId((f) => (f === id ? null : f)), 2600);
+    if (notes.length) toast(`Showing #${id}`, { description: notes.join('. ') });
+  }, [reveal, view, iterationId, sprintQ.data, sprintQ.isFetching, byId]);
   const toggleWeekFull = useCallback(() => {
     setWeekFull((f) => {
       save('weekFull', !f);
@@ -1093,9 +1179,10 @@ export function App() {
   // Dated sprints by path, so a row that's only here as a parent can say which sprint it's scheduled in.
   const sprintByPath = useMemo(() => new Map(iterations.filter((i) => i.startDate).map((i) => [i.path, i])), [iterations]);
   const childTypes = useChildTypes(team).data;
+  const inTree = useCallback((id) => treeIds.current.has(id), []);
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople }),
-    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree }),
+    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
@@ -1447,6 +1534,7 @@ export function App() {
                   loading={!sprintQ.data}
                   hasItems={items.length > 0}
                   selectedId={selectedId}
+                  flashId={flashId}
                   onSelect={setSelectedId}
                   onOpen={openItem}
                   onToggle={toggle}

@@ -1,10 +1,10 @@
 import { Fragment, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Command } from 'cmdk';
-import { CalendarClock, Check, ChevronRight, Grid3x3, History, Plus, Search, Tag, Timer, Trash2, Zap } from 'lucide-react';
+import { CalendarClock, Check, ChevronRight, Copy, Grid3x3, History, Plus, Search, Tag, Timer, Trash2, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
-import { DAY_LABELS, DAYS, dayDate, fmtHours, itemKey, labelKey, slotOf, useAdjust, useEntries, useEntryActions, useWeek, useWeeks, weekOf } from '../lib/time.js';
+import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, itemKey, labelKey, slotOf, useAdjust, useCopyRows, useEntries, useEntryActions, useWeek, useWeeks, weekOf } from '../lib/time.js';
 import { useDebounced, useFind } from '../lib/api.js';
 import { cx } from '../lib/util.js';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
@@ -20,6 +20,7 @@ export const SOURCES = {
   earlier: { label: 'Earlier', icon: History, tip: 'Logged before individual entries were kept' },
 };
 const QUICK = [0.25, 0.5, 1, 2, 4];
+const ENTRY_DRAG = 'application/x-sprintdesk-entries';
 const clock = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 /** "9:30-10:44 AM", or "8:00 AM-12:00 PM" when the range crosses noon. */
 export function range(a, b) {
@@ -247,6 +248,11 @@ function LogForm({ day, week, candidates, lookupItem, onCancel }) {
     push(asItem(find(id) || { id, title: r.meta?.title, type: r.meta?.type }, loggedText(r.key)));
   }
   for (const id of lane('next')) find(id) && push(asItem(find(id), ['Up next', loggedText(itemKey(id))].filter(Boolean).join(' · ')));
+  // Rows on the week with nothing logged yet (added in the grid, or copied from an earlier week).
+  for (const r of rows.filter((r) => !r.total && r.key.startsWith('wi:'))) {
+    const id = Number(r.key.slice(3));
+    push(asItem(find(id) || { id, title: r.meta?.title, type: r.meta?.type }, 'On this week'));
+  }
   // Labels: this week's, then ones used before.
   const labels = new Map();
   const asLabel = (key, label, why) => ({ key, label: true, title: label, why });
@@ -419,11 +425,54 @@ function LogForm({ day, week, candidates, lookupItem, onCancel }) {
   );
 }
 
+/** On a week with no rows yet: start it with the items the last week with hours had, without the hours. */
+export function CopyLastWeek({ week, className }) {
+  const rows = useWeek(week).data?.rows;
+  const weeks = useWeeks().data || [];
+  const { copy, undo } = useCopyRows();
+  const from = weeks.filter((w) => w.week < week && w.items.length).sort((a, b) => b.week.localeCompare(a.week))[0];
+  if (!rows || rows.length || !from) return null;
+  const n = from.items.length;
+  const name = from.week === addWeeks(week, -1) ? 'last week' : `the week of ${dayDate(from.week, 'mon').toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+  const run = () =>
+    copy.mutate(
+      { week, from: from.week },
+      {
+        onSuccess: (r) =>
+          record(
+            `Copied ${r.added.length} items`,
+            { undo: () => undo.mutate({ week, keys: r.added }), redo: () => copy.mutate({ week, from: from.week }) },
+            { title: `Added ${r.added.length === 1 ? 'an item' : `${r.added.length} items`} from ${name}`, description: 'No hours yet' },
+          ),
+        onError: (err) => toast.error("Couldn't copy the items", { description: err.message }),
+      },
+    );
+  return (
+    <div className={cx('flex flex-wrap items-center gap-3 rounded-xl border border-accent-text/40 bg-accent-soft/60 px-4 py-3', className)}>
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
+        <Copy size={16} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13.5px] font-medium text-ink">Nothing on this week yet</span>
+        <span className="mt-0.5 block text-[12px] text-ink-3">{n === 1 ? '1 row' : `${n} rows`}</span>
+      </span>
+      <Tip content={from.items.map((i) => i.title).join(', ')}>
+        <Button variant="primary" onClick={run} disabled={copy.isPending}>
+          <Copy size={14} /> Copy items from {name}
+        </Button>
+      </Tip>
+    </div>
+  );
+}
+
 /** Every logged entry in a week, by day: when, how, how much, a note, and a way to log more to each day. */
 export function EntryLog({ week, lookupItem, dayTarget = 8, candidates = [] }) {
   const q = useEntries(week);
-  const { note, hours: setHours, remove, restore } = useEntryActions();
+  const { note, hours: setHours, remove, restore, update } = useEntryActions();
   const [editing, setEditing] = useState(null);
+  // Dragging entries to another day: { ids, from }, and the day it's over.
+  const [drag, setDrag] = useState(null);
+  const [over, setOver] = useState(null);
   const [logDay, setLogDay] = useState(null);
   // Runs of entries for the same item, expanded ("slot:first entry id"); they start folded.
   const [expanded, setExpanded] = useState(() => new Set());
@@ -431,7 +480,8 @@ export function EntryLog({ week, lookupItem, dayTarget = 8, candidates = [] }) {
   const isThisWeek = week === weekOf();
   const todayIdx = isThisWeek ? DAYS.indexOf(slotOf()) : week < weekOf() ? 99 : -1;
   const slotOfEntry = (e) => e.changes.find((c) => c.week === week)?.slot || 'any';
-  const showWeekend = entries.some((e) => ['sat', 'sun'].includes(slotOfEntry(e)));
+  // The weekend shows while dragging, so an entry can go there too.
+  const showWeekend = !!drag || entries.some((e) => ['sat', 'sun'].includes(slotOfEntry(e)));
   const days = [...DAYS.slice(0, 5), ...(showWeekend ? ['sat', 'sun'] : []), ...(entries.some((e) => slotOfEntry(e) === 'any') ? ['any'] : [])];
 
   const del = (e) =>
@@ -458,6 +508,50 @@ export function EntryLog({ week, lookupItem, dayTarget = 8, candidates = [] }) {
       );
   };
 
+  // Drag an entry (or a folded run of them) onto another day, for time logged on the wrong one.
+  const movable = (list) => list.filter((e) => e.source !== 'earlier');
+  const dragProps = (list, from) =>
+    movable(list).length
+      ? {
+          draggable: true,
+          onDragStart: (ev) => {
+            const ids = movable(list).map((e) => e.id);
+            ev.dataTransfer.effectAllowed = 'move';
+            ev.dataTransfer.setData(ENTRY_DRAG, JSON.stringify(ids));
+            ev.dataTransfer.setDragImage(ev.currentTarget, 24, 16);
+            setDrag({ ids, from });
+          },
+          onDragEnd: () => (setDrag(null), setOver(null)),
+        }
+      : {};
+  const moveTo = (to) => {
+    const d = drag;
+    setDrag(null);
+    setOver(null);
+    if (!d || to === d.from) return;
+    const list = entries.filter((e) => d.ids.includes(e.id));
+    const go = (day) => Promise.all(list.map((e) => update.mutateAsync({ id: e.id, day })));
+    const hours = fmtHours(list.reduce((a, e) => a + e.hours, 0));
+    go(to).then(
+      () => record(`Moved ${hours}h to ${DAY_LABELS[to]}`, { undo: () => go(d.from), redo: () => go(to) }, { title: `Moved ${hours}h from ${DAY_LABELS[d.from]} to ${DAY_LABELS[to]}` }),
+      (err) => toast.error("Couldn't move it", { description: err.message }),
+    );
+  };
+  // Days take a drop from another day; Any day only shows entries that already have no day.
+  const dropProps = (slot) =>
+    drag && slot !== 'any' && slot !== drag.from
+      ? {
+          onDragOver: (ev) => {
+            if (!ev.dataTransfer.types.includes(ENTRY_DRAG)) return;
+            ev.preventDefault();
+            ev.dataTransfer.dropEffect = 'move';
+            if (over !== slot) setOver(slot);
+          },
+          onDragLeave: (ev) => !ev.currentTarget.contains(ev.relatedTarget) && setOver((o) => (o === slot ? null : o)),
+          onDrop: (ev) => (ev.preventDefault(), moveTo(slot)),
+        }
+      : {};
+
   // One entry's row; nested: inside an expanded run of entries for the same item.
   const entryRow = (e, nested) => {
     const src = SOURCES[e.source] || SOURCES.quick;
@@ -466,7 +560,14 @@ export function EntryLog({ week, lookupItem, dayTarget = 8, candidates = [] }) {
     // A timer's range is when you worked; for other entries the logging time is only in the tooltip.
     const when = e.start ? range(e.start, e.end) : null;
     const row = (
-      <li className={cx('group relative flex items-start gap-3 rounded-lg px-2 py-2 hover:bg-hover', nested && 'before:absolute before:top-0 before:bottom-0 before:left-[13px] before:w-px before:bg-line')}>
+      <li
+        {...dragProps([e], slotOfEntry(e))}
+        className={cx(
+          'group relative flex items-start gap-3 rounded-lg px-2 py-2 hover:bg-hover',
+          nested && 'before:absolute before:top-0 before:bottom-0 before:left-[13px] before:w-px before:bg-line',
+          drag?.ids.includes(e.id) && 'opacity-40',
+        )}
+      >
         {e.source === 'earlier' ? (
           <Tip content={src.tip}>
             <div className={cx('flex w-[150px] shrink-0 items-center gap-1 pt-0.5 text-[11.5px] text-ink-3', nested && 'pl-5')}>
@@ -561,11 +662,16 @@ export function EntryLog({ week, lookupItem, dayTarget = 8, candidates = [] }) {
         const isToday = isThisWeek && slot === slotOf();
         const future = slot !== 'any' && di > todayIdx;
         return (
-          <section key={slot}>
+          <section
+            key={slot}
+            {...dropProps(slot)}
+            className={cx('rounded-xl transition-colors', over === slot && 'bg-accent-soft/50 outline-2 outline-offset-4 outline-accent-text/50 outline-dashed')}
+          >
             <div className={cx('flex items-center gap-3 border-b pb-2', isToday ? 'border-accent-text/50' : 'border-line')}>
               <div className="flex items-baseline gap-2">
                 <h3 className={cx('font-display text-[22px] leading-none font-medium', future ? 'text-ink-3' : 'text-ink')}>{slot === 'any' ? 'Any day' : DAY_LABELS[slot]}</h3>
                 {slot !== 'any' && <span className="text-[12px] text-ink-3">{dayDate(week, slot).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>}
+                {over === slot && <span className="text-[12px] font-medium text-accent-text">Drop to move it here</span>}
               </div>
               {isToday && <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.1em] text-accent-text uppercase">Today</span>}
               {total > 0 && (
@@ -597,7 +703,8 @@ export function EntryLog({ week, lookupItem, dayTarget = 8, candidates = [] }) {
                   const notes = run.map((e) => e.note).filter(Boolean);
                   const summary = (
                     <li
-                      className="group flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-hover"
+                      {...dragProps(run, slot)}
+                      className={cx('group flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-hover', run.some((e) => drag?.ids.includes(e.id)) && 'opacity-40')}
                       onClick={(ev) => !ev.target.closest('button, a, input') && toggle()}
                     >
                       <button type="button" aria-expanded={open} onClick={toggle} className="w-[150px] shrink-0 pt-0.5 text-left">

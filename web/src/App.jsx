@@ -1219,19 +1219,22 @@ export function App() {
   const childTypes = useChildTypes(team).data;
   // Dropping tree rows onto another row moves them under it, when the team's backlog takes that type there.
   const setParent = useSetParent();
-  const canAdopt = useCallback(
-    (parent) => {
-      if (!treeDragIds?.length || !childTypes) return false;
-      const allowed = childTypes[parent.type] || [];
-      let moves = 0;
-      for (const x of treeDragIds) {
-        const it = byId.get(x);
-        if (!it || !allowed.includes(it.type)) return false;
+  // Where the dragged rows go when dropped on `row`: under the row itself, or else under the nearest parent above it that
+  // takes them, so dropping among a group's items puts them alongside those items. Null when nothing would move.
+  const adoptTarget = useCallback(
+    (row) => {
+      if (!treeDragIds?.length || !childTypes) return null;
+      const dragged = treeDragIds.map((x) => byId.get(x));
+      if (dragged.some((it) => !it)) return null;
+      const fits = (parent) => {
+        const allowed = childTypes[parent.type] || [];
+        if (!dragged.every((it) => allowed.includes(it.type))) return false;
         // Not under itself or anything below it.
-        for (let p = parent; p; p = byId.get(p.parentId)) if (p.id === x) return false;
-        if (it.parentId !== parent.id) moves++;
-      }
-      return moves > 0;
+        for (let p = parent; p; p = byId.get(p.parentId)) if (treeDragIds.includes(p.id)) return false;
+        return true;
+      };
+      for (let p = row; p; p = byId.get(p.parentId)) if (fits(p)) return dragged.some((it) => it.parentId !== p.id) ? p : null;
+      return null;
     },
     [treeDragIds, childTypes, byId],
   );
@@ -1617,7 +1620,7 @@ export function App() {
                   hasItems={items.length > 0}
                   selectedId={selectedId}
                   flashId={flashId}
-                  adopt={treeDragIds ? { can: canAdopt, drop: adopt } : null}
+                  adopt={treeDragIds ? { target: adoptTarget, drop: adopt } : null}
                   onSelect={setSelectedId}
                   onOpen={openItem}
                   onToggle={toggle}

@@ -238,7 +238,7 @@ function RowCheck({ item, checked, onCheck }) {
   );
 }
 
-const Row = memo(function Row({ row, index, selected, flash, adoptOk, adoptOver, onAdoptOver, onAdopt, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
+const Row = memo(function Row({ row, index, selected, flash, adoptTo, adoptMark, onAdoptOver, onAdoptLeave, onAdopt, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
   const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx, nameStyle } = useApp();
   const { item, depth, hasKids, open, dim } = row;
   const lane = focusLane?.get(item.id);
@@ -258,18 +258,19 @@ const Row = memo(function Row({ row, index, selected, flash, adoptOk, adoptOver,
       onMouseEnter={() => treeHover.enter(item.id)}
       onMouseLeave={treeHover.leave}
       onDragStart={(e) => (onDragRow ? onDragRow(e, item.id) : dragItem(e, item.id, 'tree'))}
-      // While other rows are dragged: a row that can be their parent takes them.
+      // While other rows are dragged: dropping here moves them under this row, or under the parent above it that takes them.
+      onDragEnter={adoptTo ? () => onAdoptOver(item.id) : undefined}
       onDragOver={
-        adoptOk
+        adoptTo
           ? (e) => {
               e.preventDefault();
               e.dataTransfer.dropEffect = 'move';
-              if (!adoptOver) onAdoptOver(item.id);
+              onAdoptOver(item.id);
             }
           : undefined
       }
-      onDragLeave={adoptOk ? (e) => !e.currentTarget.contains(e.relatedTarget) && onAdoptOver(null) : undefined}
-      onDrop={adoptOk ? (e) => (e.preventDefault(), onAdoptOver(null), onAdopt(item)) : undefined}
+      onDragLeave={adoptTo ? (e) => !e.currentTarget.contains(e.relatedTarget) && onAdoptLeave(item.id) : undefined}
+      onDrop={adoptTo ? (e) => (e.preventDefault(), onAdoptLeave(item.id), onAdopt(adoptTo)) : undefined}
       /* Shift-click would otherwise select the text between the two rows. */
       onMouseDown={(e) => onCheck && e.shiftKey && e.preventDefault()}
       onClick={(e) => {
@@ -286,7 +287,8 @@ const Row = memo(function Row({ row, index, selected, flash, adoptOk, adoptOver,
         selected ? 'bg-select' : checked ? 'bg-accent-soft/70 hover:bg-accent-soft' : 'hover:bg-hover',
         dim && !selected && !checked && 'opacity-55 hover:opacity-100',
         flash && 'reveal-flash',
-        adoptOver && 'bg-accent-soft outline-2 -outline-offset-2 outline-accent-text/60 outline-dashed',
+        adoptMark && adoptMark !== 'in' && 'bg-accent-soft outline-2 -outline-offset-2 outline-accent-text/60 outline-dashed',
+        adoptMark === 'in' && 'bg-accent-soft/50',
       )}
       style={index < 20 ? { animationDelay: `${index * 10}ms` } : undefined}
     >
@@ -340,7 +342,7 @@ const Row = memo(function Row({ row, index, selected, flash, adoptOk, adoptOver,
         </Truncate>
         <PriorityMark item={item} />
         <PointsMark item={item} />
-        {adoptOver && <span className="shrink-0 rounded-full bg-accent px-2 text-[10.5px] leading-[18px] font-semibold text-accent-ink">Move under this</span>}
+        {adoptMark && adoptMark !== 'in' && <span className="shrink-0 rounded-full bg-accent px-2 text-[10.5px] leading-[18px] font-semibold text-accent-ink">{adoptMark}</span>}
         {!open && inside > 0 && (
           <Tip content="Checked items inside this folded row">
             <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-semibold text-accent-text tabular-nums">{inside} checked</span>
@@ -421,9 +423,19 @@ function ColumnHeader({ treeTop, onTreeTop, anyFolded, onExpandAll, onCollapseAl
 export function SprintTree({ rows, loading, selectedId, flashId, adopt, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow, header }) {
   const ref = useRef(null);
   const hasRows = rows.length > 0;
-  // The row a dragged row is over, when it would move under it.
+  // The row dragged rows are over, when dropping there would move them under it or under a parent above it.
   const [adoptOver, setAdoptOver] = useState(null);
-  useEffect(() => !adopt && setAdoptOver(null), [adopt]);
+  // Block body: a returned `false` would be taken as the cleanup and called, crashing the page.
+  useEffect(() => {
+    if (!adopt) setAdoptOver(null);
+  }, [adopt]);
+  const targets = adopt ? new Map(rows.map((r) => [r.item.id, adopt.target(r.item)])) : null;
+  const goal = adoptOver != null ? targets?.get(adoptOver) : null;
+  // The new parent's row and the rows under it light up, so it's clear which group they're joining.
+  const group = new Set();
+  const at = goal ? rows.findIndex((r) => r.item.id === goal.id) : -1;
+  if (at >= 0) for (let i = at + 1; i < rows.length && rows[i].depth > rows[at].depth; i++) group.add(rows[i].item.id);
+  const leave = (id) => setAdoptOver((cur) => (cur === id ? null : cur));
   useEffect(() => {
     ref.current?.querySelector(`[data-id="${selectedId}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selectedId, hasRows, loading]);
@@ -468,9 +480,10 @@ export function SprintTree({ rows, loading, selectedId, flashId, adopt, onSelect
               index={i}
               selected={row.item.id === selectedId}
               flash={row.item.id === flashId}
-              adoptOk={!!adopt && adopt.can(row.item)}
-              adoptOver={adoptOver === row.item.id}
+              adoptTo={targets?.get(row.item.id) || null}
+              adoptMark={!goal ? null : goal.id === row.item.id ? 'Move under this' : at < 0 && adoptOver === row.item.id ? `Move under #${goal.id}` : group.has(row.item.id) ? 'in' : null}
               onAdoptOver={setAdoptOver}
+              onAdoptLeave={leave}
               onAdopt={adopt?.drop}
               checked={!!checked?.has(row.item.id)}
               inside={checkedInside?.get(row.item.id) || 0}

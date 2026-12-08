@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { ArrowLeftRight, ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, ClockPlus, Columns2, Columns3, GitCommitHorizontal, History, Hourglass, MessageSquare, Paperclip, Pause, Pin, Play, Square, X } from 'lucide-react';
 import { attachmentUrl, useChangeState, useFeed, usePushes } from '../lib/api.js';
 import { CommentText, KIND, kindOf, whoName } from './Feed.jsx';
-import { fmtElapsed, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
+import { fmtElapsed, fmtHM, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
 import { cx, displayName, firstName, fmtDate, load, save, timeAgo } from '../lib/util.js';
 import { isDone, stateInfo } from '../lib/workitems.js';
 import { columnColor, columnIndex, finishState, startFor, targetState, workflowColumns } from '../lib/workflow.js';
@@ -382,7 +382,7 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
               </>
             )}
             <button type="button" onClick={onShowLog} className="hover:text-hero-ink hover:underline">
-              {fmtHours(weekHours)}h this week
+              {fmtHM(weekHours)} this week
             </button>
             <TodayEntries itemId={item.id} />
           </span>
@@ -651,7 +651,7 @@ function ChoiceCard({ item, group, index, focused, weekHours, onPick, onToNext }
               {fmtElapsed(total(key, now))}
             </span>
           ) : weekHours ? (
-            <span>{fmtHours(weekHours)}h this week</span>
+            <span>{fmtHM(weekHours)} this week</span>
           ) : null}
         </div>
       </motion.div>

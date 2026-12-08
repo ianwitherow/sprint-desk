@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowUpToLine, CircleSlash, Crosshair, Hourglass, X } from 'lucide-react';
-import { fmtHours, itemKey } from '../lib/time.js';
+import { fmtHM, fmtHours, itemKey } from '../lib/time.js';
 import { cx } from '../lib/util.js';
 import { IconButton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
@@ -126,7 +126,7 @@ export function FocusTray({ focus, lookupItem, weekTotal, onOpen, onPin, onUnpin
       {lane('now', now, <Crosshair size={12} />, 'Now')}
       {lane('next', next, <Hourglass size={11} />, 'Next')}
       <AddToDesk sprintItems={sprintItems} pinnedIds={[...focus.now, ...focus.next].map((e) => e.id)} onPin={onPin} label="Pin an item" />
-      {weekTotal ? <span className="ml-auto text-[12px] text-ink-3">{fmtHours(weekTotal)}h logged this week</span> : null}
+      {weekTotal ? <span className="ml-auto text-[12px] text-ink-3">{fmtHM(weekTotal)} logged this week</span> : null}
     </div>
   );
 }

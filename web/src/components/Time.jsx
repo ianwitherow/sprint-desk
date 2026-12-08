@@ -9,6 +9,7 @@ import {
   DAYS,
   announceTime,
   fmtElapsed,
+  fmtHM,
   fmtHours,
   invalidateTime,
   onTimeMessage,
@@ -683,7 +684,7 @@ export function LogHoursForm({ targets, weekHours, onDone }) {
     <>
       <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3">
         <TimerIcon size={12} /> Log time
-        {weekHours != null && <span className="ml-auto normal-case tracking-normal">{fmtHours(weekHours)}h this week</span>}
+        {weekHours != null && <span className="ml-auto normal-case tracking-normal">{fmtHM(weekHours)} this week</span>}
       </div>
       {targets.length > 1 && (
         <select

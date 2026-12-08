@@ -14,7 +14,7 @@ import { PointsMenu, takesPoints } from './Points.jsx';
 import { StateMenu } from './StateMenu.jsx';
 import { SessionsSection } from './Sessions.jsx';
 import { LogHours, TimerButton } from './Time.jsx';
-import { fmtHours, itemKey, useWeekTotals } from '../lib/time.js';
+import { fmtHM, fmtHours, itemKey, useWeekTotals } from '../lib/time.js';
 
 const KIND = {
   document: { icon: FileText, color: '#4285f4', label: 'Google Doc' },
@@ -421,7 +421,7 @@ function Body({ item, onOpen }) {
           <TimerButton rowKey={itemKey(item.id)} meta={rowMeta(item)} />
           <LogHours targets={logTargets} weekHours={familyHours}>
             <button type="button" className="h-7 rounded-md px-2 font-mono text-[12px] text-ink-2 hover:bg-hover hover:text-ink">
-              {familyHours ? `${fmtHours(familyHours)}h this week` : 'Log time'}
+              {familyHours ? `${fmtHM(familyHours)} this week` : 'Log time'}
             </button>
           </LogHours>
         </span>

@@ -37,6 +37,13 @@ export function weekLabel(week, { year = false } = {}) {
 
 /** 1.5 -> "1.5", 2 -> "2", 0.333 -> "0.33" */
 export const fmtHours = (h) => String(Math.round((h || 0) * 100) / 100);
+/** Hours as "1h 20m", "45m" or "2h", for running totals shown beside a clock; reports keep decimal hours. */
+export function fmtHM(h) {
+  const total = Math.round((h || 0) * 60);
+  const hh = Math.floor(total / 60);
+  const mm = total % 60;
+  return hh ? (mm ? `${hh}h ${mm}m` : `${hh}h`) : `${mm}m`;
+}
 /** Summary rounding: nearest quarter hour. */
 export const quarter = (h) => Math.round(h * 4) / 4;
 export const hoursWord = (h) => `${fmtHours(h)} ${h === 1 ? 'hour' : 'hours'}`;

@@ -4,7 +4,7 @@ import { Command } from 'cmdk';
 import { CalendarClock, Check, ChevronRight, Copy, Grid3x3, History, Plus, Search, Tag, Timer, Trash2, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
-import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, itemKey, labelKey, slotOf, useAdjust, useCopyRows, useEntries, useEntryActions, useWeek, useWeeks, weekOf } from '../lib/time.js';
+import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHM, fmtHours, itemKey, labelKey, slotOf, useAdjust, useCopyRows, useEntries, useEntryActions, useWeek, useWeeks, weekOf } from '../lib/time.js';
 import { useDebounced, useFind } from '../lib/api.js';
 import { cx } from '../lib/util.js';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
@@ -235,7 +235,7 @@ function LogForm({ day, week, candidates, lookupItem, onCancel }) {
 
   // Suggestions, each once: Now, logged this week (most first), Up next.
   const total = new Map(rows.map((r) => [r.key, r.total]));
-  const loggedText = (key) => (total.get(key) ? `${fmtHours(total.get(key))}h this week` : null);
+  const loggedText = (key) => (total.get(key) ? `${fmtHM(total.get(key))} this week` : null);
   const asItem = (i, why) => ({ key: itemKey(i.id), id: i.id, title: i.title || `#${i.id}`, type: i.type, why });
   const find = (id) => lookupItem(id) || candidates.find((c) => c.id === id) || null;
   const lane = (want) => [...(focusLane || [])].filter(([, l]) => l === want).map(([id]) => id);

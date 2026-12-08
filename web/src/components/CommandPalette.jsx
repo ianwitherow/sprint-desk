@@ -4,14 +4,62 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Command, defaultFilter } from 'cmdk';
 import { ArrowUpRight, CalendarDays, FolderGit2, Hash, Layers, Search, SlidersHorizontal, Star } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS } from '../lib/api.js';
-import { timeAgo } from '../lib/util.js';
-import { StateLabel, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { cx, fmtDate, nameFormatter, timeAgo } from '../lib/util.js';
+import { dragItem } from '../lib/drag.js';
+import { StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { ItemContextMenu } from './ItemContextMenu.jsx';
 
-function Item({ value, keywords, onSelect, children }) {
+function Item({ value, keywords, onSelect, children, ...rest }) {
   return (
-    <Command.Item value={value} keywords={keywords} onSelect={onSelect} className="flex items-center gap-3 rounded-lg px-3 py-2 text-[13px]">
+    <Command.Item value={value} keywords={keywords} onSelect={onSelect} className="flex items-center gap-3 rounded-lg px-3 py-2 text-[13px]" {...rest}>
       {children}
     </Command.Item>
+  );
+}
+
+/** Where an item sits, for its hover: its parents (top first), the item, and its sprint. */
+function Where({ item, chain }) {
+  const { sprintByPath } = useApp();
+  const path = item.iterationPath || '';
+  const sprint = sprintByPath?.get(path);
+  const name = sprint?.name || (path.includes('\\') ? path.split('\\').pop() : 'Backlog');
+  return (
+    <div className="max-w-[380px] py-0.5">
+      {[...chain, item].map((i, k) => (
+        <div key={i.id} className={cx('flex min-w-0 items-center gap-1.5 py-0.5', i === item ? 'font-medium' : 'text-ink-2')} style={{ paddingLeft: k * 12 }}>
+          <TypeIcon type={i.type} size={9} tip={false} />
+          <span className="shrink-0 font-mono text-[10.5px] tabular-nums">{i.id}</span>
+          <span className="truncate">{i.title}</span>
+        </div>
+      ))}
+      {path && (
+        <div className="mt-1 flex items-center gap-1.5 border-t border-line pt-1.5 text-ink-2">
+          <CalendarDays size={11} className="shrink-0 text-ink-3" />
+          {name}
+          {sprint?.startDate && (
+            <span className="text-ink-3">
+              {fmtDate(sprint.startDate)} - {fmtDate(sprint.finishDate)}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A work item in the results: hover shows where it sits, right-click gives its menu, and it drags like any item link.
+ * The palette gets out of the way once a drag starts, so it can land on the page.
+ */
+function WorkItem({ item, chain, value, keywords, onSelect, onDragOut, children }) {
+  return (
+    <ItemContextMenu item={item}>
+      <Item value={value} keywords={keywords} onSelect={onSelect} draggable onDragStart={(e) => (dragItem(e, item.id, 'link'), setTimeout(onDragOut, 0))}>
+        <Tip content={<Where item={item} chain={chain} />} side="right">
+          <span className="flex min-w-0 flex-1 items-center gap-3">{children}</span>
+        </Tip>
+      </Item>
+    </ItemContextMenu>
   );
 }
 
@@ -22,10 +70,23 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
     fn();
     close();
   };
-  const idMatch = search.trim().match(/^#?(\d{2,7})$/);
+  // "Open work item" only for a number as long as the ids here (one digit either way), so a year or a phone number
+  // doesn't offer one.
+  const idLength = String(items.reduce((m, i) => Math.max(m, i.id), 0)).length;
+  const idMatch = search.trim().match(idLength > 1 ? new RegExp(`^#?(\\d{${Math.max(2, idLength - 1)},${idLength + 1}})$`) : /^#?(\d{4,7})$/);
   // Project-wide matches appear under sprint items, for work outside the sprint.
   const q = useDebounced(search.trim(), 250);
-  const { team } = useApp();
+  const { team, me, sprintPeople } = useApp();
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const chainOf = (i) => {
+    const chain = [];
+    for (let p = byId.get(i.parentId); p && chain.length < 10; p = byId.get(p.parentId)) chain.unshift(p);
+    return chain;
+  };
+  const firstName = nameFormatter([me, ...(sprintPeople || [])].filter(Boolean), 'first');
+  const who = (i) => (
+    <span className="w-[84px] shrink-0 truncate text-[11.5px] text-ink-3">{i.assignedTo?.displayName ? firstName(i.assignedTo.displayName) : ''}</span>
+  );
   const remote = useFind(open && !idMatch ? q : '', team);
   const inList = new Set(items.map((i) => i.id));
   // Project matches come already matched by the server (title or description) and sorted newest-changed first.
@@ -70,25 +131,43 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
               )}
               <Command.Group heading="Sprint items">
                 {items.map((i) => (
-                  <Item key={i.id} value={`item-${i.id}`} keywords={[String(i.id), i.title, i.assignedTo?.displayName || '', i.type]} onSelect={run(() => onOpenItem(i.id))}>
-                    <TypeIcon type={i.type} size={11} />
+                  <WorkItem
+                    key={i.id}
+                    item={i}
+                    chain={chainOf(i)}
+                    value={`item-${i.id}`}
+                    keywords={[String(i.id), i.title, i.assignedTo?.displayName || '', i.type]}
+                    onSelect={run(() => onOpenItem(i.id))}
+                    onDragOut={close}
+                  >
+                    <TypeIcon type={i.type} size={11} tip={false} />
                     <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3">{i.id}</span>
-                    <Truncate className={i.inSprint ? 'min-w-0 flex-1' : 'min-w-0 flex-1 text-ink-3'}>{i.title}</Truncate>
+                    <span className={cx('min-w-0 flex-1 truncate', !i.inSprint && 'text-ink-3')}>{i.title}</span>
+                    {who(i)}
                     <StateLabel item={i} className="w-[120px] shrink-0" />
-                  </Item>
+                  </WorkItem>
                 ))}
               </Command.Group>
               {others.length > 0 && (
                 <Command.Group heading="Outside this sprint">
                   {others.map((i) => (
-                    <Item key={i.id} value={`other-${i.id}`} keywords={[String(i.id), i.title, search]} onSelect={run(() => onOpenItem(i.id))}>
-                      <TypeIcon type={i.type} size={11} />
+                    <WorkItem
+                      key={i.id}
+                      item={i}
+                      chain={i.path || []}
+                      value={`other-${i.id}`}
+                      keywords={[String(i.id), i.title, search]}
+                      onSelect={run(() => onOpenItem(i.id))}
+                      onDragOut={close}
+                    >
+                      <TypeIcon type={i.type} size={11} tip={false} />
                       <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3">{i.id}</span>
-                      <Truncate className="min-w-0 flex-1">{i.title}</Truncate>
-                      <Truncate className="w-[170px] shrink-0 text-right text-[11.5px] text-ink-3">
+                      <span className="min-w-0 flex-1 truncate">{i.title}</span>
+                      {who(i)}
+                      <span className="w-[150px] shrink-0 truncate text-right text-[11.5px] text-ink-3">
                         {timeAgo(i.changedDate)} · {(i.iterationPath || '').split('\\').pop()}
-                      </Truncate>
-                    </Item>
+                      </span>
+                    </WorkItem>
                   ))}
                 </Command.Group>
               )}

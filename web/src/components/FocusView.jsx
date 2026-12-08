@@ -743,7 +743,8 @@ function ReadyHero({ next, groupFor, weekTotal, onStart, onRemove }) {
       <div className="relative mt-6 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot uppercase">
         Up next · {next.length} pinned
       </div>
-      <ol className="relative mt-2 divide-y divide-hero-ink/10 overflow-hidden rounded-xl border border-hero-ink/15 bg-hero-ink/5">
+      {/* Frosted, so the rings behind don't run through the buttons. */}
+      <ol className="relative mt-2 divide-y divide-hero-ink/10 overflow-hidden rounded-xl border border-hero-ink/15 bg-hero/70 backdrop-blur-md">
         {next.map((item, i) => (
           <ItemContextMenu key={item.id} item={item}>
           <li {...dragProps(item.id, 'next')} className="flex cursor-grab items-center gap-3 px-4 py-2.5 active:cursor-grabbing">

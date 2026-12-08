@@ -35,6 +35,25 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: (n, err) => err?.status !== 401 && err?.code !== 'scope_missing' && n < 1 } },
 });
 
+// Coming back to the tab (or the window) reloads what's on screen, so changes made meanwhile show straight away: in Azure
+// DevOps (the sprint in view, the open card, pinned items outside the sprint) and by Claude or another tab (the Desk,
+// the timer, sessions, the timesheet). Only queries in use refetch.
+{
+  let awaySince = null;
+  let last = 0;
+  const away = () => (awaySince ??= Date.now());
+  const back = () => {
+    const was = awaySince;
+    awaySince = null;
+    if (!was || Date.now() - was < 2000 || Date.now() - last < 5000) return;
+    last = Date.now();
+    for (const key of ['sprint', 'workitem', 'items', 'focus', 'timer', 'sessions', 'timesheet', 'entries']) queryClient.invalidateQueries({ queryKey: [key] });
+  };
+  document.addEventListener('visibilitychange', () => (document.hidden ? away() : back()));
+  window.addEventListener('blur', away);
+  window.addEventListener('focus', back);
+}
+
 // Dropping a file outside a drop target would otherwise navigate the tab to the file.
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());

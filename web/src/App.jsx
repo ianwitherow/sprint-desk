@@ -363,6 +363,29 @@ export function App() {
     setDrawerId(null);
     setFull(false);
   }, []);
+  // The items opened since the card opened, for its Back and Forward. Closing the card starts over.
+  const [trail, setTrail] = useState(() => ({ ids: drawerId ? [drawerId] : [], at: drawerId ? 0 : -1 }));
+  useEffect(() => {
+    setTrail((t) => {
+      if (!drawerId) return t.ids.length ? { ids: [], at: -1 } : t;
+      if (t.ids[t.at] === drawerId) return t;
+      // The browser's Back and Forward move along the trail too.
+      if (t.ids[t.at - 1] === drawerId) return { ...t, at: t.at - 1 };
+      if (t.ids[t.at + 1] === drawerId) return { ...t, at: t.at + 1 };
+      const ids = [...t.ids.slice(0, t.at + 1), drawerId].slice(-50);
+      return { ids, at: ids.length - 1 };
+    });
+  }, [drawerId]);
+  const goTrail = useCallback(
+    (delta) => {
+      const id = trail.ids[trail.at + delta];
+      if (!id) return;
+      setTrail((t) => ({ ...t, at: t.at + delta }));
+      setSelectedId(id);
+      setDrawerId(id);
+    },
+    [trail],
+  );
 
   // Until config loads, the full-page connect form handles a missing or rejected token. A 401 from then
   // (the startup "setup needed" itself) must not queue the dialog, or it pops up right after connecting.
@@ -797,6 +820,10 @@ export function App() {
     [paneIteration],
   );
   const [weekFull, setWeekFull] = useState(() => (urlView ? urlView === 'week-full' : load('weekFull', false)));
+  // An item opened or a view changed from the palette's right-click menu takes the palette away, so it isn't left on top.
+  useEffect(() => {
+    setPaletteOpen(false);
+  }, [drawerId, view]);
   const switchView = useCallback((v) => {
     setView(v);
     save('view', v);
@@ -867,7 +894,8 @@ export function App() {
     setFilterCollapsed(shut);
     setSelectedId(id);
     setFlashId(id);
-    setTimeout(() => setFlashId((f) => (f === id ? null : f)), 2600);
+    // The flash and the selection both go once it has faded, unless you've moved on from the row already.
+    setTimeout(() => (setFlashId((f) => (f === id ? null : f)), setSelectedId((s) => (s === id ? null : s))), 2600);
     if (notes.length) toast(`Showing #${id}`, { description: notes.join('. ') });
   }, [reveal, view, iterationId, sprintQ.data, sprintQ.isFetching, byId]);
   const toggleWeekFull = useCallback(() => {
@@ -1679,7 +1707,14 @@ export function App() {
       {weekFull && view === 'week' && (
         <div className="paper fixed inset-0 z-30 bg-panel p-6 pt-5">{weekView('full')}</div>
       )}
-      <DetailSheet id={drawerId} onClose={closeItem} onOpen={openItem} full={full} onToggleFull={() => setFull((f) => !f)} />
+      <DetailSheet
+        id={drawerId}
+        onClose={closeItem}
+        onOpen={openItem}
+        full={full}
+        onToggleFull={() => setFull((f) => !f)}
+        trail={trail.ids.length > 1 ? { back: trail.ids[trail.at - 1], forward: trail.ids[trail.at + 1], titleOf: (x) => byId.get(x)?.title || qc.getQueryData(['workitem', x])?.title, go: goTrail } : null}
+      />
       <ReleaseNoteDialog open={releaseOpen} onOpenChange={setReleaseOpen} candidates={noteCandidates} team={team} />
       <PatDialog open={pat.open && !!config} onOpenChange={(o) => setPat((p) => ({ ...p, open: o }))} reason={pat.reason} />
       <CommandPalette

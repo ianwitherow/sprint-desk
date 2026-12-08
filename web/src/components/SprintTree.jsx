@@ -286,12 +286,13 @@ const Row = memo(function Row({ row, index, selected, flash, adoptTo, adoptMark,
         index < 20 && 'animate-rise',
         selected ? 'bg-select' : checked ? 'bg-accent-soft/70 hover:bg-accent-soft' : 'hover:bg-hover',
         dim && !selected && !checked && 'opacity-55 hover:opacity-100',
-        flash && 'reveal-flash',
         adoptMark && adoptMark !== 'in' && 'bg-accent-soft outline-2 -outline-offset-2 outline-accent-text/60 outline-dashed',
         adoptMark === 'in' && 'bg-accent-soft/50',
       )}
       style={index < 20 ? { animationDelay: `${index * 10}ms` } : undefined}
     >
+      {/* On a layer of its own: on the row, it would replace the row's rise animation, which then replays when it ends. */}
+      {flash && <span aria-hidden className="reveal-flash pointer-events-none absolute inset-0 rounded-lg" />}
       {selected && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent" />}
       {familyLane && (
         <Tip content={cover ? `Covered by pinned #${cover.root}` : lane === 'now' ? 'Pinned to Now' : 'Queued in Next'} side="left">

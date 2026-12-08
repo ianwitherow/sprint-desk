@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useAttach, useWorkItem } from '../lib/api.js';
 import { branchName, cx, displayName, fmtSize, sanitize, timeAgo } from '../lib/util.js';
 import { Avatar, Button, CopyId, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -506,7 +506,10 @@ function Body({ item, onOpen }) {
   );
 }
 
-export function DetailSheet({ id, onClose, onOpen, full, onToggleFull }) {
+/** "Back to #12 Title", for the card's Back and Forward. */
+const trailLabel = (verb, id, title) => `${verb} #${id}${title ? ` ${title.length > 60 ? `${title.slice(0, 60)}...` : title}` : ''}`;
+
+export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) {
   const q = useWorkItem(id);
   const item = q.data;
   return (
@@ -528,6 +531,18 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull }) {
           )}
         >
           <div className="flex items-center gap-2 border-b border-line bg-panel/95 px-4 py-2.5 backdrop-blur">
+            {/* Only once you've opened more than one item from here. */}
+            {trail && (
+              <span className="-ml-1.5 flex shrink-0 items-center">
+                <IconButton label={trail.back ? trailLabel('Back to', trail.back, trail.titleOf(trail.back)) : 'Back'} onClick={() => trail.go(-1)} disabled={!trail.back} className="disabled:pointer-events-none disabled:opacity-35">
+                  <ArrowLeft size={15} />
+                </IconButton>
+                <IconButton label={trail.forward ? trailLabel('Forward to', trail.forward, trail.titleOf(trail.forward)) : 'Forward'} onClick={() => trail.go(1)} disabled={!trail.forward} className="disabled:pointer-events-none disabled:opacity-35">
+                  <ArrowRight size={15} />
+                </IconButton>
+                <span className="mx-1 h-5 w-px bg-line" />
+              </span>
+            )}
             <nav aria-label="Parents" className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[12.5px]">
               {item?.ancestors.map((a, i) => (
                 <span key={a.id} className="flex min-w-0 items-center gap-1">

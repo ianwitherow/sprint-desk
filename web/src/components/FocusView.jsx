@@ -214,13 +214,17 @@ function StateStep({ item, startAs, onDone }) {
   const [open, setOpen] = useState(false);
   const st = stateInfo(types, item);
   return (
-    <span className="inline-flex h-7 shrink-0 items-stretch overflow-hidden rounded-lg bg-hero-ink/10 text-[12px]">
+    // Frosted like the Up next list, since the Now card's ring runs behind it.
+    <span className="inline-flex h-7 shrink-0 items-stretch overflow-hidden rounded-lg bg-hero-ink/10 text-[12px] backdrop-blur-[4px]">
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
-          <button type="button" aria-label={`${item.state}: move to another column`} className="inline-flex items-center gap-1.5 pr-1.5 pl-2.5 transition-colors hover:bg-hero-ink/[0.07]">
-            <Dot color={st.color} className="size-1.5" />
-            {item.state}
-            <ChevronDown size={12} className="opacity-70" />
+          <button type="button" aria-label={`${item.state}: move to another column`} className="inline-flex items-center pr-1.5 pl-2.5 transition-colors hover:bg-hero-ink/[0.07]">
+            {/* The text gives the pill its baseline, so it lines up with the text beside it. */}
+            <span className="inline-flex items-baseline gap-1.5">
+              <Dot color={st.color} className="size-1.5 self-center" />
+              {item.state}
+              <ChevronDown size={12} className="self-center opacity-70" />
+            </span>
           </button>
         </Popover.Trigger>
         <Popover.Portal>
@@ -310,9 +314,10 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
     <section {...dragProps(item.id, 'now')} className="relative overflow-hidden rounded-3xl border border-accent-text/25 bg-hero p-7 text-hero-ink">
       <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-[44px] border-spot/20" />
       <motion.div layout="position" initial={reveal ? { opacity: 0.4 } : false} animate={{ opacity: 1 }}>
-      <div className="relative flex min-w-0 items-center gap-3 text-[12.5px]">
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-spot px-2.5 py-0.5 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot-ink uppercase">
-          <span className="size-1.5 rounded-full bg-current" /> Now
+      {/* One baseline for all the text in this row: the chips and pill are centred around their own text. */}
+      <div className="relative flex min-w-0 items-baseline gap-3 text-[12.5px]">
+        <span className="inline-flex shrink-0 items-baseline gap-1.5 rounded-full bg-spot px-2.5 py-0.5 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot-ink uppercase">
+          <span className="size-1.5 self-center rounded-full bg-current" /> Now
         </span>
         {stack?.count > 1 && (
           <Tip content="See them side by side (V)">
@@ -321,21 +326,24 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
               onClick={stack.onShowAll}
               className="-my-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-hero-ink/15 px-2.5 text-[11.5px] font-medium text-hero-ink/75 tabular-nums transition-colors hover:border-hero-ink/30 hover:bg-hero-ink/[0.06] hover:text-hero-ink"
             >
-              {stack.count === 2 ? <Columns2 size={12} /> : <Columns3 size={12} />}1 of {stack.count}
+              <span className="inline-flex items-baseline gap-1.5">
+                {stack.count === 2 ? <Columns2 size={12} className="self-center" /> : <Columns3 size={12} className="self-center" />}1 of {stack.count}
+              </span>
             </button>
           </Tip>
         )}
-        <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden opacity-75">
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden opacity-75">
           {path.map((p, i) => (
-            <span key={p.id ?? i} className="flex min-w-0 items-center gap-1.5">
+            <span key={p.id ?? i} className="flex min-w-0 items-baseline gap-1.5">
               {i > 0 && <span className="opacity-60">›</span>}
               {p.id ? <ItemLink item={p} iconSize={9} /> : <Truncate className="">{p.title}</Truncate>}
             </span>
           ))}
         </span>
-        <span className="-my-1 flex shrink-0 items-center gap-3">
+        <span className="-my-1 flex shrink-0 items-baseline gap-3">
           <StateStep item={item} startAs={startAs} onDone={onDone} />
-          <CopyId id={item.id} className="text-[11.5px] opacity-70 hover:opacity-100" />
+          {/* top-0: the id's nudge is for centred rows, and this one is on the baseline already. */}
+          <CopyId id={item.id} className="top-0! text-[11.5px] opacity-70 hover:opacity-100" />
         </span>
       </div>
       <div ref={titleBox} className="relative mt-4 min-w-0">
@@ -345,7 +353,7 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
         <ItemLink item={item} iconSize={16} lines={titleFit.lines} className="gap-3 font-display leading-tight font-medium" style={{ fontSize: titleFit.size }} />
       </div>
       {other && (
-        <div className="relative mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-spot/40 bg-hero-ink/[0.04] px-3.5 py-2.5 text-[13px]">
+        <div className="relative mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-spot/40 bg-hero-ink/[0.04] px-3.5 py-2.5 text-[13px] backdrop-blur-[4px]">
           <span className="live-dot size-2 shrink-0 rounded-full bg-spot" />
           <span className="min-w-0 flex-1">
             The clock is still running on <span className="font-semibold">{timer.titleFor(other.key)}</span>
@@ -993,7 +1001,7 @@ function SprintRing({ iteration, currentSprint, onIteration, columns, counts, lo
           <div className="text-[14px] font-semibold text-ink">
             <SprintLink team={team} iteration={iteration} />
           </div>
-          <div className="text-[12px] text-ink-3">{iteration.timeFrame === 'backlog' ? 'Open work not in any sprint' : 'An iteration without dates'}</div>
+          <div className="text-[12px] text-ink-3">{iteration.timeFrame === 'backlog' ? 'Open work not in any sprint' : iteration.timeFrame === 'everything' ? 'All open work' : 'An iteration without dates'}</div>
         </div>
       )}
       {(loading || (!w && !undated)) && (
@@ -1024,7 +1032,7 @@ function SprintRing({ iteration, currentSprint, onIteration, columns, counts, lo
           </div>
           {undated && (
             <div className="mt-2 rounded-lg bg-sunken px-2.5 py-1 text-[12px] text-ink-3">
-              Viewing {iteration.timeFrame === 'backlog' ? 'the team backlog' : iteration.name} ·{' '}
+              Viewing {iteration.timeFrame === 'backlog' ? 'the team backlog' : iteration.timeFrame === 'everything' ? 'everything' : iteration.name} ·{' '}
               <button type="button" onClick={() => onIteration(clockOf.id)} className="font-medium text-accent-text hover:underline">
                 Back to {clockOf.name}
               </button>

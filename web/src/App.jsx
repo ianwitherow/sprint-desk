@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ChevronsDownUp, ChevronsUpDown, EyeOff, ListTree, Moon, Paperclip, Pin, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
-import { ALL_REPOS, FAVORITE_REPOS, api, useChildTypes, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
+import { ALL_REPOS, FAVORITE_REPOS, api, useChildTypes, useFeedActions, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
 import { fmtHours, itemKey, useNow, useWeek, useWeekTotals, weekOf } from './lib/time.js';
@@ -51,6 +51,7 @@ const EMPTY_PEOPLE = [];
 const NO_ITERATIONS = [];
 const NO_ITEMS = [];
 const BACKLOG_ITERATION = { id: 'backlog', name: 'Team backlog', timeFrame: 'backlog', startDate: null, finishDate: null };
+const EVERYTHING_ITERATION = { id: 'everything', name: 'Everything', timeFrame: 'everything', startDate: null, finishDate: null };
 const hashId = () => Number(location.hash.match(/^#item=(\d+)$/)?.[1]) || null;
 // The URL holds what you're looking at, so Back/Forward work and a copied link opens the same place:
 // ?view=focus|board|tree|week[-full] &team= &sprint=<name, when not the current one> &column=<workflow column> #item=<id>
@@ -116,11 +117,12 @@ export function App() {
   const [iterationId, setIterationId] = useState('');
   const iterationsQ = useIterations(team);
   const teamIterations = iterationsQ.data || NO_ITERATIONS;
-  // The team's sprints plus a Backlog entry, so the unscheduled work can be browsed like a sprint.
+  // The team's sprints plus Backlog and Everything entries, so the unscheduled work (or all of it) can be browsed like a
+  // sprint.
   // A team with no sprints at all gets just the Backlog, once its sprint list has come back (not while it loads).
   const iterationsSettled = !iterationsQ.isPending;
   const iterations = useMemo(
-    () => (teamIterations.length || iterationsSettled ? [...teamIterations, BACKLOG_ITERATION] : teamIterations),
+    () => (teamIterations.length || iterationsSettled ? [...teamIterations, BACKLOG_ITERATION, EVERYTHING_ITERATION] : teamIterations),
     [teamIterations, iterationsSettled],
   );
   // The sprint picker and search offer only the next few future sprints (Settings > My team).
@@ -169,6 +171,20 @@ export function App() {
   useEffect(() => setFilterCollapsed(new Set()), [filters]);
   const [selectedId, setSelectedId] = useState(hashId);
   const [drawerId, setDrawerId] = useState(hashId);
+  // The row whose card you opened stays highlighted after the card closes, until a click anywhere else: blank space or
+  // any control, but not another row (which selects that one) or a menu or dialog on top.
+  useEffect(() => {
+    if (selectedId == null || drawerId) return;
+    const off = (e) => {
+      if (e.target.closest?.('[role=treeitem], [role=dialog], [role=menu], [data-radix-popper-content-wrapper]')) return;
+      setSelectedId(null);
+    };
+    document.addEventListener('pointerdown', off, true);
+    return () => document.removeEventListener('pointerdown', off, true);
+  }, [selectedId, drawerId]);
+  // Clears the NEW tag on items you act on: open, pin, or move to a sprint (set up below, next to the tags).
+  const seenNew = useRef(() => {});
+  const touchNew = useCallback((ids) => seenNew.current(ids), []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pat, setPat] = useState({ open: false, reason: null });
@@ -572,10 +588,11 @@ export function App() {
       const from = focusLane.get(id);
       const label = from === lane ? `Reordered ${LANE_NAME[lane]}` : `${from ? 'Moved' : 'Pinned'} #${id} to ${LANE_NAME[lane]}`;
       saveLanes(lanes, label, bumpedNotice(bumped) || (notice ? {} : null));
+      touchNew([id]);
       if (lane === 'now' && focus.now.length && !focus.now.some((e) => e.id === id)) setNowAdded({ id, at: Date.now() });
       if (merged.length) toast(`Folded ${merged.join(', ')} into #${id}`, { description: 'They are covered by the parent now.' });
     },
-    [focus, focusLane, focusInherited, descendantsOf, saveLanes],
+    [focus, focusLane, focusInherited, descendantsOf, saveLanes, touchNew],
   );
   const unpin = useCallback(
     (id, { notice = false } = {}) =>
@@ -595,8 +612,9 @@ export function App() {
       const bumped = capNow(lanes, pick[0]);
       const label = `Added ${pick.length} item${pick.length === 1 ? '' : 's'} to ${LANE_NAME[lane]}`;
       saveLanes(lanes, label, bumpedNotice(bumped) || { description: pick.map((x) => `#${x}`).join(', ') });
+      touchNew(pick);
     },
-    [focus, focusLane, focusInherited, descendantsOf, saveLanes],
+    [focus, focusLane, focusInherited, descendantsOf, saveLanes, touchNew],
   );
   // Focus view: make an item the focus (first in Now). The previous focus stays in Now behind it.
   const focusOn = useCallback(
@@ -777,7 +795,7 @@ export function App() {
   const sessionsIdx = useMemo(() => sessionsByItem(sessions), [sessions]);
   const [releaseOpen, setReleaseOpen] = useState(() => new URLSearchParams(location.search).has('release-note'));
   const [view, setView] = useState(() => parseView(urlView) || startingView());
-  niceKey.current = view === 'board' ? 'board' : iterationId === 'backlog' ? 'backlog' : 'tree';
+  niceKey.current = view === 'board' ? 'board' : iterationId === 'backlog' || iterationId === 'everything' ? 'backlog' : 'tree';
   viewSig.current = `${team}|${view}|${iterationId}`;
   // Switching views brings back that view's Hide nice-to-haves; with Priority off it never applies.
   useEffect(() => {
@@ -1079,12 +1097,13 @@ export function App() {
       document.removeEventListener('drop', end);
     };
   }, []);
-  const bulk = useBulk({ team, items, byId, checked, setChecked, rows: allRows, iterations, iterationId, types, config, pinMany, flyTo });
+  const bulk = useBulk({ team, items, byId, checked, setChecked, rows: allRows, iterations, iterationId, types, config, pinMany, flyTo, onTouch: touchNew });
   // The flight panel shows the usual previous/current/next sprints and backlog, plus the destination if it's further out.
   // Rows dragged out of the pane are looked up in the pane's own sprint, where "in view" means in that sprint.
   const paneDragPool = () => (dragFrom ? { pool: qc.getQueryData(['sprint', team, dragFrom])?.items } : undefined);
   const treeDropTarget =
-    treeDrag && dragFrom && dragFrom !== iterationId && view !== 'board' && iteration
+    // Everything already holds every open item, so there's nowhere to move them by dropping on it.
+    treeDrag && dragFrom && dragFrom !== iterationId && view !== 'board' && iteration && iterationId !== 'everything'
       ? iterationId === 'backlog'
         ? { key: 'backlog', to: 'backlog', label: 'Team backlog' }
         : { key: iteration.id, to: iteration.path, label: iteration.name }
@@ -1241,6 +1260,20 @@ export function App() {
       ),
     [feed, newClock],
   );
+  // Acting on a NEW item (opening its card, pinning it, moving it to a sprint) dismisses its "added" bell entries,
+  // which is what the tag shows.
+  const { dismiss: dismissFeed } = useFeedActions();
+  useEffect(() => {
+    seenNew.current = (ids) => {
+      const tagged = new Set(ids.filter((id) => feedNew.has(id)));
+      if (!tagged.size) return;
+      const events = (feed?.events || []).filter((e) => !e.dismissed && (e.kind || 'added') === 'added' && tagged.has(e.itemId));
+      if (events.length) dismissFeed.mutate({ ids: events.map((e) => e.id) });
+    };
+  });
+  useEffect(() => {
+    if (drawerId) seenNew.current([drawerId]);
+  }, [drawerId, feedNew]);
 
   // Dated sprints by path, so a row that's only here as a parent can say which sprint it's scheduled in.
   const sprintByPath = useMemo(() => new Map(iterations.filter((i) => i.startDate).map((i) => [i.path, i])), [iterations]);
@@ -1646,6 +1679,7 @@ export function App() {
                   rows={rows}
                   loading={!sprintQ.data}
                   hasItems={items.length > 0}
+                  ordered={sprintQ.data?.ordered}
                   selectedId={selectedId}
                   flashId={flashId}
                   adopt={treeDragIds ? { target: adoptTarget, drop: adopt } : null}

@@ -44,7 +44,7 @@ const targetIcon = (t) => (t.key === 'backlog' ? Inbox : t.rel === 'current' ? C
  * Everything the tree can do to several checked items at once. Shared by the action bar, the right-click menu and
  * the drop zones under the sprint picker.
  */
-export function useBulk({ team, items, byId, checked, setChecked, rows, iterations, iterationId, types, config, pinMany, flyTo }) {
+export function useBulk({ team, items, byId, checked, setChecked, rows, iterations, iterationId, types, config, pinMany, flyTo, onTouch }) {
   const qc = useQueryClient();
   const selected = useMemo(() => [...checked].map((id) => byId.get(id)).filter(Boolean), [checked, byId]);
   const ids = useMemo(() => selected.map((i) => i.id), [selected]);
@@ -93,6 +93,7 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
   // pool: the items to look the ids up in, when they come from somewhere other than the tree (the sprint pane).
   const moveTo = useCallback(
     async (pickedIds, target, { from: origin, pool, confirmed } = {}) => {
+      onTouch?.(pickedIds);
       // Rows dragged from the sprint pane aren't in the tree: look them up in the loaded sprints, freshest first.
       if (!pool && pickedIds.some((id) => !byId.has(id))) {
         const loaded = qc.getQueryCache().findAll({ queryKey: ['sprint'] }).filter((q) => q.state.data?.items).sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
@@ -181,7 +182,7 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
             },
       );
     },
-    [byId, kids, types, sprintPaths, run, team, setChecked, flyTo, qc],
+    [byId, kids, types, sprintPaths, run, team, setChecked, flyTo, qc, onTouch],
   );
 
   const setState = useCallback(

@@ -30,19 +30,16 @@ export function ItemLink({ item, className, style, iconSize = 10, icon = true, l
         e.stopPropagation();
         app?.openItem?.(item.id);
       }}
-      className={cx('group/link inline-flex max-w-full min-w-0 items-center gap-1.5 text-left', className)}
+      // Baseline-aligned, so a link sits on the same line as text beside it; the icon is centred on the first line.
+      className={cx('group/link inline-flex max-w-full min-w-0 items-baseline gap-1.5 text-left', className)}
       style={style}
     >
-      {icon &&
-        item.type &&
-        (lines ? (
-          // A wrapping title keeps its icon centred on the first line, which is one line-height tall.
-          <span className="flex h-[1lh] shrink-0 items-center self-start">
-            <TypeIcon type={item.type} size={iconSize} />
-          </span>
-        ) : (
+      {/* Centred on the first line (one line-height tall), wrapping or not. */}
+      {icon && item.type && (
+        <span className="flex h-[1lh] shrink-0 items-center self-start">
           <TypeIcon type={item.type} size={iconSize} />
-        ))}
+        </span>
+      )}
       <Truncate lines={lines} className="min-w-0 decoration-1 underline-offset-2 group-hover/link:underline">
         {children ?? item.title}
       </Truncate>

@@ -1,4 +1,4 @@
-import { CalendarDays, Inbox, Moon, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
+import { CalendarDays, Inbox, Layers, Moon, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
 import { cx, fmtDate, sprintRels } from '../lib/util.js';
 import { IconButton, Tip, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
@@ -22,8 +22,9 @@ export function Brand() {
 
 export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, timerPill, personPicker, onReleaseNote, viewToggle, feedButton, dropZones }) {
   const dated = iterations.filter((i) => i.startDate);
-  const undated = iterations.filter((i) => !i.startDate && i.timeFrame !== 'backlog');
+  const undated = iterations.filter((i) => !i.startDate && i.timeFrame !== 'backlog' && i.timeFrame !== 'everything');
   const backlog = iterations.find((i) => i.timeFrame === 'backlog');
+  const everything = iterations.find((i) => i.timeFrame === 'everything');
   const current = iterations.find((i) => i.id === iterationId);
   const rels = sprintRels(iterations);
   // Badges for the sprints either side of now; older and later ones go without, so long histories stay quiet.
@@ -72,7 +73,13 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
         triggerClassName="max-w-[280px]"
         trigger={
           <span className="flex min-w-0 items-center gap-1.5">
-            {current?.timeFrame === 'backlog' ? <Inbox size={14} className="shrink-0 text-ink-3" /> : <CalendarDays size={14} className="shrink-0 text-ink-3" />}
+            {current?.timeFrame === 'backlog' ? (
+              <Inbox size={14} className="shrink-0 text-ink-3" />
+            ) : current?.timeFrame === 'everything' ? (
+              <Layers size={14} className="shrink-0 text-ink-3" />
+            ) : (
+              <CalendarDays size={14} className="shrink-0 text-ink-3" />
+            )}
             <Truncate>{current?.name || 'Sprint'}</Truncate>
             {current?.startDate && current.timeFrame && (
               <span
@@ -87,7 +94,17 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
           </span>
         }
         groups={[
-          ...(backlog ? [{ heading: 'Unscheduled', items: [{ value: backlog.id, label: backlog.name, hint: 'Open work not in any sprint' }] }] : []),
+          ...(backlog || everything
+            ? [
+                {
+                  heading: 'Open work',
+                  items: [
+                    everything && { value: everything.id, label: everything.name, hint: 'Every sprint and the backlog' },
+                    backlog && { value: backlog.id, label: backlog.name, hint: 'Not in any sprint' },
+                  ].filter(Boolean),
+                },
+              ]
+            : []),
           { heading: 'Sprints', items: dated.slice().reverse().map(iterItem) },
           { heading: 'Other iterations', items: undated.map(iterItem) },
         ]}

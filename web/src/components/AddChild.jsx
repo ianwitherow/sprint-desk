@@ -41,7 +41,8 @@ export function AddChild({ parent, iteration, onCreated, text }) {
   const qc = useQueryClient();
 
   const current = (useIterations(team).data || []).find((i) => i.timeFrame === 'current');
-  const backlog = !iteration || iteration.timeFrame === 'backlog';
+  // From Everything, new work goes to the backlog (or the current sprint, when checked).
+  const backlog = !iteration || iteration.timeFrame === 'backlog' || iteration.timeFrame === 'everything';
   const viewingCurrent = !!current && iteration?.path === current.path;
   const [toCurrent, setToCurrent] = useState(viewingCurrent);
   useEffect(() => {

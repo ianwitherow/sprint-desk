@@ -81,7 +81,7 @@ function SprintBar({ pace, tip, className }) {
 
 const paceText = (pace) => `${Math.round(pace.donePct)}% done, ${Math.round(pace.elapsedPct)}% of workdays used`;
 const statusOf = (iteration) =>
-  iteration.timeFrame === 'backlog' ? 'Open work not in any sprint' : !iteration.startDate ? 'Iteration' : { current: 'Current sprint', past: 'Past sprint' }[iteration.timeFrame] || 'Upcoming sprint';
+  iteration.timeFrame === 'backlog' ? 'Open work not in any sprint' : iteration.timeFrame === 'everything' ? 'All open work' : !iteration.startDate ? 'Iteration' : { current: 'Current sprint', past: 'Past sprint' }[iteration.timeFrame] || 'Upcoming sprint';
 
 /**
  * The Tree's header line: the sprint's name and dates, its progress bar, and the workdays left. The counts by column
@@ -232,7 +232,8 @@ export function SprintHeaderSkeleton() {
 /** The sprint's name, linking to its taskboard in Azure DevOps. */
 export function SprintLink({ team, iteration, className }) {
   const { config } = useApp();
-  const backlog = iteration?.timeFrame === 'backlog';
+  // Everything is Azure DevOps' backlog with in-progress items on.
+  const backlog = iteration?.timeFrame === 'backlog' || iteration?.timeFrame === 'everything';
   const url = backlog ? backlogUrl(config, team) : sprintUrl(config, team, iteration?.path);
   if (!url) return <span className={className}>{iteration?.name}</span>;
   return (

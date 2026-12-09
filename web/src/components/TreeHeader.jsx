@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown, Paperclip, Plus, Search, X } from 'lucide-react';
+import { Check, ChevronDown, Columns3, Paperclip, Plus, Search, X } from 'lucide-react';
 import { cx } from '../lib/util.js';
 import { TREE_TOPS } from '../lib/workitems.js';
-import { Tip } from './ui.jsx';
+import { IconButton, Tip } from './ui.jsx';
 
 const MENU = 'glass-panel z-[80] rounded-xl border border-line-strong p-1.5 text-[13px] text-ink shadow-2xl shadow-black/20 data-[state=open]:animate-rise';
 const SECTION = 'px-2 pt-1.5 pb-1 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase';
@@ -211,6 +211,42 @@ export function TreeTopMenu({ value, onChange }) {
                 <span className="block text-[11.5px] leading-snug text-ink-3">{t.tip}</span>
               </span>
             </button>
+          ))}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** The columns the Tree can show beside the work items, and which are on until changed. */
+export const TREE_COLUMNS = [
+  { id: 'order', label: 'Order', on: false },
+  { id: 'drive', label: 'Drive files', on: true },
+  // Only in the Backlog and Everything, where items come from more than one iteration.
+  { id: 'iteration', label: 'Iteration', on: true },
+  { id: 'state', label: 'State', on: true },
+  { id: 'assigned', label: 'Assigned to', on: true },
+];
+
+/**
+ * The Tree header's Columns button: a check per column. `hints` add a note on the right of a row ("None here");
+ * columns in `hidden` don't apply to this view and aren't offered.
+ */
+export function TreeColumnsMenu({ value, onChange, open, onOpenChange, hints = {}, hidden = [] }) {
+  return (
+    <Popover.Root open={open} onOpenChange={onOpenChange}>
+      <Popover.Trigger asChild>
+        <IconButton label="Columns" className="size-[22px]" active={open}>
+          <Columns3 size={14} />
+        </IconButton>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="end" sideOffset={6} className={cx(MENU, 'w-[230px]')} onOpenAutoFocus={(e) => e.preventDefault()}>
+          <div className={SECTION}>Columns</div>
+          {TREE_COLUMNS.filter((c) => !hidden.includes(c.id)).map((c) => (
+            <MenuRow key={c.id} on={value[c.id]} right={hints[c.id]} onClick={() => onChange({ ...value, [c.id]: !value[c.id] })}>
+              {c.label}
+            </MenuRow>
           ))}
         </Popover.Content>
       </Popover.Portal>

@@ -45,11 +45,6 @@ function workdays(iteration) {
   return { total, done, left: total - done };
 }
 
-function fmtHm(hours) {
-  const mins = Math.round((hours || 0) * 60);
-  return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
-}
-
 function rowMeta(item) {
   return { kind: 'item', id: item.id, title: item.title, type: item.type };
 }
@@ -790,7 +785,7 @@ function ReadyHero({ next, groupFor, weekTotal, onStart, onRemove }) {
       </ol>
       <div className="relative mt-5 flex items-baseline gap-3">
         <span className="font-mono text-[30px] leading-none tracking-tight tabular-nums opacity-40">00:00:00</span>
-        <span className="text-[12px] opacity-70">{fmtHm(weekTotal)} logged this week</span>
+        <span className="text-[12px] opacity-70">{fmtHM(weekTotal)} logged this week</span>
       </div>
     </section>
   );

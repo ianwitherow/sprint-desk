@@ -558,8 +558,8 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
               key={item.id}
               layoutId={`now-${item.id}`}
               aria-hidden
-              // Paler than the Now card (a lighter tint and ring), so the one in front stands out.
-              className="pointer-events-none absolute overflow-hidden border border-accent-text/15 bg-[color-mix(in_srgb,var(--accent)_3%,var(--raised))] text-hero-ink shadow-card transition-[translate] duration-300 ease-out"
+              // A step darker per card back, like a shadow under the Now card.
+              className="pointer-events-none absolute overflow-hidden border border-accent-text/25 bg-hero text-hero-ink shadow-card transition-[translate] duration-300 ease-out"
               style={{
                 borderRadius: 24,
                 left: (k + 1) * SHIFT,
@@ -568,10 +568,16 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
                 bottom: (behind.length - k - 1) * PEEK,
                 zIndex: behind.length - k,
                 translate: out ? `0 ${lift}px` : '0 0',
+                filter: `brightness(${1 - 0.06 * (k + 1)})`,
               }}
             >
-              {/* The same ring as the Now card's, fainter, so its slice shows on the edge that peeks out. */}
-              <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-[44px] border-spot/[0.08]" />
+              {/* The same ring as the Now card's, fainter, so its slice shows on the edge that peeks out. Fainter again on
+                  each card further back, since the darker card makes its ring look darker too. */}
+              <div
+                aria-hidden
+                className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-[44px] border-spot"
+                style={{ opacity: 0.07 * 0.6 ** k }}
+              />
               <div
                 className={cx('absolute inset-x-0 bottom-0 flex items-center gap-2 px-5 transition-opacity duration-200', out ? 'opacity-100 delay-75' : 'opacity-0')}
                 style={{ height: REVEAL + PEEK - 2 }}

@@ -317,9 +317,10 @@ export const Chip = forwardRef(function Chip({ on, onClick, children, tone = 'ac
   );
 });
 
-export function SectionLabel({ children, className, right }) {
+/** `baseline`: line the label, its count and `right` up on the text baseline, when `right` is text-sized (no tall buttons). */
+export function SectionLabel({ children, className, right, baseline = false }) {
   return (
-    <div className={cx('section-label flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3', className)}>
+    <div className={cx('section-label flex gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3', baseline ? 'items-baseline' : 'items-center', className)}>
       {children}
       {right && <span className="ml-auto normal-case tracking-normal">{right}</span>}
     </div>

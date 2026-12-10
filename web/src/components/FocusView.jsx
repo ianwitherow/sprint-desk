@@ -322,19 +322,8 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
         <span className="inline-flex shrink-0 items-baseline gap-1.5 rounded-full bg-spot px-2.5 py-0.5 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot-ink uppercase">
           <span className="size-1.5 self-center rounded-full bg-current" /> Now
         </span>
-        {stack?.count > 1 && (
-          <Tip content="See them side by side (V)">
-            <button
-              type="button"
-              onClick={stack.onShowAll}
-              className="-my-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-hero-ink/15 px-2.5 text-[11.5px] font-medium text-hero-ink/75 tabular-nums transition-colors hover:border-hero-ink/30 hover:bg-hero-ink/[0.06] hover:text-hero-ink"
-            >
-              <span className="inline-flex items-baseline gap-1.5">
-                {stack.count === 2 ? <Columns2 size={12} className="self-center" /> : <Columns3 size={12} className="self-center" />}1 of {stack.count}
-              </span>
-            </button>
-          </Tip>
-        )}
+        {/* top-0: the id's nudge is for centred rows, and this one is on the baseline already. */}
+        <CopyId id={item.id} className="top-0! shrink-0 text-[11.5px] opacity-70 hover:opacity-100" />
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden opacity-75">
           {path.map((p, i) => (
             <span key={p.id ?? i} className="flex min-w-0 items-baseline gap-1.5">
@@ -345,8 +334,19 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
         </span>
         <span className="-my-1 flex shrink-0 items-baseline gap-3">
           <StateStep item={item} startAs={startAs} onDone={onDone} />
-          {/* top-0: the id's nudge is for centred rows, and this one is on the baseline already. */}
-          <CopyId id={item.id} className="top-0! text-[11.5px] opacity-70 hover:opacity-100" />
+          {stack?.count > 1 && (
+            <Tip content="See them side by side (V)">
+              <button
+                type="button"
+                onClick={stack.onShowAll}
+                className="-my-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-hero-ink/15 px-2.5 text-[11.5px] font-medium text-hero-ink/75 tabular-nums transition-colors hover:border-hero-ink/30 hover:bg-hero-ink/[0.06] hover:text-hero-ink"
+              >
+                <span className="inline-flex items-baseline gap-1.5">
+                  {stack.count === 2 ? <Columns2 size={12} className="self-center" /> : <Columns3 size={12} className="self-center" />}1 of {stack.count}
+                </span>
+              </button>
+            </Tip>
+          )}
         </span>
       </div>
       <div ref={titleBox} className="relative mt-4 min-w-0">

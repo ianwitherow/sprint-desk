@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, Eye, EyeOff, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useAttach, useWorkItem } from '../lib/api.js';
-import { branchName, cx, displayName, fmtSize, sanitize, timeAgo } from '../lib/util.js';
+import { branchName, cx, displayName, fmtSize, load, sanitize, save, timeAgo } from '../lib/util.js';
+import { isDone } from '../lib/workitems.js';
 import { Avatar, Button, CopyId, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { attachmentFile, fileIcon, imageFile, openPreview, previewClick } from './Preview.jsx';
 import { AssigneeMenu, ItemContextMenu } from './ItemContextMenu.jsx';
@@ -216,7 +217,7 @@ function Step({ n }) {
 function Section({ title, count, children, right }) {
   return (
     <section className="mt-8">
-      <SectionLabel right={right} className="mb-3">
+      <SectionLabel right={right} baseline className="mb-3">
         {title}
         {count != null && <span className="rounded-full bg-sunken px-1.5 py-px font-mono text-[10.5px] tracking-normal text-ink-2">{count}</span>}
       </SectionLabel>
@@ -271,7 +272,10 @@ function Attachments({ item }) {
 }
 
 function Body({ item, onOpen }) {
-  const { config, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
+  const { config, types, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
+  const [hideDoneKids, setHideDoneKids] = useState(() => load('childrenHideDone', false));
+  const doneKids = item.children.filter((c) => isDone(types, c)).length;
+  const shownKids = hideDoneKids ? item.children.filter((c) => !isDone(types, c)) : item.children;
   // Work item references in the text (#1234) open here; Ctrl/Cmd/Shift-click or middle-click keep the browser's new tab.
   const openRef = (e) => {
     // An image in a description or comment opens the preview, with every image on the item to step through.
@@ -459,9 +463,25 @@ function Body({ item, onOpen }) {
       )}
 
       {item.children.length > 0 && (
-        <Section title="Children" count={item.children.length}>
+        <Section
+          title="Children"
+          count={item.children.length}
+          right={
+            doneKids > 0 && (
+              <button
+                type="button"
+                onClick={() => setHideDoneKids((v) => (save('childrenHideDone', !v), !v))}
+                className="inline-flex items-baseline gap-1 text-[12px] font-medium text-ink-3 hover:text-ink"
+              >
+                {hideDoneKids ? <Eye size={13} className="self-center" /> : <EyeOff size={13} className="self-center" />}
+                {hideDoneKids ? `Show ${doneKids} done` : 'Hide done'}
+              </button>
+            )
+          }
+        >
+          {shownKids.length ? (
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
-            {item.children.map((c) => (
+            {shownKids.map((c) => (
               <ItemContextMenu key={c.id} item={c}>
               <li className="grid grid-cols-[minmax(0,1fr)_150px_24px] items-center gap-3 bg-raised pr-3 text-[13px] hover:bg-hover">
                 <button type="button" onClick={() => onOpen(c.id)} className="grid min-w-0 grid-cols-[22px_64px_minmax(0,1fr)] items-center gap-3 py-2 pl-3 text-left">
@@ -475,6 +495,9 @@ function Body({ item, onOpen }) {
               </ItemContextMenu>
             ))}
           </ul>
+          ) : (
+            <div className="rounded-xl border border-dashed border-line-strong px-4 py-3 text-[13px] text-ink-3">All done.</div>
+          )}
         </Section>
       )}
 

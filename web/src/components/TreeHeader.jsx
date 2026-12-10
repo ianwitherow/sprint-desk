@@ -33,17 +33,17 @@ function Token({ label, tip, warn, icon: Icon, onRemove }) {
   const token = (
     <span
       className={cx(
-        'inline-flex h-[22px] shrink-0 items-center gap-1 rounded-full border pr-0.5 pl-2 text-[12px] font-medium whitespace-nowrap',
+        'inline-flex h-[22px] min-w-0 items-center gap-1 rounded-full border pr-0.5 pl-2 text-[12px] font-medium whitespace-nowrap',
         warn ? 'border-warn/50 bg-warn-soft text-warn' : 'border-accent-text/40 bg-accent-soft text-accent-text',
       )}
     >
-      {Icon && <Icon size={12} />}
-      {label}
+      {Icon && <Icon size={12} className="shrink-0" />}
+      <span className="truncate">{label}</span>
       <button
         type="button"
         aria-label={`Remove ${label}`}
         onClick={(e) => (e.stopPropagation(), onRemove())}
-        className="flex size-4 items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10"
+        className="flex size-4 shrink-0 items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10"
       >
         <X size={11} strokeWidth={2.5} />
       </button>
@@ -100,7 +100,7 @@ export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, co
         }}
         placeholder={tokens.length ? 'Filter' : 'Filter this sprint'}
         aria-label="Filter this sprint"
-        className="h-7 min-w-[48px] flex-1 bg-transparent px-1 text-[13px] text-ink outline-none placeholder:text-ink-3"
+        className="h-7 w-0 min-w-[48px] flex-1 bg-transparent px-1 text-[13px] text-ink outline-none placeholder:text-ink-3"
       />
       {filters.text ? (
         <button type="button" aria-label="Clear filter" onClick={() => setFilter('text', '')} className="shrink-0 px-1 text-ink-3 hover:text-ink">
@@ -178,37 +178,38 @@ export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, co
 }
 
 const TOP_LABEL = { epic: 'by Epic', feature: 'by Feature', story: 'by Story' };
+const TOP_OPTIONS = TREE_TOPS.map((t) => ({ id: t.id, label: TOP_LABEL[t.id], hint: t.tip }));
 
-/** Where the tree starts (Epics, Features or stories), as a small menu in the WORK ITEM column header. */
-export function TreeTopMenu({ value, onChange }) {
+/** A small "by ..." menu: the choice as a chip, and each option with a line on what it does. options: [{ id, label, hint }]. */
+export function ByMenu({ value, onChange, options, tip }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Tip content="Where the tree starts">
+      <Tip content={tip}>
         <Popover.Trigger asChild>
           <button
             type="button"
             className="flex h-[22px] items-center gap-0.5 rounded-md bg-sunken pr-1 pl-1.5 text-[12px] font-medium tracking-normal text-ink-2 normal-case transition-colors hover:text-ink data-[state=open]:text-ink"
           >
-            {TOP_LABEL[value] || 'by Epic'}
+            {(options.find((o) => o.id === value) || options[0]).label}
             <ChevronDown size={12} />
           </button>
         </Popover.Trigger>
       </Tip>
       <Popover.Portal>
         <Popover.Content align="start" sideOffset={6} className={cx(MENU, 'w-[300px]')}>
-          {TREE_TOPS.map((t) => (
+          {options.map((o) => (
             <button
-              key={t.id}
+              key={o.id}
               type="button"
-              aria-pressed={value === t.id}
-              onClick={() => (onChange(t.id), setOpen(false))}
+              aria-pressed={value === o.id}
+              onClick={() => (onChange(o.id), setOpen(false))}
               className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-hover focus-visible:bg-hover"
             >
-              <span className="flex w-3.5 shrink-0 justify-center pt-0.5 text-accent-text">{value === t.id && <Check size={14} strokeWidth={2.5} />}</span>
+              <span className="flex w-3.5 shrink-0 justify-center pt-0.5 text-accent-text">{value === o.id && <Check size={14} strokeWidth={2.5} />}</span>
               <span className="min-w-0">
-                <span className="block">{TOP_LABEL[t.id]}</span>
-                <span className="block text-[11.5px] leading-snug text-ink-3">{t.tip}</span>
+                <span className="block">{o.label}</span>
+                {o.hint && <span className="block text-[11.5px] leading-snug text-ink-3">{o.hint}</span>}
               </span>
             </button>
           ))}
@@ -216,6 +217,11 @@ export function TreeTopMenu({ value, onChange }) {
       </Popover.Portal>
     </Popover.Root>
   );
+}
+
+/** Where the tree starts (Epics, Features or stories), as a small menu in the WORK ITEM column header. */
+export function TreeTopMenu({ value, onChange }) {
+  return <ByMenu value={value} onChange={onChange} options={TOP_OPTIONS} tip="Where the tree starts" />;
 }
 
 /** The columns the Tree can show beside the work items, and which are on until changed. */

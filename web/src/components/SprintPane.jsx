@@ -244,19 +244,41 @@ export function Lineage({ item, byId, onOpen }) {
           type="button"
           // The tooltip is portaled, but React still bubbles its clicks to the row underneath; stop here.
           onClick={(e) => (e.stopPropagation(), onOpen(i.id))}
-          className={cx('flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 pr-1.5 text-left hover:bg-hover', i === item ? 'font-medium' : 'text-ink-2 hover:text-ink')}
+          // On the baseline, with the icon centred on the first line: the item's own title wraps (its full title, for a
+          // row or card that cuts it off); the parents above it truncate.
+          className={cx('flex w-full min-w-0 items-baseline gap-1.5 rounded-md py-0.5 pr-1.5 text-left hover:bg-hover', i === item ? 'font-medium' : 'text-ink-2 hover:text-ink')}
           style={{ paddingLeft: 6 + k * 12 }}
         >
-          <TypeIcon type={i.type} size={9} tip={false} />
+          <span className="flex h-[1lh] shrink-0 items-center self-start">
+            <TypeIcon type={i.type} size={9} tip={false} />
+          </span>
           <span className="shrink-0 font-mono text-[10.5px] tabular-nums">{i.id}</span>
-          <span className="truncate">{i.title}</span>
+          <span className={i === item ? 'min-w-0' : 'truncate'}>{i.title}</span>
         </button>
       ))}
     </div>
   );
 }
 
-function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onToggle, onDragRow }) {
+/**
+ * The sprint as a plan, for the List: each story and bug once, in tree order. Epics and Features are left out, and so
+ * are tasks whose story or bug is in the sprint too (tree mode shows them); a task whose story sits elsewhere stands in
+ * for it.
+ */
+export function planRows(items, { types, scope, filters, columns }) {
+  const all = new Map(items.map((i) => [i.id, i]));
+  const planned = (i) => {
+    if (!i.inSprint || CONTAINERS.has(i.type)) return false;
+    const parent = all.get(i.parentId);
+    return !(parent?.inSprint && !CONTAINERS.has(parent.type));
+  };
+  return visibleRows(items, { types, scope, filters, collapsed: new Set(), columns })
+    .filter((r) => planned(r.item))
+    .map((r) => ({ ...r, depth: 0, hasKids: false, open: true }));
+}
+
+/** tipSide: where the List's parents tip opens, away from the rows (left in the pane, right on the Focus page). */
+export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onToggle, onDragRow, tipSide = 'left' }) {
   const { item, depth, hasKids, open } = row;
   const done = isDone(types, item);
   // In the flat list the parents aren't on screen, so hovering the item shows where it sits.
@@ -291,8 +313,9 @@ function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onToggle, onD
           </span>
         )}
         {lineage ? (
-          <Tip content={<Lineage item={item} byId={byId} onOpen={onOpen} />} side="left">
-            <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <Tip content={<Lineage item={item} byId={byId} onOpen={onOpen} />} side={tipSide}>
+            {/* Hugs the title (mr-auto keeps the hours and avatar on the right), so a tip on the right opens beside it. */}
+            <span className="mr-auto flex min-w-0 items-center gap-1.5">
               <TypeIcon type={item.type} size={10} tip={false} />
               <span className="wi-id shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.id}</span>
               <span className={cx('truncate', titleClass)}>{item.title}</span>
@@ -361,18 +384,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
   const rows = useMemo(() => {
     if (!items) return [];
     const filters = { text: '', column: null, group: null, hideDone, needsDrive: false };
-    if (!flat) return visibleRows(items, { types, scope, filters, collapsed, columns });
-    // The list is the plan: each story and bug once. Epics and Features are left out, and so are tasks whose story
-    // or bug is in the sprint too (tree mode shows them); a task whose story sits elsewhere stands in for it.
-    const all = new Map(items.map((i) => [i.id, i]));
-    const planned = (i) => {
-      if (!i.inSprint || CONTAINERS.has(i.type)) return false;
-      const parent = all.get(i.parentId);
-      return !(parent?.inSprint && !CONTAINERS.has(parent.type));
-    };
-    return visibleRows(items, { types, scope, filters, collapsed: new Set(), columns })
-      .filter((r) => planned(r.item))
-      .map((r) => ({ ...r, depth: 0, hasKids: false, open: true }));
+    return flat ? planRows(items, { types, scope, filters, columns }) : visibleRows(items, { types, scope, filters, collapsed, columns });
   }, [items, types, hideDone, collapsed, columns, flat, picked]);
   const byId = useMemo(() => new Map((items || []).map((i) => [i.id, i])), [items]);
   // Hovering a row in the tree lights up the sprint's items under it here, and the parents leading to them.

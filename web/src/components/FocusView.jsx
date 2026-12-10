@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { LayoutGroup, MotionConfig, motion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
 import { toast } from 'sonner';
-import { ArrowLeftRight, ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, ClockPlus, Columns2, Columns3, GitCommitHorizontal, History, Hourglass, MessageSquare, Paperclip, Pause, Pin, Play, Square, X } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, ClockPlus, Columns2, Columns3, Eye, EyeOff, GitCommitHorizontal, History, Hourglass, MessageSquare, Paperclip, Pause, Pin, Play, Square, X } from 'lucide-react';
 import { attachmentUrl, useChangeState, useFeed, usePushes } from '../lib/api.js';
 import { CommentText, KIND, kindOf, whoName } from './Feed.jsx';
 import { fmtElapsed, fmtHM, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
@@ -10,6 +10,8 @@ import { cx, displayName, firstName, fmtDate, load, save, timeAgo } from '../lib
 import { isDone, stateInfo } from '../lib/workitems.js';
 import { columnColor, columnIndex, finishState, startFor, targetState, workflowColumns } from '../lib/workflow.js';
 import { buildCards } from './SprintBoard.jsx';
+import { Lineage, PaneRow, planRows } from './SprintPane.jsx';
+import { ByMenu } from './TreeHeader.jsx';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
 import { CommitMessage, RefText } from './PushFeed.jsx';
 import { SprintLink } from './SprintHeader.jsx';
@@ -22,6 +24,12 @@ import { EntryEditor, SOURCES, range } from './EntryLog.jsx';
 const DAY = 86400000;
 const NO_FILTERS = { text: '', hideDone: false, needsDrive: false };
 const ME = (me) => ({ kind: 'person', person: me });
+// How "The whole sprint" shows your work, as the Tree's "by" menu does: a card per Epic or Feature, or the Sprint pane's list.
+const WHOLE_SPRINT_BY = [
+  { id: 'epic', label: 'by Epic', hint: 'A card per Epic' },
+  { id: 'feature', label: 'by Feature', hint: 'A card per Feature' },
+  { id: 'story', label: 'by Story', hint: 'Stories and bugs in a list, as in the Sprint pane' },
+];
 
 function greeting() {
   const h = new Date().getHours();
@@ -443,7 +451,6 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
     return () => clearTimeout(t);
   }, [added]);
   const [peek, setPeek] = useState(false);
-  const [hot, setHot] = useState(null);
   const [swapping, setSwapping] = useState(false);
   // A card that becomes the main one after the first render morphs in from elsewhere, so its content brightens in.
   const mounted = useRef(false);
@@ -488,7 +495,6 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
   };
   const swapTo = (id) => {
     setSwapping(true);
-    setHot(null);
     pick(id);
     setTimeout(() => setSwapping(false), 900);
   };
@@ -520,7 +526,7 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
           {behind.length > 0 && (
             <div
               onMouseEnter={() => setPeek(true)}
-              onMouseLeave={() => (setPeek(false), setHot(null))}
+              onMouseLeave={() => setPeek(false)}
               className="absolute z-20"
               style={{ left: SHIFT, right: -behind.length * SHIFT, bottom: peek ? -fan : 0, height: behind.length * PEEK + 14 + (peek ? fan : 0) }}
             >
@@ -532,11 +538,10 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
                     key={item.id}
                     type="button"
                     {...dragProps(item.id, 'now')}
-                    onDragEnd={() => (setPeek(false), setHot(null))}
+                    onDragEnd={() => setPeek(false)}
                     onClick={() => swapTo(item.id)}
-                    onMouseEnter={() => setHot(item.id)}
-                    onFocus={() => (setPeek(true), setHot(item.id))}
-                    onBlur={() => (setPeek(false), setHot(null))}
+                    onFocus={() => setPeek(true)}
+                    onBlur={() => setPeek(false)}
                     aria-label={`Switch focus to #${item.id} ${item.title}`}
                     className="absolute inset-x-0 cursor-pointer rounded-b-3xl outline-none"
                     style={{ bottom, top: k === 0 ? 0 : 'auto', height: k === 0 ? undefined : REVEAL + PEEK, display: !peek && k > 0 ? 'none' : undefined }}
@@ -553,7 +558,8 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
               key={item.id}
               layoutId={`now-${item.id}`}
               aria-hidden
-              className="pointer-events-none absolute overflow-hidden border border-accent-text/25 bg-hero text-hero-ink shadow-card transition-[translate,filter] duration-300 ease-out"
+              // Paler than the Now card (a lighter tint and ring), so the one in front stands out.
+              className="pointer-events-none absolute overflow-hidden border border-accent-text/15 bg-[color-mix(in_srgb,var(--accent)_3%,var(--raised))] text-hero-ink shadow-card transition-[translate] duration-300 ease-out"
               style={{
                 borderRadius: 24,
                 left: (k + 1) * SHIFT,
@@ -561,12 +567,11 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
                 top: (k + 1) * PEEK,
                 bottom: (behind.length - k - 1) * PEEK,
                 zIndex: behind.length - k,
-                filter: `brightness(${hot === item.id ? 1.02 : 1 - 0.06 * (k + 1)})`,
                 translate: out ? `0 ${lift}px` : '0 0',
               }}
             >
-              {/* The same ring as the Now card's, so its slice shows on the edge that peeks out. */}
-              <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-[44px] border-spot/20" />
+              {/* The same ring as the Now card's, fainter, so its slice shows on the edge that peeks out. */}
+              <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-[44px] border-spot/[0.08]" />
               <div
                 className={cx('absolute inset-x-0 bottom-0 flex items-center gap-2 px-5 transition-opacity duration-200', out ? 'opacity-100 delay-75' : 'opacity-0')}
                 style={{ height: REVEAL + PEEK - 2 }}
@@ -909,32 +914,26 @@ function StateBars({ cards }) {
   );
 }
 
-/** A feature's open work. Its bar and totals count the finished items too; those are listed in the Completed card. */
-function FeatureCard({ group, node, cards, open, onToggle }) {
-  const { types } = useApp();
+/**
+ * A feature's (or epic's) open work. Its bar and totals count the finished items too; those are listed in the Completed
+ * card. The title stands alone; hovering it shows what's above it (a feature's epic), as the Sprint pane's list does.
+ */
+function FeatureCard({ group, node, cards, byId, open, onToggle }) {
+  const { types, openItem } = useApp();
   const left = cards.filter((c) => !isDone(types, c.item));
   const done = cards.length - left.length;
-  const parent = node?.parent;
   return (
     <div className="shadow-card rounded-2xl border border-line bg-raised p-4">
       <div {...(node?.id ? dragProps(node.id) : {})} className={cx('flex items-start gap-2.5', node?.id && 'cursor-grab active:cursor-grabbing')}>
         <div className="min-w-0">
           {/* No color dot before the title: the type icon is enough, and the title gets the room. */}
           {node?.id ? (
-            <ItemLink item={node} iconSize={11} className="font-display text-[18px] font-medium text-ink" />
+            <ItemLink item={node} iconSize={11} tip={byId.has(node.parentId) && <Lineage item={node} byId={byId} onOpen={openItem} />} className="font-display text-[18px] font-medium text-ink" />
           ) : (
             <Truncate as="div" className="font-display text-[18px] font-medium text-ink">{group}</Truncate>
           )}
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12px] text-ink-3">
-            {parent && (
-              <>
-                <ItemLink item={parent} iconSize={8} className="hover:text-ink" />
-                <span>·</span>
-              </>
-            )}
-            <span>
-              {left.length} open · {done} done
-            </span>
+          <div className="text-[12px] text-ink-3">
+            {left.length} open · {done} done
           </div>
         </div>
       </div>
@@ -977,15 +976,11 @@ function CompletedCard({ cards, open, onToggle }) {
   );
 }
 
-/**
- * The sprint clock and your counts. Browsing an iteration without dates (the team backlog, say), the clock
- * keeps showing the current sprint, since that deadline still applies, with a way back to it.
- */
-function SprintRing({ iteration, currentSprint, onIteration, columns, counts, loading }) {
+/** The sprint clock and your counts. Without dates (a team with no current sprint, on its backlog) it says what's shown. */
+function SprintRing({ iteration, columns, counts, loading }) {
   const { types, team } = useApp();
   const undated = !!iteration && !iteration.startDate;
-  const clockOf = undated ? currentSprint : iteration;
-  const w = workdays(clockOf);
+  const w = workdays(iteration);
   const r = 70;
   const c = 2 * Math.PI * r;
   const frac = w ? w.left / Math.max(w.total, 1) : 0;
@@ -1019,20 +1014,16 @@ function SprintRing({ iteration, currentSprint, onIteration, columns, counts, lo
             <div className="mt-1 text-[11.5px] text-ink-3">workdays left</div>
           </div>
           <div className="text-[14px] font-semibold text-ink">
-            <SprintLink team={team} iteration={clockOf} />
-            {undated && <span className="ml-1.5 text-[12px] font-normal text-ink-3">current sprint</span>}
+            <SprintLink team={team} iteration={iteration} />
           </div>
           <div className="text-[12px] text-ink-3">
-            Day {Math.min(w.done + 1, w.total)} of {w.total} · {fmtDate(clockOf.startDate)} - {fmtDate(clockOf.finishDate)}
+            {/* Only without a current sprint is this one not under way; say so rather than count its days. */}
+            {iteration.timeFrame === 'future'
+              ? `Starts ${fmtDate(iteration.startDate)} · ${w.total} workdays`
+              : iteration.timeFrame === 'past'
+                ? `Ended ${fmtDate(iteration.finishDate)}`
+                : `Day ${Math.min(w.done + 1, w.total)} of ${w.total} · ${fmtDate(iteration.startDate)} - ${fmtDate(iteration.finishDate)}`}
           </div>
-          {undated && (
-            <div className="mt-2 rounded-lg bg-sunken px-2.5 py-1 text-[12px] text-ink-3">
-              Viewing {iteration.timeFrame === 'backlog' ? 'the team backlog' : iteration.timeFrame === 'everything' ? 'everything' : iteration.name} ·{' '}
-              <button type="button" onClick={() => onIteration(clockOf.id)} className="font-medium text-accent-text hover:underline">
-                Back to {clockOf.name}
-              </button>
-            </div>
-          )}
         </div>
       )}
       <div className="mt-4 grid grid-cols-2 gap-2">
@@ -1209,7 +1200,7 @@ function TeamFeed({ repo }) {
   );
 }
 
-export function FocusView({ items, iteration, currentSprint, onIteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, repo, onOpen, onFocus: swapIn, nowAdded, onDone: markDone }) {
+export function FocusView({ items, iteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, repo, onOpen, onFocus: swapIn, nowAdded, onDone: markDone }) {
   const { types, config, me, unpin, pin } = useApp();
   const timer = useTimerControl();
   // Changing what's in Now leaves the timer alone: a clock running on something else says so on the Now card, which
@@ -1225,7 +1216,7 @@ export function FocusView({ items, iteration, currentSprint, onIteration, focus,
     if (timer?.isRunning(itemKey(item.id))) timer.stopTimer();
     markDone(item, colIdx);
   };
-  const columns = workflowColumns(config, types);
+  const columns = useMemo(() => workflowColumns(config, types), [config, types]);
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const mine = useMemo(() => (me ? buildCards(items, { mode: 'tasks', types, scope: ME(me), filters: NO_FILTERS }) : []), [items, types, me]);
   // The item's Feature (or Epic, or topmost parent), as an item so it can be shown as a link.
@@ -1307,15 +1298,32 @@ export function FocusView({ items, iteration, currentSprint, onIteration, focus,
       next.has(g) ? next.delete(g) : next.add(g);
       return next;
     });
-  // A card per feature with open work; finished items go to one Completed card after them.
+  // By Epic, by Feature (cards) or by Story (the Sprint pane's list), remembered between visits.
+  const [by, setBy] = useState(() => load('focusBy', 'feature'));
+  // The current sprint, as a rule; without one (between sprints, or a team without them) it's whatever is picked, so
+  // the heading names it.
+  const tf = iteration?.timeFrame;
+  const wholeTitle = !iteration || tf === 'current' ? 'The whole sprint' : tf === 'backlog' ? 'The team backlog' : tf === 'everything' ? 'All open work' : iteration.name;
+  const changeBy = (v) => (setBy(v), save('focusBy', v));
+  const [hideDone, setHideDone] = useState(() => load('focusHideDone', false));
+  const plan = useMemo(() => (me && by === 'story' ? planRows(items, { types, scope: ME(me), filters: NO_FILTERS, columns }) : []), [items, types, me, by, columns]);
+  const planShown = hideDone ? plan.filter((r) => !isDone(types, r.item)) : plan;
+  // A card per feature (or epic) with open work; finished items go to one Completed card after them. By Epic, work
+  // with no Epic above it stays under its Feature, as in the tree.
   const groups = useMemo(() => {
+    const epicOf = (item) => {
+      for (let p = byId.get(item.parentId); p; p = byId.get(p.parentId)) if (p.type === 'Epic') return p;
+      return null;
+    };
     const m = new Map();
     for (const c of mine) {
-      if (!m.has(c.group)) m.set(c.group, { node: c.groupNode ? { ...c.groupNode, parent: byId.get(c.groupNode.parentId) || null } : null, cards: [] });
-      m.get(c.group).cards.push(c);
+      const node = (by === 'epic' && epicOf(c.item)) || c.groupNode;
+      const key = node?.title || 'No parent';
+      if (!m.has(key)) m.set(key, { node, cards: [] });
+      m.get(key).cards.push(c);
     }
     return [...m].filter(([, g]) => g.cards.some((c) => !isDone(types, c.item))).sort((a, b) => (a[0] === 'No parent') - (b[0] === 'No parent') || a[0].localeCompare(b[0]));
-  }, [mine, byId, types]);
+  }, [mine, byId, types, by]);
   const completed = useMemo(() => mine.filter((c) => isDone(types, c.item)).sort((a, b) => (b.item.changedDate || '').localeCompare(a.item.changedDate || '')), [mine, types]);
   const COMPLETED = '\u0000completed';
   const cardKeys = [...groups.map(([g]) => g), ...(completed.length ? [COMPLETED] : [])];
@@ -1423,7 +1431,14 @@ export function FocusView({ items, iteration, currentSprint, onIteration, focus,
 
         {dataLoading && (
           <section aria-hidden>
-            <h2 className="mb-3 font-display text-[24px] font-medium text-ink">The whole sprint</h2>
+            <h2 className="mb-3 font-display text-[24px] font-medium text-ink">{wholeTitle}</h2>
+            {by === 'story' ? (
+              <div className="space-y-2 rounded-2xl border border-line bg-raised p-3">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <Skeleton key={i} className="h-5 w-full" />
+                ))}
+              </div>
+            ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {[0, 1, 2].map((i) => (
                 <div key={i} className="space-y-3 rounded-2xl border border-line bg-raised p-4">
@@ -1433,18 +1448,26 @@ export function FocusView({ items, iteration, currentSprint, onIteration, focus,
                 </div>
               ))}
             </div>
+            )}
           </section>
         )}
 
-        {cardKeys.length > 0 && (
+        {(by === 'story' ? plan.length : cardKeys.length) > 0 && (
           <section>
             <div className="mb-3 flex items-baseline gap-2">
-              <h2 className="font-display text-[24px] font-medium text-ink">The whole sprint</h2>
-              <span className="text-[12.5px] text-ink-3">by feature</span>
-              <button type="button" onClick={toggleAll} className="ml-auto inline-flex items-center gap-1 self-center text-[12.5px] font-medium text-ink-3 hover:text-ink">
-                {allOpen ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />}
-                {allOpen ? 'Collapse all' : 'Expand all'}
-              </button>
+              <h2 className="font-display text-[24px] font-medium text-ink">{wholeTitle}</h2>
+              <ByMenu value={by} onChange={changeBy} options={WHOLE_SPRINT_BY} tip="How to show the sprint" />
+              {by === 'story' ? (
+                <button type="button" onClick={() => setHideDone((v) => (save('focusHideDone', !v), !v))} className="ml-auto inline-flex items-baseline gap-1 text-[12.5px] font-medium text-ink-3 hover:text-ink">
+                  {hideDone ? <Eye size={14} className="self-center" /> : <EyeOff size={14} className="self-center" />}
+                  {hideDone ? 'Show done' : 'Hide done'}
+                </button>
+              ) : (
+                <button type="button" onClick={toggleAll} className="ml-auto inline-flex items-baseline gap-1 text-[12.5px] font-medium text-ink-3 hover:text-ink">
+                  {allOpen ? <ChevronsDownUp size={14} className="self-center" /> : <ChevronsUpDown size={14} className="self-center" />}
+                  {allOpen ? 'Collapse all' : 'Expand all'}
+                </button>
+              )}
             </div>
             <DropZone
               onDrop={(id) => unpin(id, { notice: true })}
@@ -1454,19 +1477,30 @@ export function FocusView({ items, iteration, currentSprint, onIteration, focus,
               label="Drop to unpin"
               radius="rounded-2xl"
             >
+            {by !== 'story' ? (
             <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {groups.map(([g, { node, cards }]) => (
-                <FeatureCard key={g} group={g} node={node} cards={cards} open={openGroups.has(g)} onToggle={() => toggleGroup(g)} />
+                <FeatureCard key={g} group={g} node={node} cards={cards} byId={byId} open={openGroups.has(g)} onToggle={() => toggleGroup(g)} />
               ))}
               {completed.length > 0 && <CompletedCard cards={completed} open={openGroups.has(COMPLETED)} onToggle={() => toggleGroup(COMPLETED)} />}
             </div>
+            ) : planShown.length ? (
+              // The Sprint pane's rows: hover one for its parents, right-click for the item menu, drag it to Now or Up next.
+              <div role="tree" aria-label="Your sprint items" className="shadow-card rounded-2xl border border-line bg-raised p-2">
+                {planShown.map((r) => (
+                  <PaneRow key={r.item.id} row={r} types={types} flat byId={byId} lit={false} iteration={iteration} onOpen={onOpen} onToggle={() => {}} onDragRow={(e, item) => dragItem(e, item.id, 'focus')} tipSide="right" />
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-line-strong px-5 py-4 text-[13px] text-ink-3">Everything here is done.</div>
+            )}
             </DropZone>
           </section>
         )}
       </div>
 
       <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
-        <SprintRing iteration={iteration} currentSprint={currentSprint} onIteration={onIteration} columns={columns} counts={counts} loading={dataLoading} />
+        <SprintRing iteration={iteration} columns={columns} counts={counts} loading={dataLoading} />
         <TeamFeed repo={repo} />
       </aside>
     </div>

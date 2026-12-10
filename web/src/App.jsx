@@ -795,6 +795,11 @@ export function App() {
   const sessionsIdx = useMemo(() => sessionsByItem(sessions), [sessions]);
   const [releaseOpen, setReleaseOpen] = useState(() => new URLSearchParams(location.search).has('release-note'));
   const [view, setView] = useState(() => parseView(urlView) || startingView());
+  // The sprint picker is for the Tree and Board: the Focus page always shows the current sprint (or the pick, for a team
+  // with no current sprint).
+  const currentSprint = iterations.find((i) => i.timeFrame === 'current' && i.startDate);
+  const focusElsewhere = view === 'focus' && !!currentSprint && currentSprint.id !== iterationId;
+  const currentQ = useSprint(team, focusElsewhere ? currentSprint.id : null);
   niceKey.current = view === 'board' ? 'board' : iterationId === 'backlog' || iterationId === 'everything' ? 'backlog' : 'tree';
   viewSig.current = `${team}|${view}|${iterationId}`;
   // Switching views brings back that view's Hide nice-to-haves; with Priority off it never applies.
@@ -1473,15 +1478,13 @@ export function App() {
         {view === 'focus' ? (
           <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">
             <FocusView
-              items={items}
-              iteration={iteration}
-              currentSprint={iterations.find((i) => i.timeFrame === 'current' && i.startDate)}
-              onIteration={setIterationId}
+              items={focusElsewhere ? currentQ.data?.items || NO_ITEMS : items}
+              iteration={focusElsewhere ? currentSprint : iteration}
               focus={shownFocus}
               lookupItem={lookupItem}
               weekTotals={weekTotals}
               weekTotal={weekTotal}
-              loading={!focusQ.data || !sprintQ.data}
+              loading={!focusQ.data || !(focusElsewhere ? currentQ.data : sprintQ.data)}
               repo={repo}
               onOpen={openItem}
               onFocus={focusOn}
@@ -1570,7 +1573,7 @@ export function App() {
                         <Skeleton className="h-2 flex-1 rounded-full" />
                       </div>
                     )}
-                    <div className="flex min-w-0 flex-[1_1_380px] items-center gap-2">
+                    <div className="flex max-w-full flex-[1_1_380px] items-center gap-2">
                       <TreeFilterBar
                         className="flex-1"
                         filters={filters}

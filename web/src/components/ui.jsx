@@ -11,7 +11,8 @@ export const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
 
 /** A work item reference anywhere in the app: type icon and title; click opens it, right-click shows the item menu. */
-export function ItemLink({ item, className, style, iconSize = 10, icon = true, lines, children }) {
+/** tip: shown on hovering the title in place of the full-title tip (where the item sits, say), so two don't open at once. */
+export function ItemLink({ item, className, style, iconSize = 10, icon = true, lines, tip, children }) {
   const app = useApp();
   if (!item) return null;
   return (
@@ -40,9 +41,15 @@ export function ItemLink({ item, className, style, iconSize = 10, icon = true, l
           <TypeIcon type={item.type} size={iconSize} />
         </span>
       )}
-      <Truncate lines={lines} className="min-w-0 decoration-1 underline-offset-2 group-hover/link:underline">
-        {children ?? item.title}
-      </Truncate>
+      {tip ? (
+        <Tip content={tip}>
+          <span className={cx(CLAMP[lines] || 'truncate', LINK_TEXT)}>{children ?? item.title}</span>
+        </Tip>
+      ) : (
+        <Truncate lines={lines} className={LINK_TEXT}>
+          {children ?? item.title}
+        </Truncate>
+      )}
     </button>
     </ItemContextMenu>
   );
@@ -91,6 +98,7 @@ const keyboardFocusOnly = (e) => {
 };
 const ICON_DELAY = 1000;
 const CLAMP = { 2: 'line-clamp-2', 3: 'line-clamp-3' };
+const LINK_TEXT = 'min-w-0 decoration-1 underline-offset-2 group-hover/link:underline';
 
 /**
  * Text that may be cut off. It truncates on one line (or clamps to `lines`), and when the text doesn't fit,

@@ -335,7 +335,9 @@ function Body({ item, onOpen }) {
 
   return (
     <>
-      <div className="flex items-center gap-1 text-[12px] font-medium text-ink-3">
+      {/* Right-click gives the item's menu, as on a row. */}
+      <ItemContextMenu item={item}>
+      <div className="flex w-fit items-center gap-1 text-[12px] font-medium text-ink-3">
         {/* The handle for dragging the item out (onto Now, Up next, a sprint), so the title stays selectable. */}
         <Tip content="Drag onto Now, Up next or a sprint">
           <span
@@ -350,6 +352,7 @@ function Body({ item, onOpen }) {
         </Tip>
         <CopyId id={item.id} />
       </div>
+      </ItemContextMenu>
       <h2 className="mt-2 font-display text-[28px] font-medium leading-[1.15] tracking-[-0.015em] text-ink [font-variation-settings:'opsz'_72]">{item.title}</h2>
       {item.tags.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -579,10 +582,19 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
               {item?.ancestors.map((a, i) => (
                 <span key={a.id} className="flex min-w-0 items-center gap-1">
                   {i > 0 && <ChevronRight size={13} className="shrink-0 text-ink-3" />}
-                  <button type="button" onClick={() => onOpen(a.id)} className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ink-2 hover:bg-hover hover:text-ink">
-                    <TypeIcon type={a.type} size={10} />
-                    <Truncate className="max-w-[220px]">{a.title}</Truncate>
-                  </button>
+                  {/* Like any item link: right-click for its menu, drag onto Now, Up next or a sprint. */}
+                  <ItemContextMenu item={a}>
+                    <button
+                      type="button"
+                      draggable
+                      onDragStart={(e) => dragItem(e, a.id, 'link')}
+                      onClick={() => onOpen(a.id)}
+                      className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ink-2 hover:bg-hover hover:text-ink"
+                    >
+                      <TypeIcon type={a.type} size={10} />
+                      <Truncate className="max-w-[220px]">{a.title}</Truncate>
+                    </button>
+                  </ItemContextMenu>
                 </span>
               ))}
             </nav>

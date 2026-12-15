@@ -9,7 +9,7 @@ import { fmtHours, itemKey, useNow, useWeek, useWeekTotals, weekOf } from './lib
 import { branchName, cx, displayName, limitUpcoming, load, nameFormatter, save, sprintRels, workdaysAfter } from './lib/util.js';
 import { TREE_TOPS, childrenMap, inScope, isDone, isFiltering, isMine, readyToClose, sprintStats, visibleRows } from './lib/workitems.js';
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
-import { AppContext, Button, Chip, Empty, IconButton, Skeleton, Tip } from './components/ui.jsx';
+import { AppContext, Button, Chip, Empty, IconButton, Skeleton, Tip, escapeUsed } from './components/ui.jsx';
 import { TopBar } from './components/TopBar.jsx';
 import { FeedButton, useFeedWatcher } from './components/Feed.jsx';
 import { SprintHeader, SprintHeaderSkeleton, SprintLine } from './components/SprintHeader.jsx';
@@ -1273,6 +1273,8 @@ export function App() {
         return;
       }
       if (paletteOpen || settingsOpen || deleteAsking() || closeKidsAsk.get() || tagsAsking()) return;
+      // An open menu or popover closes first; the next Escape closes the card (or clears the checked rows).
+      if (e.key === 'Escape' && escapeUsed(e)) return;
       if (e.key === 'Escape' && weekFull && !drawerId && !isTyping(e)) {
         toggleWeekFull();
         return;
@@ -1281,8 +1283,7 @@ export function App() {
         full ? setFull(false) : closeItem();
         return;
       }
-      // An open menu handles its own Escape (and marks it handled), so closing one keeps the selection.
-      if (e.key === 'Escape' && checked.size && !isTyping(e) && !e.defaultPrevented) {
+      if (e.key === 'Escape' && checked.size && !isTyping(e)) {
         setChecked(new Set());
         return;
       }

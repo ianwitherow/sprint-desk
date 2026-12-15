@@ -120,13 +120,21 @@ export const Truncate = forwardRef(function Truncate({ as: Tag = 'span', lines, 
         </Tag>
       </RTooltip.Trigger>
       <RTooltip.Portal>
-        <RTooltip.Content side="top" sideOffset={6} className={TIP_CLASS}>
+        <RTooltip.Content side="top" sideOffset={6} className={TIP_CLASS} onEscapeKeyDown={tipEscape}>
           {text}
         </RTooltip.Content>
       </RTooltip.Portal>
     </RTooltip.Root>
   );
 });
+
+// Radix marks an Escape that closed something as handled, tooltips included. Tooltips tag theirs, so the app's own
+// Escape (closing the card) can tell a closed tooltip, which shouldn't stop it, from a closed menu, which should.
+const tipEscape = (e) => {
+  e.tooltipOnly = true;
+};
+/** Whether an open menu, popover or dialog already used this Escape. */
+export const escapeUsed = (e) => e.defaultPrevented && !e.tooltipOnly;
 
 /** Tooltip. Text tooltips wait 500ms; `icon` (for icon-only buttons and links) waits 1000ms. */
 export function Tip({ content, children, side = 'top', icon = false, delay = icon ? ICON_DELAY : TEXT_DELAY }) {
@@ -141,6 +149,7 @@ export function Tip({ content, children, side = 'top', icon = false, delay = ico
           side={side}
           sideOffset={6}
           className={TIP_CLASS}
+          onEscapeKeyDown={tipEscape}
         >
           {content}
         </RTooltip.Content>

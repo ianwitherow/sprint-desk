@@ -22,7 +22,8 @@ const toHtml = (text) =>
  * A row button that adds a new item under `parent`. It goes into the sprint being viewed, or the backlog; "Add to the
  * current sprint" (on by default while viewing the current sprint) sends it there instead.
  */
-export function AddChild({ parent, iteration, onCreated, text }) {
+/** align: which edge of the + the form lines up with (start when the + sits at the row's left). */
+export function AddChild({ parent, iteration, onCreated, text, align = 'end', className = 'size-7' }) {
   const { config, team, types, flyTo, childTypes } = useApp();
   // What the team's backlog takes under this type, the usual one first (Bugs follow its "Working with bugs" setting).
   const kinds = childTypes?.[parent.type];
@@ -115,7 +116,7 @@ export function AddChild({ parent, iteration, onCreated, text }) {
             {text}
           </button>
         ) : (
-          <IconButton label={`Add an item under #${parent.id}`} className="size-7">
+          <IconButton label={`Add an item under #${parent.id}`} className={className}>
             <Plus size={15} />
           </IconButton>
         )}
@@ -123,7 +124,7 @@ export function AddChild({ parent, iteration, onCreated, text }) {
       <Popover.Portal>
         <Popover.Content
           ref={panel}
-          align="end"
+          align={align}
           sideOffset={6}
           onClick={(e) => e.stopPropagation()}
           className="glass-panel z-[60] w-[380px] rounded-xl border border-line-strong p-3.5 shadow-2xl shadow-black/25 data-[state=open]:animate-rise"

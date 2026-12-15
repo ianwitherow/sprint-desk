@@ -42,13 +42,20 @@ function IterationCell({ item }) {
   );
 }
 
-/** The item's number in Azure DevOps' Order column: in the sprint's backlog, or the team's in the Backlog view. */
-function OrderCell({ rank }) {
-  if (!rank) return <span />;
+/**
+ * The item's number in Azure DevOps' Order column: in the sprint's backlog, or the team's in the Backlog view. `add`
+ * (the row's + for a new child) sits in the space to its left, shown on hover.
+ */
+function OrderCell({ rank, add }) {
   return (
-    <Tip content={`${rank.n} of ${rank.of} in ${rank.where}`}>
-      <span className="wi-id justify-self-end pr-2 font-mono text-[11.5px] text-ink-3 tabular-nums">{rank.n}</span>
-    </Tip>
+    <span className="flex h-full min-w-0 items-center pl-1.5">
+      {add}
+      {rank && (
+        <Tip content={`${rank.n} of ${rank.of} in ${rank.where}`}>
+          <span className="wi-id ml-auto pr-2 font-mono text-[11.5px] text-ink-3 tabular-nums">{rank.n}</span>
+        </Tip>
+      )}
+    </span>
   );
 }
 
@@ -368,7 +375,16 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
           />
         </Tip>
       )}
-      {cols.order && <OrderCell rank={rank} />}
+      {cols.order && (
+        <OrderCell
+          rank={rank}
+          add={
+            <span className={cx('invisible flex group-hover:visible has-[[data-state=open]]:visible', selected && 'visible')}>
+              <AddChild parent={item} iteration={iteration} align="start" className="size-[22px]" />
+            </span>
+          }
+        />
+      )}
       <div className="relative flex h-full min-w-0 items-center gap-2" style={{ paddingLeft: depth * INDENT + 6 }}>
         {Array.from({ length: depth }, (_, i) => (
           <span key={i} className="absolute inset-y-0 w-px bg-line" style={{ left: i * INDENT + 17 }} />
@@ -419,7 +435,7 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
         <ParentWhere item={item} iteration={iteration} />
         <SessionBadge entries={sessionsIdx?.get(item.id)} />
         <span className={cx('ml-auto hidden shrink-0 items-center gap-0.5 pl-2 group-hover:flex has-[[data-state=open]]:flex', selected && 'flex')}>
-          <AddChild parent={item} iteration={iteration} />
+          {!cols.order && <AddChild parent={item} iteration={iteration} />}
           {!cover && (
             <IconButton
               label={lane === 'now' ? 'Unpin (n)' : 'Pin to Now (n)'}

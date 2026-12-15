@@ -262,6 +262,7 @@ export const Button = forwardRef(function Button({ variant = 'default', size = '
         variant === 'primary' && 'bg-accent text-accent-ink hover:brightness-105',
         variant === 'default' && 'border border-line-strong bg-raised text-ink hover:border-ink-3',
         variant === 'ghost' && 'text-ink-2 hover:bg-hover hover:text-ink',
+        variant === 'danger' && 'bg-danger text-white hover:brightness-110',
         className,
       )}
     >

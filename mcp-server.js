@@ -1,3 +1,4 @@
+import { cleanTags, joinTags, spellLike } from './lib/tags.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -9,10 +10,12 @@ import { Ado, PRIORITY, branchName } from './lib/ado.js';
 import { htmlToText } from './lib/links.js';
 import { randomBytes } from 'node:crypto';
 import { registerExtraTools } from './lib/mcp-extra.js';
+import { branchesText, entryLine, registerWorklogTools, span, workNotes } from './lib/mcp-worklog.js';
+import { itemWork, recentEntries, saveBranch } from './lib/worklog.js';
 import { loadFocus, pinItem, unpinItem } from './lib/focus.js';
 import { automatedState, automations, returnedState } from './web/src/lib/automations.js';
 import * as timesheet from './lib/timesheet.js';
-import { currentLinks, linkItems, sessionAvailable, unlinkItems } from './lib/session-agent.js';
+import { currentLinks, linkItems, sessionAvailable, sessionId, unlinkItems } from './lib/session-agent.js';
 
 const TEXT_EXT = new Set(['.txt', '.md', '.csv', '.json', '.xml', '.sql', '.yml', '.yaml', '.html', '.log', '.cs', '.js', '.ts']);
 const MAX_INLINE = 200 * 1024;
@@ -27,15 +30,16 @@ const CATEGORY = CFG.taskCategoryField && CFG.taskCategories?.length ? { field: 
 const INSTRUCTIONS = `Azure DevOps work tracking for org ${CFG.org || '(not set up yet)'}, project ${CFG.project || '(not set up yet)'}${CFG.team ? ` (the user's team is ${CFG.team})` : ''}.
 - When the user names a feature or topic ("checkout page", "billing export", "login page"), call work_status with that text as the query. It finds the topmost matching Feature/Epic and returns the whole hierarchy across all sprints: progress, outstanding work by person, recently finished items, pull requests, branches, Drive files still missing, and recent discussion. Use it before answering "where are we" or "what's left".
 - If work_status reports several candidate roots, or the name is ambiguous, call find_work to see all matches and their parent paths, then call work_status with the right id.
-- Before creating, naming or suggesting a git branch for a work item, call branch_name and follow what it returns. Reuse an existing branch for the item when there is one. Say which name you chose and why in one line.
+- Before creating, naming or suggesting a git branch for a work item, call branch_name and follow what it returns. Reuse an existing branch for the item when there is one (including one saved in Sprint Desk). Say which name you chose and why in one line.
 - For full requirements of a specific item (description, acceptance criteria, comments), call work_item. Requirements may live in Google Drive links, which cannot be fetched directly. If a link shows ATTACHED, read it with get_attachment. If it shows NOT ATTACHED and the file matters for what you are doing (requirements, a template or spec you need), ask the user to attach it, naming the file and giving the dashboard link ${DASH}<id>; don't ask about files that aren't relevant to the task.
 - The user pins what they are actively working on in the dashboard (a "Now" lane, plus "Next" for what is queued). When they say "let's continue", "what was I doing", "what am I working on", or ask for a standup or status update, call my_focus first and start from those items.
 - The user logs hours per work item in the dashboard's "My week" timesheet. For the weekly hours report ("write my weekly summary", "how many hours on X"), call timesheet; it returns the ready-to-paste summary.
 - When this session starts implementing a work item (creating or checking out its branch or a worktree for it, or the user saying "start on #1234"), call start_work with its id. It links the session and does what the user set up for this in the dashboard: pin the item to Now, start a timer, move its state. Say in one line what it reports.
+- Sprint Desk keeps its own record of work on each item (in the app, not Azure DevOps), and the user relies on it to find branches and see what was done when. Keep it current without being asked: as soon as you create or check out a branch or worktree for an item, call save_branch with its exact name (with a label like Backend or Frontend when the work spans repos). While working on an item, call log_work at meaningful points (a piece done or committed, a decision, stopping for now) with one short line; it continues today's entry rather than adding new ones, so the log stays tidy. Don't log lookups. work_log reads it all back: an item's branches and log, which item a branch belongs to, or what was done recently.
 - For other work on specific items, such as planning, reviewing requirements, investigating or reviewing code ("start planning #1234"), call link_session once with those ids and a short note of what the session is doing. The dashboard then shows this session on those items so the user can find and resume it. Looking items up records a weaker link on its own; only call link_session for actual work, and again if the focus moves to different items.
 - The user's Desk is their Now/Next lanes in the dashboard. pin_item adds an item (it may be outside the sprint). For requests like "add the most recent relevant checkout item to my Desk", use find_work, pick the best open item (prefer the most recently changed), pin it, and say which one you picked and why so the user can correct you.
 - Never create work items unless the user explicitly asked you to create them. If they describe work that might already exist, search with find_work first and ask whether to use an existing item. create_work_items always returns a preview first: show that preview to the user exactly as returned, and only call it again with the confirmToken after the user confirms. ${CATEGORY ? `Pick taskCategory deliberately (${CATEGORY.values.slice(0, 3).join('; ')}...). ` : ''}New items default to the team backlog; after creating, offer to move them into the current sprint with move_to_sprint.
-- To change existing items (title, description, state, assignee, parent, hours, or add a comment), use update_work_items only when the user asked for that change; several items can go in one call. To mark work finished, pass state "finished" rather than picking a completed state yourself: the team sets which state that is per type in Settings > Workflow. attach_file adds a local file (e.g. a pasted screenshot) to an item. Both preview first: show the preview as returned and confirm before applying. When the user shares screenshots for a new or existing item, offer to attach them.
+- To change existing items (title, description, state, assignee, parent, hours, tags, or add a comment), use update_work_items only when the user asked for that change; several items can go in one call. To mark work finished, pass state "finished" rather than picking a completed state yourself: the team sets which state that is per type in Settings > Workflow. attach_file adds a local file (e.g. a pasted screenshot) to an item. Both preview first: show the preview as returned and confirm before applying. When the user shares screenshots for a new or existing item, offer to attach them.
 - Keep what you write on work items short and sweet: a sentence or two on what's wrong or wanted (and why, if it isn't obvious), then a few acceptance criteria bullets. Just enough for someone to pick it up; no background they don't need, no restating the title, and at most one line on a likely cause. The same goes for comments.
 - To show a screenshot inside a description or comment, put <img src="/absolute/path.png"> where it belongs (a pasted image's source path works). The file is uploaded when the change is applied and shows inline, as when pasting into Azure DevOps. Use attach_file for files that aren't meant to be read inline.
 - log_time logs hours on the user's private Desk timesheet when they ask ("log 2h on the scaffold review").
@@ -72,7 +76,8 @@ function line(i) {
   const links = i.driveLinks?.length
     ? ` [drive links: ${i.driveLinks.filter((l) => l.attachments.length).length}/${i.driveLinks.length} attached]`
     : '';
-  return `#${i.id} ${i.type} (${i.state}, ${who}) ${i.title}${ctx}${links}`;
+  const tags = i.tags?.length ? ` [tags: ${i.tags.join(', ')}]` : '';
+  return `#${i.id} ${i.type} (${i.state}, ${who}) ${i.title}${ctx}${links}${tags}`;
 }
 
 function renderTree(items) {
@@ -138,6 +143,7 @@ server.registerTool(
       const d = await ado.detail(id);
       linkItems([{ id: d.id, title: d.title }], { how: 'viewed' });
       const cfg = loadConfig();
+      const saved = itemWork(d.id);
       const parts = [];
       parts.push(`# #${d.id} ${d.title}`);
       parts.push(
@@ -153,7 +159,9 @@ server.registerTool(
           cfg.useStoryPoints && d.effort != null ? `Story points: ${d.effort}` : null,
           d.remainingWork != null ? `Remaining: ${d.remainingWork}h` : null,
           `URL: ${d.url}`,
-          `Suggested branch: ${branchName(cfg, d)} (call branch_name before creating one)`,
+          saved.branches.length
+            ? `Saved branches (Sprint Desk): ${branchesText(saved.branches)}`
+            : `Suggested branch: ${branchName(cfg, d)} (call branch_name before creating one, then save_branch)`,
         ]
           .filter(Boolean)
           .join('\n'),
@@ -181,6 +189,10 @@ server.registerTool(
       const other = d.attachments.filter((a) => !a.driveFileId);
       if (other.length) parts.push('## Other attachments\n' + other.map((a) => `- ${a.name}`).join('\n'));
       if (d.related.length) parts.push('## Links\n' + d.related.map((r) => `- ${r.rel}: ${r.url}`).join('\n'));
+      if (saved.log.length) {
+        const older = saved.log.length > 5 ? `\n(${saved.log.length - 5} older: work_log with id ${d.id})` : '';
+        parts.push(`## Work log (Sprint Desk, newest first)\n${saved.log.slice(0, 5).map(entryLine).join('\n')}${older}`);
+      }
       if (d.comments.length) {
         parts.push(
           '## Comments (newest first)\n' +
@@ -190,6 +202,17 @@ server.registerTool(
       return parts.join('\n\n');
     }),
 );
+
+/**
+ * The repos branch_name lists branches from: the one asked for, else the default repo setting, which may name several
+ * ("a|b") or the favorites. "All repos" lists none (too many to be useful).
+ */
+function branchRepos(repo, cfg) {
+  const key = (repo || cfg.defaultRepo || '').trim();
+  if (!key || key === '*') return [];
+  if (key === '*favorites') return (cfg.favoriteRepos || []).slice(0, 6);
+  return key.split('|').map((n) => n.trim()).filter(Boolean);
+}
 
 server.registerTool(
   'branch_name',
@@ -205,14 +228,16 @@ server.registerTool(
     run(async () => {
       const ado = new Ado();
       const cfg = loadConfig();
-      const repoName = repo || cfg.defaultRepo;
-      const [d, branches, wiki] = await Promise.all([
+      const repoNames = branchRepos(repo, cfg);
+      const [d, lists, wiki] = await Promise.all([
         ado.detail(id),
-        repoName ? ado.branches(repoName).catch((e) => ({ error: e.message })) : [],
+        Promise.all(repoNames.map((name) => ado.branches(name).then((branches) => ({ name, branches }), (e) => ({ name, error: e.message })))),
         cfg.branchWiki ? ado.wikiPage(cfg.branchWiki).catch((e) => ({ error: e.message })) : null,
       ]);
       linkItems([{ id: d.id, title: d.title }], { how: 'viewed' });
       const parts = [`# Branch for #${d.id} ${d.title}`];
+      const saved = itemWork(d.id).branches;
+      if (saved.length) parts.push(`## Saved in Sprint Desk\n${saved.map((b) => `- ${b.label ? `${b.label}: ` : ''}\`${b.name}\``).join('\n')}\nThe work is already on ${saved.length === 1 ? 'this branch' : 'these branches'}: use ${saved.length === 1 ? 'it' : 'them'} unless the user wants a new one.`);
       const rules = (cfg.branchRules || []).map((r) => `\`${r.pattern}\` -> \`${r.folder}\``);
       parts.push(
         [
@@ -227,17 +252,22 @@ server.registerTool(
           .filter(Boolean)
           .join('\n'),
       );
-      if (Array.isArray(branches)) {
+      if (!repoNames.length) parts.push('No repository to list branches from: the default repo is "all repos". Pass repo to see its branches.');
+      // Fewer examples each when there are several repos, so the list stays readable.
+      const perRepo = Math.max(20, Math.floor(60 / Math.max(1, lists.length)));
+      for (const { name, branches, error } of lists) {
+        if (error) {
+          parts.push(`Could not list branches in ${name}: ${error}`);
+          continue;
+        }
         const mine = branches.filter((b) => b.includes(String(d.id)));
         parts.push(
           mine.length
-            ? `## Existing branches for #${d.id} in ${repoName}\n${mine.map((b) => `- ${b}`).join('\n')}\nReuse one of these unless the user wants a new branch.`
-            : `No branch in ${repoName} mentions #${d.id} yet.`,
+            ? `## Existing branches for #${d.id} in ${name}\n${mine.map((b) => `- ${b}`).join('\n')}\nReuse one of these unless the user wants a new branch.`
+            : `No branch in ${name} mentions #${d.id} yet.`,
         );
-        const examples = branches.filter((b) => b.includes('/') && !mine.includes(b)).slice(-60);
-        if (examples.length) parts.push(`## Current branches in ${repoName} (the team's actual convention)\n${examples.map((b) => `- ${b}`).join('\n')}`);
-      } else if (branches?.error) {
-        parts.push(`Could not list branches in ${repoName}: ${branches.error}`);
+        const examples = branches.filter((b) => b.includes('/') && !mine.includes(b)).slice(-perRepo);
+        if (examples.length) parts.push(`## Current branches in ${name} (the team's actual convention)\n${examples.map((b) => `- ${b}`).join('\n')}`);
       }
       if (cfg.branchGuidelines?.trim()) parts.push(`## The user's branch guidelines (these take priority)\n${cfg.branchGuidelines.trim()}`);
       if (wiki?.error) parts.push(`Could not read the linked wiki page: ${wiki.error}`);
@@ -248,7 +278,7 @@ server.registerTool(
       parts.push(
         "When these disagree, follow the user's guidelines first, then the team's current branches, then the wiki. Sprint Desk's suggestion is a mechanical starting point, not a rule.",
       );
-      parts.push(`When you create or check out this branch (or a worktree for it) to start working on #${d.id}, call start_work with id ${d.id}.`);
+      parts.push(`When you create or check out this branch (or a worktree for it) to start working on #${d.id}, call start_work with id ${d.id} and the branch name, which saves it in Sprint Desk (or call save_branch).`);
       return parts.join('\n\n');
     }),
 );
@@ -301,17 +331,21 @@ server.registerTool(
 server.registerTool(
   'search_work_items',
   {
-    description: "Search work items by id, title text, or description words, in the user's team's areas first.",
-    inputSchema: { query: z.string(), top: z.number().int().optional() },
+    description: "Search work items by id, title text, or description words, and/or by tag, in the user's team's areas first.",
+    inputSchema: {
+      query: z.string().optional().describe('Id, title text or description words. Can be left out when tag is given'),
+      tag: z.string().optional().describe('Only items with this tag, e.g. "Monday"'),
+      top: z.number().int().optional(),
+    },
   },
-  ({ query, top }) =>
+  ({ query, tag, top }) =>
     run(async () => {
       const ado = new Ado();
       const team = loadConfig().team;
-      let items = await ado.search(query, top || 25, { team });
+      let items = await ado.search(query, top || 25, { team, tag });
       let note = '';
       if (!items.length && team) {
-        items = await ado.search(query, top || 25);
+        items = await ado.search(query, top || 25, { tag });
         if (items.length) note = WIDENED(team) + '\n';
       }
       return items.length ? note + items.map((i) => `- ${line(i)}`).join('\n') : 'No matches.';
@@ -542,6 +576,7 @@ server.registerTool(
         out.push(`- ${label(e.id)} - pinned ${day(e.since)}, ${fmtDuration(Date.now() - new Date(e.since).getTime())} ago`);
         if (!i) continue;
         if (i.path?.length) out.push(`    under: ${pathText(i.path)}`);
+        out.push(...workNotes(i.id, { entries: 1, indent: '    ' }));
         const d = await ado.detail(i.id);
         const desc = htmlToText(d.description || '').replace(/\[image: [^\]]+\]/g, '[image]').replace(/\s+/g, ' ').trim();
         if (desc) out.push(`    description: ${desc.slice(0, 400)}${desc.length > 400 ? '...' : ''}`);
@@ -557,7 +592,7 @@ server.registerTool(
       }
 
       out.push('', '## Next (queued)');
-      out.push(focus.next.length ? focus.next.map((e) => `- ${label(e.id)}`).join('\n') : 'Nothing queued.');
+      out.push(focus.next.length ? focus.next.flatMap((e) => [`- ${label(e.id)}`, ...workNotes(e.id, { entries: 0, indent: '    ' })]).join('\n') : 'Nothing queued.');
 
       if (log.length) {
         out.push('', `## Worked on (Now lane history, last ${days || 7} days)`);
@@ -572,6 +607,11 @@ server.registerTool(
           out.push(`- ${d}: ${[...m].map(([id, ms]) => `${label(id)} for ${fmtDuration(ms)}`).join('; ')}`);
         }
         out.push('Items still in Now are not in this history yet; they appear under Now above.');
+      }
+      const logged = recentEntries({ days: days || 7 });
+      if (logged.length) {
+        out.push('', `## Work log (what was done, last ${days || 7} days, newest first)`);
+        for (const x of logged.slice(0, 40)) out.push(`- #${x.id}${x.title ? ` ${x.title}` : ''}, ${span(x.entry)}: ${x.entry.note.split('\n').map((l) => l.trim()).filter(Boolean).join(' / ')}`);
       }
       out.push('', 'Call work_item for full requirements of any item, or work_status for its whole feature.');
       return out.join('\n');
@@ -664,6 +704,13 @@ server.registerTool(
             out.push(`- ${day} ${name} (${e.hours}h): ${e.note.trim()}`);
           }
         }
+      }
+      // What was done on items this week, from Sprint Desk's work log (Claude's and the user's notes with times).
+      const weekEnd = new Date(new Date(`${monday}T00:00:00`).getTime() + 7 * 86400000);
+      const worked = recentEntries({ from: new Date(`${monday}T00:00:00`), to: weekEnd }).reverse();
+      if (worked.length) {
+        out.push('', '## Work log this week (oldest first)');
+        for (const x of worked) out.push(`- #${x.id}${x.title ? ` ${x.title}` : ''}, ${span(x.entry)}: ${x.entry.note.split('\n').map((l) => l.trim()).filter(Boolean).join(' / ')}`);
       }
       if (timer) out.push('', `Timer running on ${timer.key} since ${timer.start} (not included above until stopped).`);
       return out.join('\n');
@@ -806,13 +853,16 @@ server.registerTool(
   'start_work',
   {
     description:
-      "Call when this session starts implementing a work item: creating or checking out its branch or worktree, or the user saying to start on it. It links this session to the item and does what the user set in Sprint Desk's Settings > Automations: pin it to Now, start a timer on it, and move its state along. The result says what changed; pass it on in a line. Not for planning or reading requirements (use link_session for those). Call it once per item, for the one being worked on.",
+      "Call when this session starts implementing a work item: creating or checking out its branch or worktree, or the user saying to start on it. It links this session to the item and does what the user set in Sprint Desk's Settings > Automations: pin it to Now, start a timer on it, and move its state along. Pass the branch once it exists, to save it on the item (or call save_branch later). The result says what changed and what was saved before (branches, the last log entry); pass it on in a line. Not for planning or reading requirements (use link_session for those). Call it once per item, for the one being worked on.",
     inputSchema: {
       id: z.number().int().describe('The work item being started'),
       note: z.string().optional().describe('A few words on what this session is doing, e.g. "Implementing the export fix"'),
+      branch: z.string().optional().describe('The branch you created or checked out for it, exactly. Saved on the item in Sprint Desk'),
+      branchLabel: z.string().optional().describe('With branch, when the work spans repos: which part it is for, e.g. Backend or Frontend'),
+      branchCreated: z.boolean().optional().describe('With branch: true when you just created it, rather than checking out one that existed'),
     },
   },
-  ({ id, note }) =>
+  ({ id, note, branch, branchLabel, branchCreated }) =>
     run(async () => {
       const ado = new Ado();
       const [item] = await ado.summaries([id]);
@@ -844,7 +894,24 @@ server.registerTool(
       }
       if (rules.claudeTimer) done.push(await startTimerOn(ado, cfg, { ...item, state }));
       if (!rules.claudePin && !rules.claudeTimer && !to) done.push('Pinning, the timer and the state change are turned off for Claude in Settings > Automations, so nothing else changed.');
-      return `Started on ${item.type} #${id} "${item.title}". ${done.join(' ')}`;
+      const before = itemWork(id);
+      const notes = [];
+      if (branch) {
+        try {
+          const r = saveBranch(id, { name: branch, label: branchLabel, by: 'claude', session: sessionId(), created: !!branchCreated, title: item.title, type: item.type });
+          notes.push(`Saved branch \`${branch}\` on it${r.previous ? ` (replacing \`${r.previous}\`)` : ''}.`);
+          if (r.branches.length > 1) notes.push(`Its branches: ${branchesText(r.branches)}.`);
+        } catch (e) {
+          notes.push(`Couldn't save the branch: ${e.message}`);
+        }
+      } else if (before.branches.length) {
+        notes.push(`Saved branches: ${branchesText(before.branches)}. If you use a different one, save it with save_branch.`);
+      } else {
+        notes.push('Once its branch exists, save it with save_branch.');
+      }
+      if (before.log.length) notes.push(`Last logged ${span(before.log[0])}: ${before.log[0].note.split('\n').at(-1)}`);
+      notes.push('Log progress with log_work at meaningful points as you go.');
+      return [`Started on ${item.type} #${id} "${item.title}". ${done.join(' ')}`, `[For Claude] ${notes.join(' ')}`];
     }),
 );
 
@@ -931,13 +998,14 @@ function renderPlan(plan) {
   while (lines.at(-1) === '') lines.pop();
   const out = ['### New work items (preview, nothing created yet)', '', '```', ...lines, '```', ''];
   out.push(`**All new items:** assigned to ${plan.assigneeLabel} · ${plan.iteration.label} · area ${plan.area} · state New`, '');
-  const detail = plan.nodes.filter((n) => n.type === 'Task' || n.description || n.priority !== undefined);
+  const detail = plan.nodes.filter((n) => n.type === 'Task' || n.description || n.priority !== undefined || n.tags);
   if (detail.length) {
     out.push('| | New item | Details |', '|---|---|---|');
     for (const n of plan.nodes) {
       const bits = [];
       if (n.type === 'Task') bits.push(`Estimate ${n.estimate}h`, ...(n.category ? [`Category: ${n.category}`] : []));
       if (n.priority !== undefined) bits.push(`Priority ${n.priority}`);
+      if (n.tags) bits.push(`Tags: ${n.tags.join(', ')}`);
       if (n.description) bits.push(`"${n.description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140)}"`);
       out.push(`| ${TYPE_ICON[n.type] || '•'} | ${n.title.replace(/\|/g, '/')} | ${bits.join(' · ').replace(/\|/g, '/') || 'n/a'} |`);
     }
@@ -976,6 +1044,7 @@ server.registerTool(
             priority: z.number().int().min(1).max(4).optional().describe('1 (most urgent) to 4 (nice to have). Only when the user gives or asks for a priority; otherwise the process default applies'),
             ...(CATEGORY ? { taskCategory: z.enum(CATEGORY.values).optional().describe(`Tasks only. Required by the process (${CATEGORY.field})`) } : {}),
             estimateHours: z.number().optional().describe('Tasks only, Original Estimate. Default 0'),
+            tags: z.array(z.string()).optional().describe('Tags, e.g. ["Monday"]'),
           }),
         )
         .min(1),
@@ -1048,6 +1117,7 @@ server.registerTool(
       const existingIds = [...new Set(args.items.map((i) => i.parent).filter((p) => typeof p === 'number'))];
       const parents = new Map((await ado.summaries(existingIds)).map((p) => [p.id, p]));
       for (const id of existingIds) if (!parents.has(id)) throw new Error(`Parent #${id} does not exist`);
+      const knownTags = args.items.some((it) => it.tags?.length) ? await ado.projectTags().catch(() => []) : [];
       const nodes = args.items.map((it) => {
         if (typeof it.parent === 'string' && !keys.has(it.parent)) throw new Error(`Item "${it.key}" names parent "${it.parent}", which is not in this request`);
         const parentType = typeof it.parent === 'number' ? parents.get(it.parent).type : typeof it.parent === 'string' ? args.items.find((x) => x.key === it.parent).type : null;
@@ -1065,6 +1135,11 @@ server.registerTool(
             if (!it.taskCategory) warnings.push(`Task "${it.title}" uses the default category "${node.category}".`);
             node.fields[CATEGORY.field] = node.category;
           }
+        }
+        const tags = spellLike(cleanTags(it.tags), knownTags);
+        if (tags.length) {
+          node.tags = tags;
+          node.fields['System.Tags'] = joinTags(tags);
         }
         return node;
       });
@@ -1110,5 +1185,6 @@ server.registerTool(
 );
 
 registerExtraTools(server, { run, TYPE_ICON, DASH });
+registerWorklogTools(server, { run });
 
 await server.connect(new StdioServerTransport());

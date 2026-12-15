@@ -4,11 +4,12 @@ import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { useSetState } from '../lib/api.js';
 import { cx, load, save } from '../lib/util.js';
-import { childrenMap, groupKey, groupNodeOf, inScope, isDone, typeColor } from '../lib/workitems.js';
+import { childrenMap, groupKey, groupNodeOf, inScope, isDone, isParked, readyToClose, typeColor } from '../lib/workitems.js';
 import { columnColor, columnIndex, targetState, workflowColumns } from '../lib/workflow.js';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
 import { PointsMark } from './Points.jsx';
+import { ReadyMark } from './ReadyMark.jsx';
 import { isNiceToHave } from '../lib/priority.js';
 import { NewMark } from './Feed.jsx';
 import { Avatar, CopyId, IconButton, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -48,6 +49,7 @@ export function buildCards(items, { mode, types, scope, filters }) {
     if (!people.some((p) => inScope(scope, p))) continue;
     if (!matchesText(item, text) && !(mode === 'stories' && children.some((c) => matchesText(c, text)))) continue;
     if (filters.hideDone && isDone(types, item)) continue;
+    if (filters.hideParked && isParked(types, item)) continue;
     if (filters.hideNice && isNiceToHave(item, byId)) continue;
     if (filters.needsDrive && !item.driveLinks.some((l) => !l.attachments.length)) continue;
     cards.push({
@@ -62,7 +64,7 @@ export function buildCards(items, { mode, types, scope, filters }) {
   return cards;
 }
 
-function Card({ card, byId, columns, col, onOpen, onMove, showOwner }) {
+function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
   const { item } = card;
   const { focusLane, focusInherited, types } = useApp();
   const lane = focusLane.get(item.id);
@@ -114,10 +116,14 @@ function Card({ card, byId, columns, col, onOpen, onMove, showOwner }) {
         {item.state !== columns[col].states[0] && <StateLabel item={item} className="text-[11.5px]" />}
         <PriorityMark item={item} />
         <PointsMark item={item} />
-        {card.progress && (
-          <span className="font-mono text-[11px] text-ink-3">
-            {card.progress.done}/{card.progress.total} tasks
-          </span>
+        {ready ? (
+          <ReadyMark item={item} ready={ready} />
+        ) : (
+          card.progress && (
+            <span className="font-mono text-[11px] text-ink-3">
+              {card.progress.done}/{card.progress.total} tasks
+            </span>
+          )
         )}
         {drive && (
           <span
@@ -230,6 +236,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
 
   const cards = useMemo(() => buildCards(items, { mode, types, scope, filters }), [items, mode, types, scope, filters]);
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const ready = useMemo(() => readyToClose(items, types, config), [items, types, config]);
   const group = filters.group && cards.some((c) => c.groupKey === filters.group) ? filters.group : null;
   // The Tree's status filter (one workflow column) doesn't apply here: the Board's columns already separate them.
   const shown = cards.filter((c) => !group || c.groupKey === group);
@@ -339,7 +346,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
             </header>
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
               {byColumn[i].map((card) => (
-                <Card key={card.item.id} card={card} byId={byId} columns={columns} col={i} onOpen={onOpen} onMove={move} showOwner={scope.kind !== 'person'} />
+                <Card key={card.item.id} card={card} byId={byId} columns={columns} col={i} onOpen={onOpen} onMove={move} showOwner={scope.kind !== 'person'} ready={ready.get(card.item.id)} />
               ))}
               {!byColumn[i].length && <div className="rounded-xl border border-dashed border-line-strong/70 px-3 py-6 text-center text-[12px] text-ink-3">Drop work here</div>}
             </div>

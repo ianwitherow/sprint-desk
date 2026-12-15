@@ -22,7 +22,7 @@ function Where({ item, chain }) {
   const { sprintByPath } = useApp();
   const path = item.iterationPath || '';
   const sprint = sprintByPath?.get(path);
-  const name = sprint?.name || (path.includes('\\') ? path.split('\\').pop() : 'Backlog');
+  const name = sprint?.name || (item.inBacklog || !path.includes('\\') ? 'Backlog' : path.split('\\').pop());
   return (
     <div className="max-w-[380px] py-0.5">
       {[...chain, item].map((i, k) => (

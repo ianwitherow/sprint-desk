@@ -50,6 +50,9 @@ export function IterationMenu({ item }) {
   const inCurrent = !!current && item.iterationPath === current.path;
   // Anything not in one of the team's sprints is treated as backlog.
   const inBacklog = iterations.length > 0 && !iterations.some((i) => i.path === item.iterationPath);
+  // The backlog is the node above the team's sprints (named after the team, or the project), not a name anyone uses.
+  const above = `${item.iterationPath || ''}\\`.toLowerCase();
+  const label = item.inBacklog || iterations.some((i) => i.path.toLowerCase().startsWith(above)) ? 'Backlog' : item.iterationPath.split('\\').pop();
   const move = useSetIteration();
   const [open, setOpen] = useState(false);
 
@@ -88,7 +91,7 @@ export function IterationMenu({ item }) {
             move.isPending && 'animate-pulse',
           )}
         >
-          <Truncate>{item.iterationPath.split('\\').pop()}</Truncate>
+          <Truncate>{label}</Truncate>
           {inCurrent && <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-medium text-accent-text">current</span>}
           <ChevronDown size={12} className="shrink-0 text-ink-3 opacity-50 transition-opacity group-hover/it:opacity-100 group-data-[state=open]/it:opacity-100" />
         </button>

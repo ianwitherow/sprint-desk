@@ -3,6 +3,7 @@ import { CalendarDays, Check, ChevronRight, CircleCheck, ChevronsDownUp, Chevron
 import { dragItem } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
 import { PointsMark } from './Points.jsx';
+import { ReadyMark } from './ReadyMark.jsx';
 import { SessionBadge } from './Sessions.jsx';
 import { cx, displayName, fmtDate, load, save } from '../lib/util.js';
 import { TREE_TOPS, isDone, isMine } from '../lib/workitems.js';
@@ -187,11 +188,47 @@ function AwayList({ items, total, where, onOpen }) {
           <TypeIcon type={i.type} size={9} tip={false} />
           <span className="shrink-0 font-mono text-[10.5px] text-ink-3 tabular-nums">{i.id}</span>
           <span className="min-w-0 flex-1 truncate">{i.title}</span>
-          <span className="shrink-0 text-[11px] text-ink-3">{where ? `${i.iterationPath.split('\\').pop()} · ${i.state}` : i.state}</span>
+          <span className="shrink-0 text-[11px] text-ink-3">{where ? `${i.inBacklog ? 'Backlog' : i.iterationPath.split('\\').pop()} · ${i.state}` : i.state}</span>
         </button>
       ))}
       {total > items.length && <div className="px-1.5 pt-0.5 text-[11px] text-ink-3">and {total - items.length} more</div>}
     </div>
+  );
+}
+
+/**
+ * On a backlog item whose open work is all in sprints that haven't ended (its tasks planned without it): which, so
+ * looking for work to bring in can pass it by. The server's `away` says where its children went.
+ */
+function PlannedMark({ item }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const sprints = item.inSprint && item.away && !item.away.here ? item.away.sprints.filter((s) => !s.finish || s.finish.slice(0, 10) >= today) : [];
+  if (!sprints.length || sprints.length < item.away.sprints.length || item.away.other) return null;
+  const names = sprints.map((s) => s.name);
+  return (
+    <Tip content={`Its open work is already in ${names.join(' and ')}`}>
+      <span className="flex shrink-0 items-center gap-1 rounded-full bg-sunken px-1.5 py-px text-[10.5px] font-medium text-ink-3">
+        <CalendarDays size={10} />
+        {names.length === 1 ? `In ${names[0]}` : `In ${names.length} sprints`}
+      </span>
+    </Tip>
+  );
+}
+
+/** An item's tags, quietly: the first two, and how many more (all of them on hover). Nothing when it has none. */
+function TagMarks({ tags }) {
+  if (!tags?.length) return null;
+  return (
+    <Tip content={tags.length > 2 ? tags.join(', ') : null}>
+      <span className="flex shrink-0 items-center gap-1">
+        {tags.slice(0, 2).map((t) => (
+          <span key={t} className="rounded-md bg-sunken px-1.5 py-px text-[10.5px] text-ink-3">
+            {t}
+          </span>
+        ))}
+        {tags.length > 2 && <span className="text-[10.5px] text-ink-3">+{tags.length - 2}</span>}
+      </span>
+    </Tip>
   );
 }
 
@@ -265,7 +302,7 @@ function RowCheck({ item, checked, onCheck }) {
   );
 }
 
-const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo, adoptMark, onAdoptOver, onAdoptLeave, onAdopt, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration }) {
+const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo, adoptMark, onAdoptOver, onAdoptLeave, onAdopt, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration, ready }) {
   const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx, nameStyle } = useApp();
   const { item, depth, hasKids, open, dim } = row;
   const lane = focusLane?.get(item.id);
@@ -370,6 +407,9 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
         </Truncate>
         <PriorityMark item={item} />
         <PointsMark item={item} />
+        <ReadyMark item={item} ready={ready} />
+        <PlannedMark item={item} />
+        <TagMarks tags={item.tags} />
         {adoptMark && adoptMark !== 'in' && <span className="shrink-0 rounded-full bg-accent px-2 text-[10.5px] leading-[18px] font-semibold text-accent-ink">{adoptMark}</span>}
         {!open && inside > 0 && (
           <Tip content="Checked items inside this folded row">
@@ -458,7 +498,8 @@ function ColumnHeader({ treeTop, onTreeTop, anyFolded, onExpandAll, onCollapseAl
   );
 }
 
-export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow, header }) {
+/** ready: readyToClose's map, for the pill on parents with everything under them done. */
+export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow, header, ready }) {
   const ref = useRef(null);
   const hasRows = rows.length > 0;
   // Columns (the header's Columns menu), remembered. Drive only shows when something shown has Google Drive files.
@@ -538,6 +579,7 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
               index={i}
               cols={cols}
               rank={cols.order ? ranks.get(row.item.id) : undefined}
+              ready={ready?.get(row.item.id)}
               selected={row.item.id === selectedId}
               flash={row.item.id === flashId}
               adoptTo={targets?.get(row.item.id) || null}

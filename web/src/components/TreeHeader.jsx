@@ -1,24 +1,26 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown, Columns3, Paperclip, Plus, Search, X } from 'lucide-react';
+import { Check, ChevronDown, Columns3, ListFilter, Plus, Search, X } from 'lucide-react';
 import { cx } from '../lib/util.js';
 import { TREE_TOPS } from '../lib/workitems.js';
-import { IconButton, Tip } from './ui.jsx';
+import { IconButton, Tip, useApp } from './ui.jsx';
 
 const MENU = 'glass-panel z-[80] rounded-xl border border-line-strong p-1.5 text-[13px] text-ink shadow-2xl shadow-black/20 data-[state=open]:animate-rise';
 const SECTION = 'px-2 pt-1.5 pb-1 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase';
 
 /** One row of a filter menu: a check when it's on, the label, and anything on the right (a count, a hint). */
-function MenuRow({ on, onClick, children, right, title }) {
+function MenuRow({ on, onClick, children, right, title, dot }) {
   return (
     <button
       type="button"
       aria-pressed={!!on}
       title={title}
       onClick={onClick}
-      className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left hover:bg-hover focus-visible:bg-hover"
+      className={cx('flex w-full items-center gap-2 rounded-lg px-2 text-left hover:bg-hover focus-visible:bg-hover', dot ? 'h-7 text-[12.5px] text-ink-2' : 'h-8')}
     >
       <span className="flex w-3.5 shrink-0 justify-center text-accent-text">{on && <Check size={14} strokeWidth={2.5} />}</span>
+      {/* A state under its column: indented, with its color. */}
+      {dot && <span className="ml-2 size-1.5 shrink-0 rounded-full" style={{ background: dot }} />}
       {/* The label and the smaller count share a baseline. */}
       <span className="flex min-w-0 flex-1 items-baseline gap-2">
         <span className="min-w-0 flex-1 truncate">{children}</span>
@@ -28,51 +30,50 @@ function MenuRow({ on, onClick, children, right, title }) {
   );
 }
 
-/** An active filter inside the field, with an x to take it off. */
-function Token({ label, tip, warn, icon: Icon, onRemove }) {
-  const token = (
-    <span
-      className={cx(
-        'inline-flex h-[22px] min-w-0 items-center gap-1 rounded-full border pr-0.5 pl-2 text-[12px] font-medium whitespace-nowrap',
-        warn ? 'border-warn/50 bg-warn-soft text-warn' : 'border-accent-text/40 bg-accent-soft text-accent-text',
-      )}
-    >
-      {Icon && <Icon size={12} className="shrink-0" />}
-      <span className="truncate">{label}</span>
-      <button
-        type="button"
-        aria-label={`Remove ${label}`}
-        onClick={(e) => (e.stopPropagation(), onRemove())}
-        className="flex size-4 shrink-0 items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10"
-      >
-        <X size={11} strokeWidth={2.5} />
-      </button>
-    </span>
-  );
-  return tip ? <Tip content={tip}>{token}</Tip> : token;
-}
-
 /**
- * The Tree's one filter field: the text filter, with each filter that's on as a token in it (Your work, Hide done, a
- * column...). + Filter adds them; Backspace in an empty field takes the last one off.
+ * The Tree's filter field: the text filter, and beside it one button that says which filters are on (Your work · Hide
+ * done +2) and opens the menu to change them. readyCount: open parents with everything under them done
+ * (readyToClose), for the Ready to close filter.
  */
-export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, columns, stats, usePriority, groupLabel, searchRef, className }) {
+export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, columns, stats, tagCounts = [], readyCount = 0, usePriority, groupLabel, searchRef, className }) {
   const [open, setOpen] = useState(false);
   const statuses = filters.column || [];
   const setStatuses = (list) => setFilter('column', list.length ? [...list].sort((a, b) => a - b) : null);
   const toggleStatus = (i) => setStatuses(statuses.includes(i) ? statuses.filter((x) => x !== i) : [...statuses, i]);
+  const { types } = useApp();
+  const picked = filters.states || [];
+  const setStates = (list) => setFilter('states', list.length ? list : null);
+  const toggleState = (st) => setStates(picked.includes(st) ? picked.filter((x) => x !== st) : [...picked, st]);
+  // Each column's states that have work here (or are picked), in Azure DevOps' order, then states no column holds.
+  const order = new Map();
+  for (const t of Object.values(types || {})) Object.keys(t.states || {}).forEach((st, i) => !order.has(st) && order.set(st, i));
+  const colorOf = (st) => Object.values(types || {}).find((t) => t.states?.[st])?.states[st].color || '#8a8f98';
+  const statesIn = (counts, i) => {
+    const names = Object.keys(counts || {});
+    if (i != null) for (const st of picked) if (!names.includes(st) && columns[i]?.states.includes(st)) names.push(st);
+    return names.sort((a, b) => (order.get(a) ?? 99) - (order.get(b) ?? 99)).map((st) => ({ st, n: counts?.[st] || 0 }));
+  };
+  const loose = statesIn(stats.other);
+  const tagsOn = filters.tags || [];
+  const setTags = (list) => setFilter('tags', list.length ? list : null);
+  // The tags on work in view, plus any picked that no longer are.
+  const tagRows = [...tagCounts, ...tagsOn.filter((t) => !tagCounts.some(([n]) => n === t)).map((t) => [t, 0])];
+  const anyParked = Object.values(types || {}).some((t) => Object.values(t.states || {}).some((v) => v.parked));
   const tokens = [
     scope.kind !== 'all' && {
       key: 'scope',
       label: scope.label,
-      tip: `Only ${scope.kind === 'unassigned' ? 'unassigned items' : scope.label.toLowerCase()} and the items above them`,
       remove: () => onScope('all'),
     },
     filters.hideDone && { key: 'hideDone', label: 'Hide done', remove: () => setFilter('hideDone', false) },
+    filters.hideParked && { key: 'hideParked', label: 'Hide parked', remove: () => setFilter('hideParked', false) },
     usePriority && filters.hideNice && { key: 'hideNice', label: 'Hide nice-to-haves', remove: () => setFilter('hideNice', false) },
     // One token per status picked, each taken off on its own.
     ...(filters.column || []).map((i) => ({ key: `column-${i}`, label: columns[i]?.name || 'A status', remove: () => setStatuses(statuses.filter((x) => x !== i)) })),
-    filters.needsDrive && { key: 'needsDrive', label: 'Drive files to attach', icon: Paperclip, warn: true, remove: () => setFilter('needsDrive', false) },
+    ...picked.map((st) => ({ key: `state-${st}`, label: st, remove: () => setStates(picked.filter((x) => x !== st)) })),
+    ...tagsOn.map((t) => ({ key: `tag-${t}`, label: t, remove: () => setTags(tagsOn.filter((x) => x !== t)) })),
+    filters.needsDrive && { key: 'needsDrive', label: 'Drive files to attach', remove: () => setFilter('needsDrive', false) },
+    filters.readyClose && { key: 'readyClose', label: 'Ready to close', remove: () => setFilter('readyClose', false) },
     filters.group && { key: 'group', label: groupLabel || 'One feature', remove: () => setFilter('group', null) },
   ].filter(Boolean);
   const mine = scopeKey === 'me';
@@ -87,18 +88,14 @@ export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, co
       onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), searchRef.current?.focus())}
     >
       <Search size={14} className="pointer-events-none shrink-0 text-ink-3" />
-      {tokens.map((t) => (
-        <Token key={t.key} label={t.label} tip={t.tip} warn={t.warn} icon={t.icon} onRemove={t.remove} />
-      ))}
       <input
         ref={searchRef}
         value={filters.text}
         onChange={(e) => setFilter('text', e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') (setFilter('text', ''), e.currentTarget.blur());
-          else if (e.key === 'Backspace' && !filters.text && tokens.length) tokens[tokens.length - 1].remove();
         }}
-        placeholder={tokens.length ? 'Filter' : 'Filter this sprint'}
+        placeholder="Filter this sprint"
         aria-label="Filter this sprint"
         className="h-7 w-0 min-w-[48px] flex-1 bg-transparent px-1 text-[13px] text-ink outline-none placeholder:text-ink-3"
       />
@@ -110,17 +107,47 @@ export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, co
         <kbd className="pointer-events-none shrink-0">/</kbd>
       )}
       <Popover.Root open={open} onOpenChange={setOpen}>
-        <Popover.Trigger asChild>
-          <button
-            type="button"
-            className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-sunken pr-2 pl-1.5 text-[12px] font-medium text-ink-2 transition-colors hover:text-ink data-[state=open]:text-ink"
-          >
-            <Plus size={12} strokeWidth={2.5} />
-            Filter
-          </button>
-        </Popover.Trigger>
+        <Tip content={tokens.length > 2 ? tokens.map((t) => t.label).join(', ') : null}>
+          <Popover.Trigger asChild>
+            <button
+              type="button"
+              aria-label={tokens.length ? `Filters: ${tokens.map((t) => t.label).join(', ')}` : 'Add a filter'}
+              className={cx(
+                'flex h-6 max-w-[260px] min-w-0 shrink-0 items-center gap-1 rounded-md pr-2 pl-1.5 text-[12px] font-medium transition-colors',
+                tokens.length ? 'bg-accent-soft text-accent-text hover:brightness-95' : 'bg-sunken text-ink-2 hover:text-ink data-[state=open]:text-ink',
+              )}
+            >
+              {tokens.length ? (
+                <>
+                  <ListFilter size={12} strokeWidth={2.5} className="shrink-0" />
+                  <span className="truncate">{tokens.slice(0, 2).map((t) => t.label).join(' · ')}</span>
+                  {tokens.length > 2 && <span className="shrink-0">+{tokens.length - 2}</span>}
+                  <ChevronDown size={12} className="shrink-0" />
+                </>
+              ) : (
+                <>
+                  <Plus size={12} strokeWidth={2.5} />
+                  Filter
+                </>
+              )}
+            </button>
+          </Popover.Trigger>
+        </Tip>
         <Popover.Portal>
-          <Popover.Content align="end" sideOffset={8} className={cx(MENU, 'w-[260px]')} onOpenAutoFocus={(e) => e.preventDefault()}>
+          <Popover.Content
+            align="end"
+            sideOffset={8}
+            className={cx(MENU, 'max-h-[var(--radix-popover-content-available-height)] w-[260px] overflow-y-auto')}
+            onOpenAutoFocus={(e) => e.preventDefault()}
+          >
+            {tokens.length > 0 && (
+              <div className="flex items-baseline justify-between px-2 pt-1 pb-1.5 text-[12px] text-ink-3">
+                {tokens.length === 1 ? '1 filter on' : `${tokens.length} filters on`}
+                <button type="button" onClick={() => tokens.forEach((t) => t.remove())} className="font-medium text-accent-text hover:underline">
+                  Clear all
+                </button>
+              </div>
+            )}
             <div className={SECTION}>Whose work</div>
             <MenuRow on={mine} onClick={() => onScope('me')}>
               Your work
@@ -135,12 +162,27 @@ export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, co
             <div className="px-2 pt-0.5 pb-1 pl-[30px] text-[11.5px] text-ink-3">Someone else's: the people picker at the top</div>
             <div className="mx-1 my-1.5 h-px bg-line" />
             <div className={SECTION}>Show</div>
+            {filters.group && (
+              <MenuRow on onClick={() => setFilter('group', null)} title="Click to show every feature">
+                {groupLabel || 'One feature'}
+              </MenuRow>
+            )}
             <MenuRow on={filters.hideDone} onClick={() => setFilter('hideDone', !filters.hideDone)}>
               Hide done
             </MenuRow>
+            {(anyParked || filters.hideParked) && (
+              <MenuRow on={filters.hideParked} onClick={() => setFilter('hideParked', !filters.hideParked)}>
+                Hide parked
+              </MenuRow>
+            )}
             {usePriority && (
               <MenuRow on={filters.hideNice} onClick={() => setFilter('hideNice', !filters.hideNice)} title="Hides priority 4 items and the work under them">
                 Hide nice-to-haves
+              </MenuRow>
+            )}
+            {(readyCount > 0 || filters.readyClose) && (
+              <MenuRow on={!!filters.readyClose} onClick={() => setFilter('readyClose', !filters.readyClose)} right={readyCount || null} title="Open items with everything under them done">
+                Ready to close
               </MenuRow>
             )}
             {(stats.unattached > 0 || filters.needsDrive) && (
@@ -148,15 +190,26 @@ export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, co
                 Drive files to attach
               </MenuRow>
             )}
+            {tagRows.length > 0 && (
+              <>
+                <div className="mx-1 my-1.5 h-px bg-line" />
+                <div className={SECTION}>Tags</div>
+                {tagRows.map(([t, n]) => (
+                  <MenuRow key={t} on={tagsOn.includes(t)} onClick={() => setTags(tagsOn.includes(t) ? tagsOn.filter((x) => x !== t) : [...tagsOn, t])} right={n}>
+                    {t}
+                  </MenuRow>
+                ))}
+              </>
+            )}
             {columns.length > 0 && (
               <>
                 <div className="mx-1 my-1.5 h-px bg-line" />
                 <div className={cx(SECTION, 'flex items-baseline justify-between')}>
                   Status
-                  {statuses.length > 0 && (
+                  {statuses.length + picked.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setStatuses([])}
+                      onClick={() => (setStatuses([]), setStates([]))}
                       className="text-[11.5px] font-medium tracking-normal text-accent-text normal-case hover:underline"
                     >
                       Clear
@@ -164,10 +217,27 @@ export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, co
                   )}
                 </div>
                 {columns.map((c, i) => (
-                  <MenuRow key={c.name + i} on={statuses.includes(i)} onClick={() => toggleStatus(i)} right={stats.byColumn?.[i] || 0}>
-                    {c.name}
-                  </MenuRow>
+                  <Fragment key={c.name + i}>
+                    <MenuRow on={statuses.includes(i)} onClick={() => toggleStatus(i)} right={stats.byColumn?.[i] || 0}>
+                      {c.name}
+                    </MenuRow>
+                    {statesIn(stats.columnStates?.[i], i).map(({ st, n }) => (
+                      <MenuRow key={st} dot={colorOf(st)} on={picked.includes(st)} onClick={() => toggleState(st)} right={n}>
+                        {st}
+                      </MenuRow>
+                    ))}
+                  </Fragment>
                 ))}
+                {loose.length > 0 && (
+                  <>
+                    <div className="px-2 pt-1.5 pb-0.5 pl-[30px] text-[11.5px] text-ink-3">In no column</div>
+                    {loose.map(({ st, n }) => (
+                      <MenuRow key={st} dot={colorOf(st)} on={picked.includes(st)} onClick={() => toggleState(st)} right={n}>
+                        {st}
+                      </MenuRow>
+                    ))}
+                  </>
+                )}
               </>
             )}
           </Popover.Content>

@@ -393,7 +393,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
   const dayTotal = (s) => rows.reduce((a, r) => a + (r.hours[s] || 0), 0);
 
   // Items offered when logging from the Log view: pinned first, then anything with hours this week.
-  const commit = (row, slot, hours) => setCellUndoable(setCell, { week, row, slot, hours });
+  const commit = (row, slot, hours, opts) => setCellUndoable(setCell, { week, row, slot, hours }, opts);
   const logToday = (item, hours) => {
     const change = { week: weekOf(), slot: slotOf(), delta: hours };
     const meta = { kind: 'item', id: item.id, title: item.title, type: item.type };
@@ -550,7 +550,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                     </div>
                     {slots.map((s, ci) => (
                       <div key={s}>
-                        <Cell boxed value={r.hours[s]} row={ri} col={ci} today={s === todaySlot} ghost={r.ghost} onCommit={(h) => commit(r, s, h)} />
+                        <Cell boxed value={r.hours[s]} row={ri} col={ci} today={s === todaySlot} ghost={r.ghost} onCommit={(h, o) => commit(r, s, h, o)} />
                       </div>
                     ))}
                     <span className="text-right font-mono text-[13px] font-semibold text-ink tabular-nums">{r.total ? `${fmtHours(r.total)}h` : '–'}</span>

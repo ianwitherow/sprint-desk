@@ -10,7 +10,7 @@ const GROUP_GAP_MS = 3 * 60 * 60 * 1000;
 const MAX_COMMITS = 4;
 
 /** Collapse back-to-back pushes by the same person to the same branch into one entry. */
-function groupPushes(pushes) {
+export function groupPushes(pushes) {
   const out = [];
   for (const p of pushes) {
     const key = `${p.pushedBy.id || p.pushedBy.displayName}|${p.repo?.name}|${p.refs.map((r) => r.name).sort().join(',')}`;
@@ -119,7 +119,8 @@ function Movement({ push, onOpen }) {
   );
 }
 
-function Push({ push, multiRepo, fresh, onOpen }) {
+/** clock: the time of day instead of how long ago (under a day heading). */
+export function Push({ push, multiRepo, fresh, onOpen, clock = false }) {
   const webUrl = push.repo?.webUrl;
   return (
     <div className={cx('relative grid grid-cols-[28px_minmax(0,1fr)] gap-3 py-3', fresh && 'rounded-lg bg-accent-soft/60 transition-colors duration-[3000ms]')}>
@@ -132,7 +133,7 @@ function Push({ push, multiRepo, fresh, onOpen }) {
           <Tip content={new Date(push.date).toLocaleString()}>
             <span className="ml-auto shrink-0 text-[11.5px] text-ink-3 tabular-nums">
               {push.ids.length > 1 && <span className="mr-1">{push.ids.length} pushes ·</span>}
-              {timeAgo(push.date)}
+              {clock ? new Date(push.date).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : timeAgo(push.date)}
             </span>
           </Tip>
         </div>

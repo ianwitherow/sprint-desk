@@ -12,8 +12,9 @@ import { dragItem } from '../lib/drag.js';
 import { IterationMenu, MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { PriorityMenu } from './Priority.jsx';
 import { PointsMenu, takesPoints } from './Points.jsx';
-import { StateMenu } from './StateMenu.jsx';
+import { StateAction, StateMenu } from './StateMenu.jsx';
 import { SessionsSection } from './Sessions.jsx';
+import { ItemWork } from './WorkLog.jsx';
 import { LogHours, TimerButton } from './Time.jsx';
 import { fmtHM, fmtHours, itemKey, useWeekTotals } from '../lib/time.js';
 
@@ -314,7 +315,13 @@ function Body({ item, onOpen }) {
     }
   };
   const meta = [
-    ['State', <StateMenu item={item} showChevron />],
+    [
+      'State',
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <StateMenu item={item} showChevron />
+        <StateAction item={item} />
+      </span>,
+    ],
     ['Assigned', <AssigneeMenu item={item} />],
     ['Iteration', <IterationMenu item={item} />],
     item.effort != null && ['Effort', item.effort],
@@ -430,6 +437,8 @@ function Body({ item, onOpen }) {
           </LogHours>
         </span>
       </div>
+
+      <ItemWork item={item} />
 
       <SessionsSection entries={sessionsIdx?.get(item.id)} itemId={item.id} />
 

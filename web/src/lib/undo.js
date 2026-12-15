@@ -33,6 +33,15 @@ const move = (from, to, entry) => {
   return true;
 };
 
+/** Takes back an entry whose action failed, so Ctrl+Z skips it, and closes its toast. */
+export function forget(entry) {
+  for (const list of [done, undone]) {
+    const i = list.lastIndexOf(entry);
+    if (i >= 0) list.splice(i, 1);
+  }
+  if (entry.toastId != null) toast.dismiss(entry.toastId);
+}
+
 /** Undoes `entry`, or the newest action when none is given. */
 export function undoAction(entry = done.at(-1)) {
   if (!entry) return void toast('Nothing to undo', { duration: 2000 });

@@ -4,11 +4,12 @@ import * as Popover from '@radix-ui/react-popover';
 import { ArrowUpDown, CalendarCheck, CalendarDays, Check, ChevronRight, GitBranch, List, ListTree, PanelRightClose, RefreshCw } from 'lucide-react';
 import { useSprint } from '../lib/api.js';
 import { cx, displayName, fmtDate, load, save } from '../lib/util.js';
-import { isDone, sprintStats, stateInfo, visibleRows } from '../lib/workitems.js';
+import { isDone, readyToClose, sprintStats, stateInfo, visibleRows } from '../lib/workitems.js';
 import { columnColor, columnIndex, workflowColumns } from '../lib/workflow.js';
 import { isDragFrom, readDrag } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
 import { PointsMark } from './Points.jsx';
+import { ReadyMark } from './ReadyMark.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { useWarm, zoneMotion } from './Bulk.jsx';
 import { Avatar, Chip, Empty, IconButton, ParentWhere, SectionLabel, Skeleton, StateDot, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -278,7 +279,8 @@ export function planRows(items, { types, scope, filters, columns }) {
 }
 
 /** tipSide: where the List's parents tip opens, away from the rows (left in the pane, right on the Focus page). */
-export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onToggle, onDragRow, tipSide = 'left' }) {
+/** ready: the item's readyToClose entry, when everything under it is done. */
+export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onToggle, onDragRow, tipSide = 'left', ready }) {
   const { item, depth, hasKids, open } = row;
   const done = isDone(types, item);
   // In the flat list the parents aren't on screen, so hovering the item shows where it sits.
@@ -321,6 +323,7 @@ export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onTogg
               <span className={cx('truncate', titleClass)}>{item.title}</span>
               <PriorityMark item={item} />
               <PointsMark item={item} />
+              <ReadyMark item={item} ready={ready} />
             </span>
           </Tip>
         ) : (
@@ -330,6 +333,7 @@ export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onTogg
             <Truncate className={titleClass}>{item.title}</Truncate>
             <PriorityMark item={item} />
             <PointsMark item={item} />
+            <ReadyMark item={item} ready={ready} />
             <ParentWhere item={item} iteration={iteration} />
           </>
         )}
@@ -355,6 +359,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
   const columns = useMemo(() => workflowColumns(config, types), [config, types]);
   const stats = useMemo(() => (items ? sprintStats(items, types, null, columns) : null), [items, types, columns]);
   const people = useMemo(() => (items ? loadByPerson(items, types) : []), [items, types]);
+  const ready = useMemo(() => readyToClose(items, types, config), [items, types, config]);
   // A person clicked under People narrows the items to their work ('' is Unassigned). Ignored when that person has
   // nothing in the sprint on show, so switching sprints doesn't leave an empty list behind.
   const [who, setWho] = useState(null);
@@ -680,6 +685,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
                       flat={flat}
                       byId={byId}
                       lit={lit.has(r.item.id)}
+                      ready={ready.get(r.item.id)}
                       iteration={iteration}
                       onOpen={onOpen}
                       onDragRow={onDragRow}

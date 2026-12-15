@@ -61,6 +61,7 @@ export function DataSettings() {
         summary.timesheet && { id: 'timesheet', label: 'Hours', detail: `${plural(summary.timesheet.weeks, 'week')}, ${plural(summary.timesheet.entries, 'log entry', 'log entries')}` },
         summary.notes && { id: 'notes', label: 'Release notes', detail: plural(summary.notes.count, 'note') },
         summary.focus && { id: 'focus', label: 'Desk', detail: `${plural(summary.focus.pinned, 'pinned item')} in Now and Up next` },
+        summary.worklog && { id: 'worklog', label: 'Work log', detail: `${plural(summary.worklog.entries, 'entry', 'entries')}, ${plural(summary.worklog.branches, 'saved branch', 'saved branches')}` },
         summary.settings && { id: 'settings', label: 'Settings', detail: 'Team, workflow, branch names, time tracking and notifications' },
         prefs > 0 && { id: 'prefs', label: 'Preferences in this browser', detail: 'Theme, texture and view choices' },
       ].filter(Boolean);
@@ -93,7 +94,7 @@ export function DataSettings() {
       <section className="rounded-xl border border-line px-4 py-3.5">
         <div className="font-medium text-ink">Export</div>
         <p className="mt-0.5 text-ink-3">
-          Your hours, release notes, Desk and settings in one file. Your token isn't included.
+          Your hours, release notes, Desk, work log and settings in one file. Your token isn't included.
         </p>
         <Button size="sm" className="mt-3" onClick={exportAll} disabled={busy}>
           <Download size={14} /> Export backup

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Bell, Check, Rocket, Sparkles, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X, Zap } from 'lucide-react';
+import { Bell, Check, Rocket, Search, Sparkles, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X, Zap } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
@@ -30,6 +30,84 @@ const TABS = [
   { id: 'extras', label: 'Extras', icon: Sparkles },
   { id: 'data', label: 'Your data', icon: HardDrive },
 ];
+// What the search box finds: each setting's label, its tab, the text to scroll to on that tab (the label if left out),
+// and other words people might type for it.
+const SEARCH = [
+  { tab: 'appearance', label: 'Light or dark mode', find: 'System', words: 'theme dark light system' },
+  { tab: 'appearance', label: 'Color scheme', find: null, words: 'theme colors palette accent' },
+  { tab: 'appearance', label: 'Background texture', words: 'paper grain' },
+  { tab: 'appearance', label: 'Start on', words: 'default view start page tab' },
+  { tab: 'appearance', label: 'Names in the Tree', words: 'display names people first' },
+  { tab: 'team', label: 'People in the picker', find: 'People you can switch to', words: 'team members teammates' },
+  { tab: 'team', label: 'Upcoming sprints in lists', words: 'future sprints iterations' },
+  { tab: 'team', label: 'Offer to carry over unfinished work', words: 'carry over leftover past sprint' },
+  { tab: 'board', label: 'Board columns', find: 'Columns for the Board', words: 'columns states kanban' },
+  { tab: 'board', label: 'Use Priority', words: 'priority nice to have' },
+  { tab: 'board', label: 'Use story points', words: 'points effort size estimate' },
+  { tab: 'workflow', label: 'Started work goes to', words: 'start in progress active' },
+  { tab: 'workflow', label: 'Finished work goes to', words: 'mark done finish closed complete' },
+  { tab: 'workflow', label: 'Parked', words: 'hold blocked pause park' },
+  { tab: 'workflow', label: 'Park moves work to', words: 'hold blocked pause park' },
+  { tab: 'workflow', label: 'State menu also offers', words: 'states menu dropdown more' },
+  { tab: 'automations', label: 'When a timer starts on it', find: 'A timer starts on it', words: 'automation state' },
+  { tab: 'automations', label: 'When it goes into Now', find: 'It goes into Now', words: 'automation pin state' },
+  { tab: 'automations', label: 'When it goes into Up next', find: 'It goes into Up next', words: 'automation next state' },
+  { tab: 'automations', label: 'When it comes out of Up next', find: 'It comes out of Up next', words: 'automation next state' },
+  { tab: 'automations', label: 'Finished work comes off Now', find: 'Take it off Now and Up next', words: 'automation finished done unpin' },
+  { tab: 'automations', label: 'When Claude starts work', find: 'When Claude starts work on an item', words: 'claude mcp pin timer' },
+  { tab: 'branches', label: 'Branch name format', find: null, words: 'branch git template' },
+  { tab: 'branches', label: 'Word separator', words: 'branch dash underscore' },
+  { tab: 'branches', label: 'Title case', words: 'branch lowercase' },
+  { tab: 'branches', label: 'Folder rules', words: 'branch feature bugfix prefix' },
+  { tab: 'branches', label: 'Guidelines for Claude', words: 'branch wiki rules claude' },
+  { tab: 'time', label: 'Hours per week', words: 'target week timesheet' },
+  { tab: 'time', label: 'Check in after', words: 'timer reminder running' },
+  { tab: 'time', label: 'Also at the end of the day', words: 'timer end of day' },
+  { tab: 'time', label: 'Check-in notifications', find: 'Show a browser notification when a check-in', words: 'timer alert' },
+  { tab: 'notifications', label: 'Check for updates', words: 'feed interval minutes check every' },
+  { tab: 'notifications', label: 'Feed and Notify', find: 'Feed shows updates', words: 'bell feed comments mentions assigned' },
+  { tab: 'notifications', label: 'Browser notifications', words: 'alerts popup' },
+  { tab: 'connection', label: 'Personal access token', words: 'pat token' },
+  { tab: 'connection', label: 'Token scopes', words: 'permissions scope' },
+  { tab: 'connection', label: 'Organization and project', words: 'org project' },
+  { tab: 'extras', label: 'Production release notes', words: 'release rocket' },
+  { tab: 'extras', label: 'Project name in notes', words: 'release' },
+  { tab: 'data', label: 'Export', words: 'backup download' },
+  { tab: 'data', label: 'Import', words: 'restore upload backup' },
+];
+
+/** Settings whose label, words or tab name contain every word typed; label matches first. */
+function searchSettings(query) {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return [];
+  const tabName = (id) => TABS.find((t) => t.id === id)?.label || '';
+  return SEARCH.map((e) => ({ ...e, hay: `${e.label} ${e.words || ''} ${tabName(e.tab)}`.toLowerCase(), first: e.label.toLowerCase().includes(terms[0]) }))
+    .filter((e) => terms.every((t) => e.hay.includes(t)))
+    .sort((a, b) => b.first - a.first);
+}
+
+/** Scrolls the settings pane to the text and flashes it; keeps looking for a second while the tab loads. */
+function revealText(root, text) {
+  if (!root) return;
+  if (!text) return root.scrollTo({ top: 0, behavior: 'smooth' });
+  const want = text.toLowerCase();
+  let tries = 0;
+  const look = () => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.textContent.toLowerCase().includes(want)) continue;
+      const el = node.parentElement;
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const glow = getComputedStyle(document.documentElement).getPropertyValue('--accent-soft').trim();
+      el.animate([{ backgroundColor: glow, borderRadius: '4px' }, { backgroundColor: glow, offset: 0.6 }, { backgroundColor: 'transparent' }], { duration: 1800, easing: 'ease-out' });
+      return;
+    }
+    if (++tries < 10) setTimeout(look, 100);
+  };
+  look();
+}
+
 const MODES = [
   { id: 'system', label: 'System', icon: Monitor },
   { id: 'light', label: 'Light', icon: Sun },
@@ -90,6 +168,7 @@ const START_VIEWS = [
   { id: 'board', label: 'Board' },
   { id: 'sprint', label: 'Tree' },
   { id: 'week', label: 'Week' },
+  { id: 'activity', label: 'Activity' },
 ];
 
 /** Where a new visit opens (this browser). */
@@ -175,6 +254,8 @@ function MyTeam({ config, team, sprintPeople, open }) {
     staleTime: 30 * 60 * 1000,
   }).data || [];
   const people = config.people || [];
+  const carryTeams = config.carryOverTeams || [];
+  const carryOn = carryTeams.includes(team);
   const taken = new Set([config.me?.id, ...people.map((p) => p.id)]);
   const add = (p) => save.mutate({ people: [...people, { id: p.id, displayName: p.displayName, uniqueName: p.uniqueName || '' }] });
   const remove = (id) => save.mutate({ people: people.filter((p) => p.id !== id) });
@@ -244,6 +325,20 @@ function MyTeam({ config, team, sprintPeople, open }) {
           How many future sprints the sprint picker and Move to menus offer.
         </p>
       </div>
+      {team && (
+        <label className="mt-4 flex cursor-pointer items-start gap-3 border-t border-line pt-4 text-[12.5px]">
+          <input
+            type="checkbox"
+            checked={carryOn}
+            onChange={(e) => save.mutate({ carryOverTeams: e.target.checked ? [...carryTeams, team] : carryTeams.filter((t) => t !== team) })}
+            className="mt-0.5 accent-[var(--accent)]"
+          />
+          <span>
+            <span className="block text-ink-2">Offer to carry over unfinished work</span>
+            <span className="mt-0.5 block text-[12px] text-ink-3">When a {team} sprint ends.</span>
+          </span>
+        </label>
+      )}
     </div>
   );
 }
@@ -590,6 +685,26 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
   const tabLabel = TABS.find((t) => t.id === tab)?.label;
+  const [query, setQuery] = useState('');
+  const results = searchSettings(query);
+  const [shown, setShown] = useState(null);
+  const searchRef = useRef(null);
+  const paneRef = useRef(null);
+  // A result: open its tab (asking first about unsaved changes, as the tabs do), then scroll to it once it's drawn.
+  const reveal = (e) => {
+    const go = () => {
+      setTab(e.tab);
+      save('settingsTab', e.tab);
+      setShown({ ...e, at: Date.now() });
+    };
+    e.tab === tab ? setShown({ ...e, at: Date.now() }) : guard(go);
+  };
+  useEffect(() => {
+    if (shown) requestAnimationFrame(() => revealText(paneRef.current, shown.find === undefined ? shown.label : shown.find));
+  }, [shown]);
+  useEffect(() => {
+    if (!open) setQuery('');
+  }, [open]);
   return (
     <Dialog.Root open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
       <Dialog.Portal>
@@ -600,18 +715,57 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
             e.preventDefault();
             e.currentTarget.focus();
           }}
+          // Escape clears a search before it closes Settings.
+          onEscapeKeyDown={(e) => {
+            if (!query) return;
+            e.preventDefault();
+            setQuery('');
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== '/' || e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+            e.preventDefault();
+            searchRef.current?.focus();
+          }}
           className="fixed top-1/2 left-1/2 z-[71] max-h-[calc(100vh-32px)] outline-none h-[min(860px,calc(100vh-32px))] w-[min(880px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl data-[state=open]:animate-rise"
         >
           <div className="flex shrink-0 items-center px-6 pt-6 pb-2">
             <Dialog.Title className="font-display text-[24px] font-medium">Settings</Dialog.Title>
-            <IconButton label="Close" className="ml-auto" onClick={close}>
+            <label className="mr-2 ml-auto flex h-8 w-[min(240px,45vw)] items-center gap-2 rounded-lg border border-line-strong bg-panel px-2.5 focus-within:border-accent-text">
+              <Search size={14} className="shrink-0 text-ink-3" />
+              <input
+                ref={searchRef}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && results[0] && reveal(results[0])}
+                placeholder="Search settings  /"
+                aria-label="Search settings"
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3"
+              />
+            </label>
+            <IconButton label="Close" onClick={close}>
               <X size={17} />
             </IconButton>
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-            <nav aria-label="Settings sections" className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-line px-3 py-2 sm:w-[190px] sm:flex-col sm:border-r sm:border-b-0 sm:py-3">
-              {TABS.map((t) => (
+            <nav aria-label="Settings sections" className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-line px-3 py-2 sm:w-[190px] sm:flex-col sm:overflow-y-auto sm:border-r sm:border-b-0 sm:py-3">
+              {query.trim() && !results.length && <div className="px-3 py-2 text-[12.5px] text-ink-3">No settings match.</div>}
+              {results.map((r) => (
+                <button
+                  key={r.tab + r.label}
+                  type="button"
+                  aria-current={shown?.label === r.label && tab === r.tab ? 'true' : undefined}
+                  onClick={() => reveal(r)}
+                  className={cx(
+                    'flex shrink-0 flex-col rounded-lg px-3 py-1.5 text-left transition-colors',
+                    shown?.label === r.label && tab === r.tab ? 'bg-sunken text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink',
+                  )}
+                >
+                  <span className="text-[13px] font-medium">{r.label}</span>
+                  <span className="text-[11px] text-ink-3">{TABS.find((t) => t.id === r.tab)?.label}</span>
+                </button>
+              ))}
+              {!query.trim() && TABS.map((t) => (
                 <button
                   key={t.id}
                   type="button"
@@ -626,7 +780,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
                 </button>
               ))}
             </nav>
-            <div key={tab} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">
+            <div key={tab} ref={paneRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">
               <h3 className="mb-4 font-display text-[19px] font-medium text-ink">{TABS.find((t) => t.id === tab).label}</h3>
               {tab === 'appearance' && (
                 <>

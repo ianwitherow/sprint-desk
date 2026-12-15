@@ -2,9 +2,9 @@ import { forwardRef, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { motion, useReducedMotion } from 'motion/react';
-import { CalendarCheck, CalendarDays, Check, Copy, Hourglass, Inbox, Layers, User, X } from 'lucide-react';
+import { CalendarArrowRight, CalendarCheck, CalendarDays, Check, Copy, Hourglass, Inbox, Layers, Trash2, User, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { api } from '../lib/api.js';
+import { api, offerClose, offerCloseKids } from '../lib/api.js';
 import { record } from '../lib/undo.js';
 import { cx, fmtDate, sprintRels } from '../lib/util.js';
 import { priorityLabel } from '../lib/priority.js';
@@ -12,8 +12,9 @@ import { childrenMap, isDone, stateInfo } from '../lib/workitems.js';
 import { quickStates, workflowColumns } from '../lib/workflow.js';
 import { isItemDrag, readDrag } from './FocusTray.jsx';
 import { MenuItem, MenuPopover } from './IterationMenu.jsx';
-import { Avatar, IconButton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, Button, IconButton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { shortcut } from '../lib/keys.js';
+import { askDelete } from './DeleteDialog.jsx';
 
 // Stories, bugs and tasks take their open children along when moved; Epics and Features move alone.
 const CONTAINERS = new Set(['Epic', 'Feature']);
@@ -62,7 +63,7 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
   }, [selected, config, types]);
 
   const refresh = useCallback(() => {
-    for (const key of ['sprint', 'items', 'workitem', 'find']) qc.invalidateQueries({ queryKey: [key] });
+    for (const key of ['sprint', 'items', 'workitem', 'find', 'carryover']) qc.invalidateQueries({ queryKey: [key] });
   }, [qc]);
 
   // A few requests at a time; returns the ones that failed.
@@ -204,6 +205,8 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
         { undo: () => go(done, (i) => from.get(i.id)), redo: () => go(done, () => state) },
         { title: `Moved ${plural(done.length, 'item')} to ${state}`, description: failureNote(failed) },
       );
+      offerClose(qc, done.map((i) => ({ id: i.id, from: from.get(i.id) })));
+      offerCloseKids(qc, done.map((i) => ({ id: i.id, from: from.get(i.id) })));
     },
     [byId, qc, run],
   );
@@ -264,6 +267,7 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
   return useMemo(
     () => ({
       ids,
+      items: selected,
       count: ids.length,
       // Select all takes the rows that belong to this view, not the grey parents shown above them for context.
       visible: rows.filter((r) => r.item.inSprint).length,
@@ -372,8 +376,11 @@ function AssignMenu({ bulk }) {
   );
 }
 
-/** Floats over the bottom of the tree while items are checked. */
-export function BulkBar({ bulk }) {
+/**
+ * Floats over the bottom of the tree while items are checked. carryTo: the sprint under way, when the tree shows a
+ * finished one, so what it left open moves on in one click.
+ */
+export function BulkBar({ bulk, carryTo }) {
   if (!bulk.count) return null;
   return (
     <div
@@ -393,6 +400,11 @@ export function BulkBar({ bulk }) {
         <span className="w-1.5" />
       )}
       <span className="mx-1 h-5 w-px bg-line" />
+      {carryTo && (
+        <Button variant="primary" className="mr-1" onClick={(e) => bulk.moveTo(bulk.ids, carryTo, { from: e.currentTarget.getBoundingClientRect() })}>
+          <CalendarArrowRight size={14} /> Move {bulk.count} to {carryTo.label}
+        </Button>
+      )}
       {/* Same order as the right-click menus. */}
       <BarButton icon={Hourglass} onClick={bulk.pinNext}>
         Add to Next
@@ -403,6 +415,9 @@ export function BulkBar({ bulk }) {
       <BarButton icon={Copy} onClick={bulk.copy}>
         Copy
       </BarButton>
+      <IconButton label="Delete (Del)" className="size-8 hover:!text-danger" onClick={() => askDelete(bulk.items)}>
+        <Trash2 size={15} />
+      </IconButton>
       <span className="mx-1 h-5 w-px bg-line" />
       <IconButton label="Clear selection (Esc)" className="size-8" onClick={bulk.clear}>
         <X size={15} />

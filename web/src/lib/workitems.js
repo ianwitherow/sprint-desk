@@ -1,5 +1,5 @@
 import { isNiceToHave } from './priority.js';
-import { columnIndex } from './workflow.js';
+import { columnIndex, startState } from './workflow.js';
 import { BookOpen, Bug, ClipboardCheck, Crown, Target, Trophy, TriangleAlert } from 'lucide-react';
 
 const FALLBACK_TYPE_COLORS = {
@@ -40,9 +40,42 @@ export function stateInfo(types, item) {
   return FALLBACK_DONE.has(k) ? { color: '#339947', category: 'done' } : { color: '#b2b2b2', category: 'todo' };
 }
 
+/** In a parked state (Settings > Workflow): paused work, open but not being done. */
+export const isParked = (types, item) => !!types?.[item.type]?.states?.[item.state]?.parked;
+
 export function isDone(types, item) {
   const c = stateInfo(types, item).category;
   return c === 'done' || c === 'removed';
+}
+
+/**
+ * Open parents with everything under them finished (at least one child done, the rest done or removed) that haven't
+ * moved past being started: still to do, or in the type's started state. One further along (Review, QA) is waiting on
+ * its own steps, not forgotten. Children that aren't loaded count through the server's `outsideKids`; a child neither
+ * covers keeps the parent off. Returns id -> { done }, the number of children done.
+ */
+export function readyToClose(items, types, config) {
+  const out = new Map();
+  if (!items?.length) return out;
+  const byId = new Map(items.map((i) => [i.id, i]));
+  for (const p of items) {
+    if (!p.childIds?.length) continue;
+    const cat = stateInfo(types, p).category;
+    if (cat === 'done' || cat === 'removed' || (cat !== 'todo' && p.state !== startState(config, types, p.type))) continue;
+    let done = 0;
+    let open = false;
+    for (const id of p.childIds) {
+      const c = byId.get(id) || p.outsideKids?.find((k) => k.id === id);
+      const k = c ? stateInfo(types, c).category : null;
+      if (k === 'done') done++;
+      else if (k !== 'removed') {
+        open = true;
+        break;
+      }
+    }
+    if (!open && done) out.set(p.id, { done });
+  }
+  return out;
 }
 
 export function isMine(me, person) {
@@ -90,7 +123,7 @@ export function inScope(scope, item) {
  * assigned to you". Parents in `revealed` show those children anyway, dimmed (`row.dim`), with their own subtrees,
  * after the note.
  */
-export function visibleRows(items, { types, scope, filters, collapsed, columns = [], revealed = EMPTY_SET, top = 'epic' }) {
+export function visibleRows(items, { types, scope, filters, collapsed, columns = [], revealed = EMPTY_SET, top = 'epic', ready = EMPTY_MAP }) {
   const text = filters.text.trim().toLowerCase().replace(/^#(?=\d+$)/, '');
   // byId keeps every item, so the feature filter and nice-to-have checks still see ancestors the tree leaves out.
   const byId = new Map(items.map((i) => [i.id, i]));
@@ -99,14 +132,21 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
   const sprintParents = new Set(items.filter((i) => i.inSprint && i.parentId).map((i) => i.parentId));
   const selfMatches = (item, ignoreScope) => {
     if (!item.inSprint) return false;
-    // The status filter (workflow columns) matches what the counts count: the work itself, not its Epics, Features or
-    // parent stories.
-    if (filters.column?.length && (CONTAINER_TYPES.has(item.type) || sprintParents.has(item.id) || !filters.column.includes(columnIndex(columns, item, types)))) return false;
+    // The status filter (workflow columns, and single states) matches what the counts count: the work itself, not its
+    // Epics, Features or parent stories. Columns and states picked together show either.
+    if (
+      (filters.column?.length || filters.states?.length) &&
+      (CONTAINER_TYPES.has(item.type) || sprintParents.has(item.id) || !(filters.column?.includes(columnIndex(columns, item, types)) || filters.states?.includes(item.state)))
+    )
+      return false;
+    if (filters.hideParked && isParked(types, item)) return false;
+    if (filters.tags?.length && !item.tags?.some((t) => filters.tags.some((f) => f.toLowerCase() === t.toLowerCase()))) return false;
     if (filters.group && groupKey(groupNodeOf(item, byId)) !== filters.group) return false;
     if (!ignoreScope && !inScope(scope, item)) return false;
     if (filters.hideDone && isDone(types, item)) return false;
     if (filters.hideNice && isNiceToHave(item, byId)) return false;
     if (filters.needsDrive && !item.driveLinks.some((l) => !l.attachments.length)) return false;
+    if (filters.readyClose && !ready.has(item.id)) return false;
     if (text && !`${item.id} ${item.title} ${item.tags.join(' ')} ${item.assignedTo?.displayName || ''}`.toLowerCase().includes(text)) return false;
     return true;
   };
@@ -126,10 +166,10 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
   const isVisible = (item) => visibleBy(item, false);
   const isVisibleAll = (item) => visibleBy(item, true);
   const rows = [];
-  // A backlog Epic or Feature whose children sit in sprints or are closed (the server's `away`) gets a placeholder
-  // child row saying so, when none of its children are here or some are in sprints. It makes the parent expandable.
+  // A backlog item whose children sit in sprints or are closed (the server's `away`) gets a placeholder child row
+  // saying so, when none of its children are here or some are in sprints. It makes the parent expandable.
   const awayNote = (item, shown, depth) =>
-    item.away && item.inSprint && CONTAINER_TYPES.has(item.type) && (!shown || item.away.sprints.length) ? { kind: 'away', parentId: item.id, depth, away: item.away, more: shown, item } : null;
+    item.away && item.inSprint && (!shown || item.away.sprints.length) ? { kind: 'away', parentId: item.id, depth, away: item.away, more: shown, item } : null;
   // loose: inside a revealed child, where the person filter no longer applies.
   const walk = (pid, depth, guides, loose) => {
     const all = kids.get(pid) || [];
@@ -165,6 +205,7 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
 }
 
 const EMPTY_SET = new Set();
+const EMPTY_MAP = new Map();
 
 /** Where the tree starts: the types above that level are left out and what was under them moves up to the top. */
 export const TREE_TOPS = [
@@ -175,7 +216,7 @@ export const TREE_TOPS = [
 const ABOVE_TOP = { feature: new Set(['Epic']), story: new Set(['Epic', 'Feature']) };
 
 export function isFiltering(filters) {
-  return filters.hideDone || filters.hideNice || filters.needsDrive || !!filters.group || !!filters.column?.length || !!filters.text.trim();
+  return filters.hideDone || filters.hideParked || !!filters.states?.length || !!filters.tags?.length || filters.hideNice || filters.needsDrive || filters.readyClose || !!filters.group || !!filters.column?.length || !!filters.text.trim();
 }
 
 const CONTAINER_TYPES = new Set(['Epic', 'Feature']);

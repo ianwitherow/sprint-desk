@@ -45,6 +45,12 @@ export function finishState(config, types, type) {
   return col ? targetState(col, { type }, types) : null;
 }
 
+/** "Mark done", or "Move to Resolved" when the type's finished state isn't a completed one, so it says what it does. */
+export function finishLabel(config, types, type) {
+  const finish = finishState(config, types, type);
+  return !finish || stateOf(types, type, finish)?.category === 'Completed' ? 'Mark done' : `Move to ${finish}`;
+}
+
 // Usual names for "being worked on". A process can list its in-progress states in any order (QA Candidate before
 // In Progress, say), so one of these wins over simply the first.
 const START_NAMES = ['in progress', 'active', 'doing', 'committed', 'started'];
@@ -63,6 +69,14 @@ export function startState(config, types, type) {
     if (hit) return hit;
   }
   return inProgress[0] || null;
+}
+
+/** The state Park moves a type's work to: the one picked in Settings > Workflow, else the first parked state it has. */
+export function parkState(config, types, type) {
+  const states = types?.[type]?.states || {};
+  const picked = config?.parkTo?.[type];
+  if (picked && states[picked]?.parked) return picked;
+  return (config?.parkedStates || []).find((s) => states[s]?.parked) || null;
 }
 
 /** For an item that hasn't been started (its state is in the Proposed category, e.g. New), the state that starts it; else null. */
@@ -93,6 +107,18 @@ export function quickStates(columns, types, type) {
   }
   return out;
 }
+
+/**
+ * What an item's state menu offers: one state per column (short), then the extra states picked in Settings > Board
+ * that its type has (more). Until some are picked, the extras are the parked states.
+ */
+export function menuStates(config, types, type) {
+  const short = quickStates(workflowColumns(config, types), types, type);
+  const pick = new Set(extraMenuStates(config));
+  return { short, more: Object.keys(types?.[type]?.states || {}).filter((s) => !short.includes(s) && pick.has(s)) };
+}
+
+export const extraMenuStates = (config) => config?.menuStates ?? config?.parkedStates ?? [];
 
 /** A column's dot color: the ADO color of its first state. */
 export function columnColor(column, types) {

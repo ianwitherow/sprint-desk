@@ -4,10 +4,11 @@ import { Command, defaultFilter } from 'cmdk';
 import { Check, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Pencil, Pin, Plus, Tag, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, rowTitle, setCellUndoable, slotOf, useAddRow, useDismissSuggestion, useRemoveRow, useRenameLabel, useSetCell,
+  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, rowTitle, setCellUndoable, slotOf, useAddRow, useDismissSuggestion, useHideLabel, useLabels, useRemoveRow, useRenameLabel, useSetCell,
   useWeek, useWeeks, weekLabel, weekOf,
 } from '../lib/time.js';
 import { cx, load, save } from '../lib/util.js';
+import { record } from '../lib/undo.js';
 import { useDebounced, useFind } from '../lib/api.js';
 import { isMine, stateInfo } from '../lib/workitems.js';
 import { IconButton, ItemLink, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -75,6 +76,23 @@ export function buildSummary(rows, { groupBy, sprintName }) {
   return [sprintName, ...lines].filter(Boolean).join('\n');
 }
 
+// Hours dragged out of a cell (the selected part of its text), so a drop on another cell can take them from it. Null
+// when no such drag is under way.
+let cellDrag = null;
+const round2 = (h) => Math.round(h * 100) / 100;
+const copying = (e) => e.ctrlKey || e.altKey;
+
+/** Where dragged hours went, for Undo. */
+function movedLabel(hours, from, to) {
+  const h = `${fmtHours(hours)}h`;
+  if (!from) return `Copied ${h} to ${to.day} on ${to.title}`;
+  return from.title === to.title ? `Moved ${h} from ${from.day} to ${to.day} on ${to.title}` : `Moved ${h} from ${from.day} on ${from.title} to ${to.day} on ${to.title}`;
+}
+
+/**
+ * One hours box. Dragging selected hours onto another box moves them there, added to what it has (Ctrl or Alt copies
+ * instead); a number dragged in from elsewhere is added too. A move is one Undo step.
+ */
 export function Cell({ value, onCommit, row, col, today, ghost, boxed = false }) {
   const [draft, setDraft] = useState(null);
   const shown = draft ?? (value ? fmtHours(value) : '');
@@ -83,6 +101,42 @@ export function Cell({ value, onCommit, row, col, today, ghost, boxed = false })
     const n = evalMath(draft);
     setDraft(null);
     if (Number.isFinite(n) && n !== (value || 0)) onCommit(Math.max(0, n));
+  };
+  // The box's hours as shown, a sum being typed included. Returns the Undo step, or null when nothing changed.
+  const total = () => (Number.isFinite(evalMath(shown)) ? evalMath(shown) : value || 0);
+  const setQuietly = (h) => {
+    setDraft(null);
+    const n = Math.max(0, round2(h));
+    return n === (value || 0) ? null : onCommit(n, { quiet: true });
+  };
+  const ownDrag = (e) => cellDrag?.el === e.currentTarget;
+  const drag = {
+    onDragStart: (e) => {
+      const el = e.currentTarget;
+      const hours = evalMath(el.value.slice(el.selectionStart, el.selectionEnd));
+      if (!(hours > 0)) return;
+      cellDrag = { el, hours, take: () => setQuietly(total() - hours) };
+      e.dataTransfer.effectAllowed = 'copyMove';
+    },
+    onDragEnd: () => (cellDrag = null),
+    onDragOver: (e) => {
+      if (ownDrag(e) || !(cellDrag || e.dataTransfer.types.includes('text/plain'))) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = cellDrag && !copying(e) ? 'move' : 'copy';
+    },
+    onDrop: (e) => {
+      // Never the browser's own drop, which would splice the text into this box's digits.
+      e.preventDefault();
+      const from = cellDrag;
+      cellDrag = null;
+      if (from?.el === e.currentTarget) return;
+      const hours = from ? from.hours : evalMath(e.dataTransfer.getData('text/plain'));
+      if (!(hours > 0)) return;
+      const to = setQuietly(total() + hours);
+      const taken = from && !copying(e) ? from.take() : null;
+      const steps = [taken, to].filter(Boolean);
+      if (to) record(movedLabel(hours, taken, to), { undo: () => steps.forEach((s) => s.undo()), redo: () => steps.forEach((s) => s.redo()) });
+    },
   };
   const move = (e, dr, dc) => {
     e.preventDefault();
@@ -94,6 +148,7 @@ export function Cell({ value, onCommit, row, col, today, ghost, boxed = false })
     <td className={cx(boxed ? 'px-1 py-1.5' : 'border-t border-line p-0.5', !boxed && today && 'bg-accent-soft/40')}>
       <MathInput
         data-cell={`${row}:${col}`}
+        {...drag}
         value={shown}
         onValue={setDraft}
         onBlur={commit}
@@ -174,17 +229,21 @@ export function LabelName({ rowKey, label, className }) {
 }
 
 const RANK = { doing: 0, todo: 1, done: 2, removed: 3 };
+// Recent labels the picker lists before you type.
+const LABELS_SHOWN = 8;
 
 /**
  * Picker for adding a row to the week: your sprint items first (pinned, then in progress, then to do), labels
- * you've used, the rest of the sprint, and project-wide matches once you type. Rows already on the week are left out.
+ * you've used (any you've made a row for, until you stop suggesting one), the rest of the sprint, and project-wide
+ * matches once you type. Rows already on the week are left out.
  */
 export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupItem }) {
   const { me, team, types, focusLane } = useApp();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [showRest, setShowRest] = useState(false);
-  const weeks = useWeeks().data || [];
+  const allLabels = useLabels().data || [];
+  const hideLabel = useHideLabel();
   const q = useDebounced(search.trim(), 250);
   const remote = useFind(open && q.length >= 3 && !/^#?\d+$/.test(q) ? q : '', team);
   const label = search.trim();
@@ -210,10 +269,11 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupIt
   const rest = fresh.filter((i) => !isMine(me, i.assignedTo));
   const sprintIds = new Set(candidates.map((i) => i.id));
   const outside = (remote.data?.matches || []).filter((m) => !sprintIds.has(m.id) && !pinnedIds.has(m.id) && !taken.has(itemKey(m.id))).slice(0, 10);
-  const labels = [...new Map(weeks.flatMap((w) => w.items).filter((i) => i.key.startsWith('label:') && !taken.has(i.key)).map((i) => [i.key, i.title])).entries()];
   const searching = label.length > 0;
-  // Typing a label you've used (any case, or its name since a rename) adds that row again rather than a new one.
-  const knownLabel = new Map(weeks.flatMap((w) => w.items).filter((i) => i.key.startsWith('label:')).map((i) => [i.title.trim().toLowerCase(), i.key]));
+  // The most recent few until you type, then any of them.
+  const labels = allLabels.filter((l) => !l.hidden && !taken.has(l.key)).slice(0, searching ? undefined : LABELS_SHOWN);
+  // Typing a label you've used (any case, or its name since a rename, hidden or not) adds that row again rather than a new one.
+  const knownLabel = new Map(allLabels.map((l) => [l.label.trim().toLowerCase(), l.key]));
   const typedKey = knownLabel.get(label.toLowerCase());
 
   const itemRow = (i, prefix) => (
@@ -272,9 +332,27 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupIt
               {mine.length > 0 && <Command.Group heading="Yours in this sprint">{mine.map((i) => itemRow(i, 'mine'))}</Command.Group>}
               {labels.length > 0 && (
                 <Command.Group heading="Labels you've used">
-                  {labels.map(([key, title]) => (
-                    <Command.Item key={key} value={`label-${key}`} keywords={[title]} onSelect={() => pick({ key, meta: { kind: 'label', label: title } })} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px]">
-                      <Tag size={13} className="text-ink-3" /> {title}
+                  {labels.map((l) => (
+                    <Command.Item
+                      key={l.key}
+                      value={`label-${l.key}`}
+                      keywords={[l.label]}
+                      onSelect={() => pick({ key: l.key, meta: { kind: 'label', label: l.label } })}
+                      className="group/label flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px]"
+                    >
+                      <Tag size={13} className="shrink-0 text-ink-3" />
+                      <Truncate className="min-w-0 flex-1">{l.label}</Truncate>
+                      <IconButton
+                        label="Stop suggesting"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          hideLabel(l);
+                        }}
+                        className="-my-1 -mr-1.5 size-6 rounded-md opacity-0 group-hover/label:opacity-100 group-data-[selected=true]/label:opacity-100 focus-visible:opacity-100"
+                      >
+                        <X size={13} />
+                      </IconButton>
                     </Command.Item>
                   ))}
                 </Command.Group>
@@ -443,7 +521,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   ];
   const dayTotal = (s) => rows.reduce((a, r) => a + (r.hours[s] || 0), 0);
 
-  const commit = (row, slot, hours) => setCellUndoable(setCell, { week, row, slot, hours });
+  const commit = (row, slot, hours, opts) => setCellUndoable(setCell, { week, row, slot, hours }, opts);
 
   const full = layout === 'full';
   const grid = (
@@ -500,7 +578,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
                   </div>
                 </td>
                 {slots.map((s, ci) => (
-                  <Cell key={s} value={r.hours[s]} row={ri} col={ci} today={s === todaySlot} ghost={r.ghost} onCommit={(h) => commit(r, s, h)} />
+                  <Cell key={s} value={r.hours[s]} row={ri} col={ci} today={s === todaySlot} ghost={r.ghost} onCommit={(h, o) => commit(r, s, h, o)} />
                 ))}
                 <td className="border-t border-line py-1 pr-3 text-right font-mono text-[13px] font-semibold tabular-nums text-ink">{r.total ? fmtHours(r.total) : ''}</td>
                 <td className="border-t border-line py-1">

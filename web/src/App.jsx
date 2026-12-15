@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ChevronsDownUp, ChevronsUpDown, EyeOff, ListTree, Moon, Paperclip, Pin, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
-import { ALL_REPOS, FAVORITE_REPOS, api, useChildTypes, useFeedActions, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
+import { Activity, CalendarArrowRight, ChevronsDownUp, CircleCheck, ChevronsUpDown, EyeOff, ListTree, Moon, Paperclip, Pin, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
+import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems, useCarryover, useChildTypes, useFeedActions, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
 import { fmtHours, itemKey, useNow, useWeek, useWeekTotals, weekOf } from './lib/time.js';
 import { branchName, cx, displayName, limitUpcoming, load, nameFormatter, save, sprintRels, workdaysAfter } from './lib/util.js';
-import { TREE_TOPS, childrenMap, isDone, isFiltering, isMine, sprintStats, visibleRows } from './lib/workitems.js';
+import { TREE_TOPS, childrenMap, inScope, isDone, isFiltering, isMine, readyToClose, sprintStats, visibleRows } from './lib/workitems.js';
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
 import { AppContext, Button, Chip, Empty, IconButton, Skeleton, Tip } from './components/ui.jsx';
 import { TopBar } from './components/TopBar.jsx';
@@ -23,6 +23,7 @@ import { PatDialog, PatSetup } from './components/PatPrompt.jsx';
 import { FocusTray, dragItem, isDragFrom, isItemDrag, readDrag } from './components/FocusTray.jsx';
 import { dragIdOf } from './lib/drag.js';
 import { BulkBar, FlightCard, SprintDropZones, dragBadge, sprintTargets, useBulk } from './components/Bulk.jsx';
+import { CarryOverBanner } from './components/CarryOver.jsx';
 import { PANE_PICKS, SideSwitch, SprintPane } from './components/SprintPane.jsx';
 import { AnimatePresence } from 'motion/react';
 import { TimerPill, TimerProvider, useTimerControl } from './components/Time.jsx';
@@ -31,10 +32,14 @@ import { WeekView } from './components/WeekView.jsx';
 import { WeekPage } from './components/WeekPage.jsx';
 import { SprintBoard, buildCards } from './components/SprintBoard.jsx';
 import { FocusView } from './components/FocusView.jsx';
+import { ActivityView } from './components/Activity.jsx';
 import { PersonPicker } from './components/PersonPicker.jsx';
 import { ReleaseNoteDialog } from './components/ReleaseNote.jsx';
 import { sessionsByItem, useSessions } from './components/Sessions.jsx';
 import { record } from './lib/undo.js';
+import { DeleteDialog, askDelete, deleteAsking } from './components/DeleteDialog.jsx';
+import { CloseKidsDialog } from './components/CloseKidsDialog.jsx';
+import { TagsDialog, tagsAsking } from './components/TagsDialog.jsx';
 
 const EMPTY_FOCUS = { now: [], next: [], log: [] };
 // Now holds the focused item plus up to two more; anything past that moves to the top of Up next.
@@ -54,9 +59,9 @@ const BACKLOG_ITERATION = { id: 'backlog', name: 'Team backlog', timeFrame: 'bac
 const EVERYTHING_ITERATION = { id: 'everything', name: 'Everything', timeFrame: 'everything', startDate: null, finishDate: null };
 const hashId = () => Number(location.hash.match(/^#item=(\d+)$/)?.[1]) || null;
 // The URL holds what you're looking at, so Back/Forward work and a copied link opens the same place:
-// ?view=focus|board|tree|week[-full] &team= &sprint=<name, when not the current one> &column=<workflow column> #item=<id>
-const VIEW_PARAM = { sprint: 'tree', board: 'board', focus: 'focus', week: 'week' };
-const parseView = (v) => (v === 'tree' || v === 'sprint' ? 'sprint' : v?.startsWith('week') ? 'week' : ['board', 'focus'].includes(v) ? v : null);
+// ?view=focus|board|tree|week[-full]|activity &team= &sprint=<name, when not the current one> &column=<workflow column> #item=<id>
+const VIEW_PARAM = { sprint: 'tree', board: 'board', focus: 'focus', week: 'week', activity: 'activity' };
+const parseView = (v) => (v === 'tree' || v === 'sprint' ? 'sprint' : v?.startsWith('week') ? 'week' : ['board', 'focus', 'activity'].includes(v) ? v : null);
 /** Whose work the sprint view shows, from its key: 'all', 'unassigned', 'me', or a teammate's id. */
 function scopeFrom(key, people, me) {
   if (key === 'all') return { kind: 'all', label: 'Everyone' };
@@ -71,7 +76,7 @@ function scopeFrom(key, people, me) {
 }
 const NO_FOLDS = new Set();
 // What "View in tree" says it turned off.
-const FILTER_NAMES = { text: 'the text filter', group: 'the feature filter', column: 'the status filter', needsDrive: 'Drive files to attach', hideNice: 'Hide nice-to-haves', hideDone: 'Hide done' };
+const FILTER_NAMES = { text: 'the text filter', group: 'the feature filter', column: 'the status filter', states: 'the state filter', tags: 'the tag filter', hideParked: 'Hide parked', needsDrive: 'Drive files to attach', readyClose: 'Ready to close', hideNice: 'Hide nice-to-haves', hideDone: 'Hide done' };
 
 /**
  * The view a visit starts on when the URL doesn't name one: the last one, or the one set in Settings > Appearance. That
@@ -143,7 +148,7 @@ export function App() {
   const reposQ = useRepos(ready);
   const [repo, setRepo] = useState('');
 
-  const [filters, setFilters] = useState(() => ({ hideDone: load('hideDone', false), needsDrive: load('needsDrive', false), group: load('group', null), text: '', column: readUrl().column }));
+  const [filters, setFilters] = useState(() => ({ hideDone: load('hideDone', false), hideParked: load('hideParked', false), states: null, tags: null, needsDrive: load('needsDrive', false), group: load('group', null), text: '', column: readUrl().column }));
   // A team or sprint named in the URL, applied once the team's iterations load.
   const urlPlace = useRef({ team: readUrl().team, sprint: readUrl().sprint });
   // Whose work the sprint view shows: 'me' (default), 'all', 'unassigned', or a teammate's identity id.
@@ -309,7 +314,7 @@ export function App() {
   const setFilter = useCallback((k, v) => {
     setFilters((f) => ({ ...f, [k]: v }));
     if (k === 'hideNice') save('hideNiceToHave', { ...load('hideNiceToHave', {}), [niceKey.current]: v });
-    else if (k !== 'text' && k !== 'column') save(k, v);
+    else if (k !== 'text' && k !== 'column' && k !== 'states' && k !== 'tags' && k !== 'readyClose') save(k, v);
   }, []);
 
   const me = config?.me;
@@ -331,11 +336,23 @@ export function App() {
     save('scope', k);
     setRevealed(new Set());
   }, []);
+  // Open parents with everything under them done: a pill on their rows, and the Ready to close filter.
+  const closeReady = useMemo(() => readyToClose(items, types, config), [items, types, config]);
+  const readyCount = useMemo(() => [...closeReady.keys()].filter((id) => {
+    const i = items.find((x) => x.id === id);
+    return i?.inSprint && inScope(scope, i);
+  }).length, [closeReady, items, scope]);
   const rows = useMemo(
-    () => visibleRows(items, { types, scope, filters, collapsed, revealed, top: treeTop, columns: workflowColumns(config, types) }),
-    [items, types, scope, filters, collapsed, revealed, treeTop, config],
+    () => visibleRows(items, { types, scope, filters, collapsed, revealed, top: treeTop, columns: workflowColumns(config, types), ready: closeReady }),
+    [items, types, scope, filters, collapsed, revealed, treeTop, config, closeReady],
   );
   const stats = useMemo(() => sprintStats(items, types, scope, workflowColumns(config, types)), [items, types, scope, config]);
+  // Tags on the work in view, with counts, for the filter menu: none, no Tags section.
+  const tagCounts = useMemo(() => {
+    const m = new Map();
+    for (const i of items) if (i.inSprint) for (const t of i.tags || []) m.set(t, (m.get(t) || 0) + 1);
+    return [...m].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [items]);
   // Everyone assigned to something in the loaded sprint, offered as teammates in Settings.
   const sprintPeople = useMemo(() => {
     const m = new Map();
@@ -349,8 +366,8 @@ export function App() {
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   // Every row the filters show, folded or not: what Select all and Ctrl+A check.
   const allRows = useMemo(
-    () => (collapsed.size ? visibleRows(items, { types, scope, filters, collapsed: new Set(), revealed, top: treeTop, columns: workflowColumns(config, types) }) : rows),
-    [rows, items, types, scope, filters, collapsed, revealed, treeTop, config],
+    () => (collapsed.size ? visibleRows(items, { types, scope, filters, collapsed: new Set(), revealed, top: treeTop, columns: workflowColumns(config, types), ready: closeReady }) : rows),
+    [rows, items, types, scope, filters, collapsed, revealed, treeTop, config, closeReady],
   );
   // Checked rows hidden inside a folded parent, counted on that parent so nothing is checked out of sight.
   const checkedInside = useMemo(() => {
@@ -666,6 +683,40 @@ export function App() {
     [config, types, focus, saveFocus, setItemState],
   );
 
+  // Deletes items (confirmed in DeleteDialog) into the Recycle Bin. They come off Now and Up next and out of the
+  // selection, and the card closes if it shows one. Undo restores them and their pins.
+  const removeItems = useCallback(
+    async (list) => {
+      const one = list.length === 1 ? list[0] : null;
+      if (drawerId && list.some((i) => i.id === drawerId)) closeItem();
+      const { done, error } = await deleteItems(
+        qc,
+        list.map((i) => i.id),
+      );
+      if (!done.length) return toast.error(`Couldn't delete ${one ? `#${one.id}` : `${list.length} items`}`, { description: error?.message });
+      const gone = new Set(done);
+      setChecked((c) => (done.some((id) => c.has(id)) ? new Set([...c].filter((id) => !gone.has(id))) : c));
+      const before = laneIds(focus);
+      const pinned = [...before.now, ...before.next].some((id) => gone.has(id));
+      const after = { now: before.now.filter((x) => !gone.has(x)), next: before.next.filter((x) => !gone.has(x)) };
+      if (pinned) saveFocus.mutate(after);
+      const fail = (verb) => (r) => r.error && toast.error(`Couldn't ${verb} ${r.done.length ? 'some items' : done.length === 1 ? `#${done[0]}` : `${done.length} items`}`, { description: r.error.message });
+      const label = done.length === 1 ? `Deleted #${done[0]}` : `Deleted ${done.length} items`;
+      record(
+        label,
+        {
+          undo: () => (restoreItems(qc, done).then(fail('restore')), pinned && saveFocus.mutate(before)),
+          redo: () => (deleteItems(qc, done).then(fail('delete')), pinned && saveFocus.mutate(after)),
+        },
+        {
+          title: label,
+          description: error ? `Some couldn't be deleted: ${error.message}` : one ? one.title : done.map((id) => `#${id}`).join(', '),
+        },
+      );
+    },
+    [qc, drawerId, closeItem, focus, saveFocus],
+  );
+
   const togglePin = useCallback(
     (id, lane) => {
       if (focusLane.get(id) === lane) unpin(id, { notice: true });
@@ -800,6 +851,26 @@ export function App() {
   const currentSprint = iterations.find((i) => i.timeFrame === 'current' && i.startDate);
   const focusElsewhere = view === 'focus' && !!currentSprint && currentSprint.id !== iterationId;
   const currentQ = useSprint(team, focusElsewhere ? currentSprint.id : null);
+  // Open work the last few finished sprints left behind, offered for the sprint under way until it's moved or hidden.
+  // Off unless turned on for the team in Settings > My team: a team that plans its sprints may leave work in old ones.
+  const carryOn = !!config?.carryOverTeams?.includes(team);
+  const carryQ = useCarryover(team, ready && carryOn);
+  const carry = carryOn && carryQ.data?.target && carryQ.data.items.length ? carryQ.data : null;
+  // Where carried work goes, for every team: the sprint under way, or the next one between sprints.
+  // Open work there with everything under it done: it's for closing, not carrying.
+  const carryReady = useMemo(() => readyToClose(carry?.items, types, config), [carry, types, config]);
+  const carryTarget = useMemo(() => {
+    const dated = teamIterations.filter((i) => i.startDate).sort((a, b) => a.startDate.localeCompare(b.startDate));
+    const t = dated.find((i) => i.timeFrame === 'current') || dated.find((i) => i.timeFrame === 'future');
+    return t ? { key: t.id, to: t.path, label: t.name } : null;
+  }, [teamIterations]);
+  // Hidden per team, until the next sprint starts.
+  const [carryHidden, setCarryHidden] = useState(() => load('carryHidden', {}));
+  const hideCarry = () => {
+    const next = { ...carryHidden, [team]: carry.target.id };
+    setCarryHidden(next);
+    save('carryHidden', next);
+  };
   niceKey.current = view === 'board' ? 'board' : iterationId === 'backlog' || iterationId === 'everything' ? 'backlog' : 'tree';
   viewSig.current = `${team}|${view}|${iterationId}`;
   // Switching views brings back that view's Hide nice-to-haves; with Priority off it never applies.
@@ -885,12 +956,12 @@ export function App() {
     const item = byId.get(id);
     if (!item) return void toast(`#${id} isn't in ${iteration?.name || 'this sprint'}`);
     const columns = workflowColumns(config, types);
-    const now = { text: filters.text, group: filters.group, column: filters.column, needsDrive: filters.needsDrive, hideNice: !!filters.hideNice, hideDone: filters.hideDone, scope: scopeKey, top: treeTop };
-    const open = { text: '', group: null, column: null, needsDrive: false, hideNice: false, hideDone: false, scope: 'all', top: 'epic' };
+    const now = { text: filters.text, group: filters.group, column: filters.column, states: filters.states, tags: filters.tags, needsDrive: filters.needsDrive, readyClose: !!filters.readyClose, hideNice: !!filters.hideNice, hideDone: filters.hideDone, hideParked: !!filters.hideParked, scope: scopeKey, top: treeTop };
+    const open = { text: '', group: null, column: null, states: null, tags: null, needsDrive: false, readyClose: false, hideNice: false, hideDone: false, hideParked: false, scope: 'all', top: 'epic' };
     const ancestors = [];
     for (let p = byId.get(item.parentId); p; p = byId.get(p.parentId)) ancestors.push(p.id);
     const shows = (c, shown = revealed) =>
-      visibleRows(items, { types, scope: scopeFrom(c.scope, people, me), filters: c, collapsed: NO_FOLDS, revealed: shown, top: c.top, columns }).some((r) => r.item.id === id);
+      visibleRows(items, { types, scope: scopeFrom(c.scope, people, me), filters: c, collapsed: NO_FOLDS, revealed: shown, top: c.top, columns, ready: closeReady }).some((r) => r.item.id === id);
     if (!shows(open)) return void toast(`#${id} can't show in the tree here`);
     // Put back every filter that still lets it show, so only the ones hiding it stay off. Whose work stays as it is
     // when showing the item dimmed under its parent is enough.
@@ -1103,6 +1174,50 @@ export function App() {
     };
   }, []);
   const bulk = useBulk({ team, items, byId, checked, setChecked, rows: allRows, iterations, iterationId, types, config, pinMany, flyTo, onTouch: touchNew });
+  // Carry-over: everything left open moves to the sprint under way in one go (Undo puts it back), or Review shows the
+  // latest sprint that left work open in the Tree, done work hidden and the open work checked for the bulk bar.
+  const carryable = carry ? carry.items.filter((i) => !carryReady.has(i.id)) : [];
+  const moveCarry = (e) => bulk.moveTo(carryable.map((i) => i.id), carryTarget, { from: e.currentTarget.getBoundingClientRect(), pool: carryable });
+  const [carryReview, setCarryReview] = useState(null);
+  const reviewCarry = () => {
+    const s = carry?.sprints[0];
+    if (!s) return;
+    closeItem();
+    switchView('sprint');
+    setIterationId(s.id);
+    setCarryReview({ iterationId: s.id, ids: carryable.filter((i) => i.iterationPath?.toLowerCase() === s.path.toLowerCase()).map((i) => i.id) });
+  };
+  // Declared after the effect that clears the checks on a sprint change, so these checks win when the sprint was cached.
+  useEffect(() => {
+    if (!carryReview || view !== 'sprint' || iterationId !== carryReview.iterationId || !sprintQ.data || sprintQ.isFetching) return;
+    setCarryReview(null);
+    const ids = carryReview.ids.filter((id) => byId.get(id)?.inSprint && !isDone(types, byId.get(id)) && !closeReady.has(id));
+    if (!ids.length) return void toast(`Nothing left open in ${iteration?.name || 'that sprint'}`);
+    // As with View in tree: filters that would hide any of the open work turn off, the rest stay.
+    const columns = workflowColumns(config, types);
+    const now = { text: filters.text, group: filters.group, column: filters.column, states: filters.states, tags: filters.tags, needsDrive: filters.needsDrive, readyClose: !!filters.readyClose, hideNice: !!filters.hideNice, hideParked: !!filters.hideParked, scope: scopeKey, top: treeTop };
+    const open = { text: '', group: null, column: null, states: null, tags: null, needsDrive: false, readyClose: false, hideNice: false, hideParked: false, scope: 'all', top: 'epic' };
+    const shows = (c) => {
+      const seen = new Set(
+        visibleRows(items, { types, scope: scopeFrom(c.scope, people, me), filters: { ...c, hideDone: true }, collapsed: NO_FOLDS, revealed, top: c.top, columns, ready: closeReady }).map((r) => r.item.id),
+      );
+      return ids.every((id) => seen.has(id));
+    };
+    let keep = open;
+    if (shows(open))
+      for (const k of Object.keys(now)) {
+        const next = { ...keep, [k]: now[k] };
+        if (shows(next)) keep = next;
+      }
+    const off = Object.keys(FILTER_NAMES).filter((k) => k !== 'hideDone' && keep[k] !== now[k]);
+    for (const k of off) setFilter(k, keep[k]);
+    if (!filters.hideDone) setFilter('hideDone', true);
+    const notes = off.length ? [`Turned off ${off.map((k) => FILTER_NAMES[k]).join(', ')}`] : [];
+    if (keep.scope !== scopeKey) (changeScope(keep.scope), notes.push("Showing everyone's work"));
+    if (keep.top !== treeTop) (setTreeTop(keep.top), notes.push(`The tree starts at ${TREE_TOPS.find((t) => t.id === keep.top)?.label}`));
+    setChecked(new Set(ids));
+    if (notes.length) toast(`Reviewing ${iteration?.name || 'the sprint'}`, { description: notes.join('. ') });
+  }, [carryReview, view, iterationId, sprintQ.data, sprintQ.isFetching, byId]);
   // The flight panel shows the usual previous/current/next sprints and backlog, plus the destination if it's further out.
   // Rows dragged out of the pane are looked up in the pane's own sprint, where "in view" means in that sprint.
   const paneDragPool = () => (dragFrom ? { pool: qc.getQueryData(['sprint', team, dragFrom])?.items } : undefined);
@@ -1157,7 +1272,7 @@ export function App() {
         setPaletteOpen((o) => !o);
         return;
       }
-      if (paletteOpen || settingsOpen) return;
+      if (paletteOpen || settingsOpen || deleteAsking() || closeKidsAsk.get() || tagsAsking()) return;
       if (e.key === 'Escape' && weekFull && !drawerId && !isTyping(e)) {
         toggleWeekFull();
         return;
@@ -1234,6 +1349,14 @@ export function App() {
         case 'w':
           switchView(view === 'week' ? 'sprint' : 'week');
           break;
+        case 'a':
+          switchView(view === 'activity' ? 'focus' : 'activity');
+          break;
+        case 'Delete':
+          // Asks first (DeleteDialog). The checked rows if there are any, else the selected one.
+          if (checked.size && view !== 'board') askDelete(bulk.items);
+          else if (sel) askDelete([sel]);
+          break;
       }
     };
     window.addEventListener('keydown', onKey);
@@ -1244,7 +1367,7 @@ export function App() {
   // unfiltered, since its columns already sort the items by status and the others are useful context.
   const viewColumn = useCallback(
     (index, v, mine) => {
-      setFilters((f) => ({ ...f, column: v === 'board' ? null : [index], group: null, text: '', hideDone: false }));
+      setFilters((f) => ({ ...f, column: v === 'board' ? null : [index], states: null, tags: null, group: null, text: '', hideDone: false }));
       if (mine) changeScope('me');
       switchView(v);
     },
@@ -1273,7 +1396,7 @@ export function App() {
       const tagged = new Set(ids.filter((id) => feedNew.has(id)));
       if (!tagged.size) return;
       const events = (feed?.events || []).filter((e) => !e.dismissed && (e.kind || 'added') === 'added' && tagged.has(e.itemId));
-      if (events.length) dismissFeed.mutate({ ids: events.map((e) => e.id) });
+      if (events.length) dismissFeed.mutate({ ids: events.flatMap((e) => e.ids || [e.id]) });
     };
   });
   useEffect(() => {
@@ -1332,8 +1455,8 @@ export function App() {
   );
   const inTree = useCallback((id) => treeIds.current.has(id), []);
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree }),
-    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree, markDone }),
+    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree, markDone],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
@@ -1341,6 +1464,8 @@ export function App() {
     if (configQ.error.status === 401) return <PatSetup reason={configQ.error.code} dark={theme.dark} onTheme={theme.toggleDark} />;
     return <Setup error={configQ.error} />;
   }
+  const carryBanner =
+    carry && carryHidden[team] !== carry.target.id ? <CarryOverBanner carry={carry} readyCount={carryReady.size} onMoveAll={moveCarry} onReview={reviewCarry} onHide={hideCarry} /> : null;
   const actions = [
     ...[
       { key: 'me', label: 'View: your work' },
@@ -1350,9 +1475,14 @@ export function App() {
     ]
       .filter((v) => v.key !== scopeKey)
       .map((v) => ({ id: `scope-${v.key}`, label: v.label, icon: <User size={15} className="text-ink-3" />, run: () => changeScope(v.key) })),
+    ...(view !== 'activity' ? [{ id: 'activity', label: 'Open Activity (a)', icon: <Activity size={15} className="text-ink-3" />, run: () => switchView('activity') }] : []),
+    ...(carry ? [{ id: 'carry', label: 'Carry over unfinished work', icon: <CalendarArrowRight size={15} className="text-ink-3" />, run: reviewCarry }] : []),
     { id: 'done', label: filters.hideDone ? 'Show done items' : 'Hide done items', icon: <EyeOff size={15} className="text-ink-3" />, run: () => setFilter('hideDone', !filters.hideDone) },
     ...(config?.usePriority
       ? [{ id: 'nice', label: filters.hideNice ? 'Show nice-to-haves' : 'Hide nice-to-haves (priority 4)', icon: <EyeOff size={15} className="text-ink-3" />, run: () => setFilter('hideNice', !filters.hideNice) }]
+      : []),
+    ...(readyCount || filters.readyClose
+      ? [{ id: 'ready', label: filters.readyClose ? 'Show all items' : 'Show items ready to close', icon: <CircleCheck size={15} className="text-ink-3" />, run: () => setFilter('readyClose', !filters.readyClose) }]
       : []),
     { id: 'drive', label: filters.needsDrive ? 'Show all items' : 'Show items with Drive files to attach', icon: <Paperclip size={15} className="text-ink-3" />, run: () => setFilter('needsDrive', !filters.needsDrive) },
     ...TREE_TOPS.filter((t) => t.id !== treeTop).map((t) => ({
@@ -1390,6 +1520,7 @@ export function App() {
         ['board', 'Board'],
         ['sprint', 'Tree'],
         ['week', 'Week'],
+        ['activity', 'Activity'],
       ].map(([v, l]) => (
         <button
           key={v}
@@ -1425,7 +1556,7 @@ export function App() {
       <div className="relative z-[1] flex h-full flex-col">
         <TopBar
           viewToggle={viewToggle}
-          feedButton={config && <FeedButton feed={feed} open={feedOpen} onOpenChange={setFeedOpen} lookup={lookupWeekItem} />}
+          feedButton={config && <FeedButton feed={feed} open={feedOpen} onOpenChange={setFeedOpen} lookup={lookupWeekItem} onSeeAll={() => (setFeedOpen(false), switchView('activity'))} />}
           timerPill={<TimerPill titleFor={titleFor} />}
           onReleaseNote={config?.releaseNotes ? () => setReleaseOpen(true) : null}
           personPicker={
@@ -1494,7 +1625,13 @@ export function App() {
                 save('weekMode', 'log');
                 switchView('week');
               }}
+              onShowActivity={() => switchView('activity')}
+              notice={carryBanner}
             />
+          </main>
+        ) : view === 'activity' ? (
+          <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">
+            <ActivityView repo={repo} lookup={lookupWeekItem} />
           </main>
         ) : view === 'week' ? (
           <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">
@@ -1583,6 +1720,8 @@ export function App() {
                         onScope={changeScope}
                         columns={workflowColumns(config, types)}
                         stats={stats}
+                        tagCounts={tagCounts}
+                        readyCount={readyCount}
                         usePriority={!!config?.usePriority}
                         groupLabel={filters.group ? treeCards.find((c) => c.groupKey === filters.group)?.group : null}
                         searchRef={searchRef}
@@ -1611,6 +1750,7 @@ export function App() {
                       onUnpin={unpin}
                     />
                   )}
+                  {!checked.size && carryBanner}
                 </>
               )}
             </div>
@@ -1697,13 +1837,14 @@ export function App() {
                   checkedInside={checkedInside}
                   onCheck={check}
                   onDragRow={dragRow}
+                  ready={closeReady}
                   header={{ treeTop, onTreeTop: setTreeTop, anyFolded: rows.some((r) => r.hasKids && !r.open), onExpandAll: expandAll, onCollapseAll: collapseAll }}
                 />
               )}
             </div>
             </div>
             )}
-            {view !== 'board' && <BulkBar bulk={bulk} />}
+            {view !== 'board' && <BulkBar bulk={bulk} carryTo={iteration?.timeFrame === 'past' ? carryTarget : null} />}
             </>
             )}
           </section>
@@ -1754,6 +1895,9 @@ export function App() {
       />
       <ReleaseNoteDialog open={releaseOpen} onOpenChange={setReleaseOpen} candidates={noteCandidates} team={team} />
       <PatDialog open={pat.open && !!config} onOpenChange={(o) => setPat((p) => ({ ...p, open: o }))} reason={pat.reason} />
+      <DeleteDialog onDelete={removeItems} />
+      <CloseKidsDialog />
+      <TagsDialog />
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}

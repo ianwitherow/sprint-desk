@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { attachmentUrl, useFeed, useFeedActions, useSaveConfig } from '../lib/api.js';
 import { attachmentFile, previewClick } from './Preview.jsx';
-import { TAB_ID, announceNew, askOnFirstClick, insecureHint, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
+import { TAB_ID, announceNew, askOnFirstClick, commentsOf, extrasOf, filesOf, idsOf, insecureHint, joinAnd, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
 import { cx, dayLabel, displayName } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
 import { Avatar, Button, CopyId, IconButton, ItemLink, StateLabel, Tip, Truncate, useApp } from './ui.jsx';
@@ -22,6 +22,7 @@ const isOn = (settings, k, which) => (OFF_BY_DEFAULT[which].has(k) ? settings?.[
 
 /** The Settings rows an event falls under (the server's lib/feed.js has the same rule for the feed). */
 function settingKeys(e) {
+  if (e.parts) return [...new Set(e.parts.flatMap(settingKeys))];
   if (!e.kind || e.kind === 'added' || e.kind === 'removed') return e.forMe ? ['added', 'assigned'] : ['added'];
   if (e.kind === 'assigned' || e.kind === 'mention' || e.kind === 'attachment') return [e.kind];
   return [e.reason === 'assigned' ? 'commentMine' : 'commentSprint'];
@@ -119,15 +120,48 @@ const SPRINT_KINDS = new Set(['added', 'removed']);
 /** "You" for your own changes, otherwise the person's name. */
 export const whoName = (e, me) => (e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName));
 
-/** Sprint additions (or removals) from one check by one person share a group; each comment or attachment is its own. */
+// The server squashes one person's updates to one item within this long (lib/feed.js); sprint adds group the same way.
+const GROUP_MS = 2 * 3600000;
+
+/**
+ * One person's sprint additions (or removals) from one check or close together share a group, apart from ones they also
+ * assigned to you; every other entry is its own.
+ */
 function groupEvents(events) {
   const groups = [];
   for (const e of [...events].sort((a, b) => b.at.localeCompare(a.at))) {
     const kind = kindOf(e);
-    const g = SPRINT_KINDS.has(kind) && groups.find((x) => x.kind === kind && x.batch === e.batch && x.by.id === e.by.id);
-    g ? g.events.push(e) : groups.push({ key: SPRINT_KINDS.has(kind) ? `${kind}|${e.batch}|${e.by.id}` : e.id, kind, batch: e.batch, by: e.by, events: [e] });
+    const near = (x) => x.batch === e.batch || Date.parse(x.at) - Date.parse(e.at) <= GROUP_MS;
+    const g = SPRINT_KINDS.has(kind) && groups.find((x) => x.kind === kind && x.by.id === e.by.id && !!x.events[0].assignedYou === !!e.assignedYou && near(x.events[0]));
+    g ? g.events.push(e) : groups.push({ key: e.id, kind, by: e.by, events: [e] });
   }
   return groups;
+}
+
+/** What a group's header says they did: "created and assigned you an item", "commented and attached 2 files". */
+function GroupVerb({ group: { kind, events } }) {
+  const e = events[0];
+  const n = events.length;
+  const did = events.every((x) => x.how === 'created') ? 'created' : 'added';
+  if (n > 1) return e.assignedYou ? `${did} and assigned you ${plural(n, 'item')}` : KIND[kind].verb(n);
+  const lead = e.assignedYou
+    ? `${did} and assigned you an item`
+    : kind === 'comment' && commentsOf(e).length > 1
+      ? `left ${commentsOf(e).length} comments`
+      : kind === 'attachment' && filesOf(e).length > 1
+        ? `attached ${filesOf(e).length} files`
+        : kind === 'added' && e.how === 'created'
+          ? 'created an item'
+          : KIND[kind].verb(1);
+  const extras = extrasOf(e);
+  const reason = kind !== 'mention' && kind !== 'assigned' && REASON[e.reason];
+  return (
+    <>
+      {lead}
+      {reason && <span className="text-ink-3"> {reason}</span>}
+      {extras.length > 0 && `${extras.length === 1 ? ' and ' : ', '}${joinAnd(extras)}`}
+    </>
+  );
 }
 
 /** A comment's text, with @mentions of you highlighted. */
@@ -150,6 +184,7 @@ function FeedRow({ event, lookup, onDismiss }) {
   const feature = featureOf(event.item);
   const lane = focusLane?.get(item.id);
   const kind = kindOf(event);
+  const files = filesOf(event);
   const togglePin = () => {
     if (lane) unpin(item.id, { notice: true });
     else pin(item.id, 'next', null, { notice: true });
@@ -157,23 +192,24 @@ function FeedRow({ event, lookup, onDismiss }) {
   return (
     <li className="group/row flex gap-2 py-2.5">
       <div className="min-w-0 flex-1">
-        {(kind === 'comment' || kind === 'mention') && (
-          <div className="mb-1.5 rounded-lg border-l-2 border-line-strong bg-sunken/60 px-2.5 py-1.5">
-            <CommentText text={event.text} />
+        {commentsOf(event).map((c) => (
+          <div key={c.id} className="mb-1.5 rounded-lg border-l-2 border-line-strong bg-sunken/60 px-2.5 py-1.5">
+            <CommentText text={c.text} />
           </div>
-        )}
-        {kind === 'attachment' && (
+        ))}
+        {files.map((f, i) => (
           <a
-            href={attachmentUrl(event.attachment.url, event.attachment.name)}
-            onClick={(e) => previewClick(e, [attachmentFile(event.attachment)], 0)}
+            key={f.url}
+            href={attachmentUrl(f.url, f.name)}
+            onClick={(e) => previewClick(e, files.map(attachmentFile), i)}
             target="_blank"
             rel="noopener noreferrer"
             className="mb-1.5 flex min-w-0 items-center gap-2 rounded-lg bg-sunken/60 px-2.5 py-1.5 text-[12.5px] text-ink-2 hover:text-ink hover:underline"
           >
             <Paperclip size={13} className="shrink-0 text-ink-3" />
-            <Truncate className="min-w-0">{event.attachment.name}</Truncate>
+            <Truncate className="min-w-0">{f.name}</Truncate>
           </a>
-        )}
+        ))}
         <ItemLink item={item} lines={SPRINT_KINDS.has(kind) ? 2 : 1} className={cx('leading-snug font-medium text-ink', SPRINT_KINDS.has(kind) ? 'text-[13px]' : 'text-[12.5px]')} />
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 pl-[26px] text-[11.5px] text-ink-3">
           <CopyId id={item.id} />
@@ -203,7 +239,7 @@ function FeedRow({ event, lookup, onDismiss }) {
   );
 }
 
-export function FeedButton({ feed, open, onOpenChange, lookup }) {
+export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
   const { config, team, me } = useApp();
   const { seen, dismiss } = useFeedActions();
   const saveConfig = useSaveConfig();
@@ -223,7 +259,7 @@ export function FeedButton({ feed, open, onOpenChange, lookup }) {
   }, [open, unseen]);
 
   const dismissEvents = (list) => {
-    const ids = list.map((e) => e.id);
+    const ids = list.flatMap(idsOf);
     dismiss.mutate({ ids });
     const label = list.length === 1 ? 'Dismissed 1 update' : `Dismissed ${list.length} updates`;
     record(label, { undo: () => dismiss.mutate({ ids, undo: true }), redo: () => dismiss.mutate({ ids }) }, {});
@@ -295,8 +331,7 @@ export function FeedButton({ feed, open, onOpenChange, lookup }) {
                   <div className="group/head flex items-center gap-2">
                     <Avatar person={g.by} size={22} ring={false} />
                     <Truncate className="min-w-0 text-[12.5px] text-ink-2">
-                      <span className="font-medium text-ink">{whoName(g.events[0], me)}</span> {KIND[g.kind].verb(g.events.length)}
-                      {REASON[g.events[0].reason] && g.kind !== 'mention' && g.kind !== 'assigned' && <span className="text-ink-3"> {REASON[g.events[0].reason]}</span>}
+                      <span className="font-medium text-ink">{whoName(g.events[0], me)}</span> <GroupVerb group={g} />
                     </Truncate>
                     <Tip content={`${when(g.events[0].at)}${g.events[0].how === 'created' ? ' (created in the sprint)' : ''}`}>
                       <span className="ml-auto shrink-0 text-[11.5px] text-ink-3">{when(g.events[0].at)}</span>
@@ -335,7 +370,12 @@ export function FeedButton({ feed, open, onOpenChange, lookup }) {
                 {checkNow.result || (checked?.at ? `Checked ${clock(checked.at)} · every ${config.notifyMinutes || 30} min` : 'Not checked yet')}
               </Truncate>
             )}
-            <Button size="sm" variant="ghost" className="ml-auto shrink-0" disabled={checkNow.pending} onClick={checkNow.run}>
+            {onSeeAll && (
+              <button type="button" onClick={onSeeAll} className="ml-auto shrink-0 font-medium text-ink-3 hover:text-ink">
+                See all activity
+              </button>
+            )}
+            <Button size="sm" variant="ghost" className={cx('shrink-0', !onSeeAll && 'ml-auto')} disabled={checkNow.pending} onClick={checkNow.run}>
               <RefreshCw size={13} className={cx(checkNow.pending && 'animate-spin')} /> Check now
             </Button>
           </div>

@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowDown, ArrowUp, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, X } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useSaveConfig } from '../lib/api.js';
 import { cx } from '../lib/util.js';
-import { columnIndex, defaultColumns, finishState, startState, targetState } from '../lib/workflow.js';
+import { columnIndex, defaultColumns, extraMenuStates, finishState, parkState, quickStates, startState, targetState, workflowColumns } from '../lib/workflow.js';
 import { BEFORE, STARTED, automations, ruleStateFor } from '../lib/automations.js';
 import { toast } from 'sonner';
 import { Button, IconButton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -302,6 +303,49 @@ export function BoardSettings({ config, onDirty }) {
   );
 }
 
+/**
+ * The extra states in item state menus, below one state per column: any state some type has that its column states
+ * don't already offer. Saved as soon as one is picked; until then the parked states are the extras.
+ */
+function MenuExtras({ config }) {
+  const { types } = useApp();
+  const save = useSaveConfig();
+  const groups = useAllStates(types);
+  const cols = workflowColumns(config, types);
+  const picked = extraMenuStates(config);
+  const options = groups
+    .flatMap((g) => g.states)
+    .filter((st) => st.types.some((t) => !quickStates(cols, types, t).includes(st.name)));
+  if (!options.length) return null;
+  const toggle = (s) => save.mutate({ menuStates: picked.includes(s) ? picked.filter((x) => x !== s) : [...picked, s] });
+  return (
+    <div className="border-t border-line pt-4 text-[12.5px] text-ink-2">
+      <div>State menu also offers</div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {options.map((s) => {
+          const on = picked.includes(s.name);
+          return (
+            <button
+              key={s.name}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggle(s.name)}
+              className={cx(
+                'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] transition-colors',
+                on ? 'border-accent-text/50 bg-accent-soft text-accent-text' : 'border-line-strong bg-panel text-ink-2 hover:border-ink-3 hover:text-ink',
+              )}
+            >
+              {on ? <Check size={12} /> : <span className="size-1.5 rounded-full" style={{ background: s.color }} />}
+              {s.name}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-[12px] text-ink-3">Below one state per Board column.</p>
+    </div>
+  );
+}
+
 /** Settings > Workflow: how items move through states. Saved as soon as they change. */
 export function WorkflowSettings({ config }) {
   const { types } = useApp();
@@ -370,6 +414,91 @@ export function WorkflowSettings({ config }) {
         </div>
         <p className="mt-2 text-[12px] text-ink-3">The Now card's Mark done button and Claude both use these when work is finished.</p>
       </div>
+      <ParkedStates config={config} />
+      <MenuExtras config={config} />
+    </div>
+  );
+}
+
+/**
+ * States that pause work (Hold, Blocked): counted as open everywhere, even when Azure DevOps files them under Removed.
+ * The server applies them to the state data, so the types and the lists loaded with them are fetched again.
+ */
+function ParkedStates({ config }) {
+  const { types } = useApp();
+  const save = useSaveConfig();
+  const qc = useQueryClient();
+  const parked = config.parkedStates || [];
+  const parkTypes = SHOWN_TYPES.filter((t) => Object.values(types?.[t]?.states || {}).some((v) => v.parked));
+  // Anything but not started, finished, and Removed itself, by Azure DevOps' own category.
+  const options = useMemo(() => {
+    const out = new Map();
+    for (const t of Object.values(types || {}))
+      for (const [s, v] of Object.entries(t.states || {})) {
+        const cat = v.adoCategory || v.category;
+        if (!['Proposed', 'Completed'].includes(cat) && s !== 'Removed' && !out.has(s)) out.set(s, { name: s, color: v.color, order: CATEGORY_ORDER.indexOf(cat) });
+      }
+    return [...out.values()].sort((a, b) => b.order - a.order);
+  }, [types]);
+  const toggle = (s) =>
+    save.mutate(
+      { parkedStates: parked.includes(s) ? parked.filter((x) => x !== s) : [...parked, s] },
+      { onSuccess: () => ['types', 'sprint', 'items', 'carryover'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })) },
+    );
+  return (
+    <div className="border-t border-line pt-4 text-[12.5px] text-ink-2">
+      <div>Parked</div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {options.map((s) => {
+          const on = parked.includes(s.name);
+          return (
+            <button
+              key={s.name}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggle(s.name)}
+              className={cx(
+                'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] transition-colors',
+                on ? 'border-accent-text/50 bg-accent-soft text-accent-text' : 'border-line-strong bg-panel text-ink-2 hover:border-ink-3 hover:text-ink',
+              )}
+            >
+              {on ? <Check size={12} /> : <span className="size-1.5 rounded-full" style={{ background: s.color }} />}
+              {s.name}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-[12px] text-ink-3">Paused, not finished: parked work stays open everywhere, and Resume starts it again.</p>
+      {parkTypes.length > 0 && (
+        <>
+          <div className="mt-4">Park moves work to</div>
+          <div className="mt-2 grid max-w-[440px] grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+            {parkTypes.map((t) => (
+              <Fragment key={t}>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <TypeIcon type={t} size={12} tip={false} />
+                  <Truncate>{t}</Truncate>
+                </span>
+                <select
+                  aria-label={`Parked state for ${t}`}
+                  value={parkState(config, types, t) || ''}
+                  onChange={(e) => save.mutate({ parkTo: { ...(config.parkTo || {}), [t]: e.target.value } })}
+                  className="h-8 rounded-lg border border-line-strong bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text"
+                >
+                  {Object.keys(types[t].states)
+                    .filter((s) => types[t].states[s].parked)
+                    .map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                </select>
+              </Fragment>
+            ))}
+          </div>
+          <p className="mt-2 text-[12px] text-ink-3">For Park on an item's panel and its right-click menu.</p>
+        </>
+      )}
     </div>
   );
 }

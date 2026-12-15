@@ -1,0 +1,431 @@
+import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowLeftRight, ChevronDown, GitBranch, GitCommitHorizontal, MessageSquare, NotebookPen, Paperclip, RefreshCw, Search, Sparkles, X } from 'lucide-react';
+import { attachmentUrl, useFeed, usePushes, useWorklog } from '../lib/api.js';
+import { commentsOf, filesOf } from '../lib/notify.js';
+import { cx, dayLabel, displayName, load, save, timeAgo } from '../lib/util.js';
+import { isMine } from '../lib/workitems.js';
+import { CommentText, KIND, kindOf, whoName } from './Feed.jsx';
+import { attachmentFile, previewClick } from './Preview.jsx';
+import { Push, groupPushes } from './PushFeed.jsx';
+import { NoteText, timeRange } from './WorkLog.jsx';
+import { MenuItem, MenuPopover } from './IterationMenu.jsx';
+import { Avatar, IconButton, ItemLink, Skeleton, Tip, Truncate, useApp } from './ui.jsx';
+
+// The team stream: pushes, sprint changes, comments, files and the work log, newest first. Focus's "On the team" card
+// shows the latest few; the Activity page shows it all, by day. Both use the same kind toggles.
+
+export const STREAM_FILTERS = [
+  ['push', 'Pushes', GitCommitHorizontal],
+  ['added', 'Sprint', ArrowLeftRight],
+  ['comment', 'Comments', MessageSquare],
+  ['attachment', 'Files', Paperclip],
+  ['work', 'Work log', NotebookPen],
+];
+const STREAM_ON = { push: true, added: true, comment: true, attachment: true, work: true };
+export const STREAM_KIND = { added: 'added', removed: 'added', mention: 'comment', comment: 'comment', attachment: 'attachment' };
+
+/** Which kinds show, shared by the card and the page (and kept between visits). */
+export function useStreamKinds() {
+  const [shown, setShown] = useState(() => ({ ...STREAM_ON, ...load('teamFeedKinds', {}) }));
+  const toggle = (k) =>
+    setShown((s) => {
+      const next = { ...s, [k]: !s[k] };
+      save('teamFeedKinds', next);
+      return next;
+    });
+  return [shown, toggle];
+}
+
+export function StreamChips({ shown, onToggle, counts, className }) {
+  return (
+    <div role="group" aria-label="Show" className={cx('flex flex-wrap gap-1.5', className)}>
+      {STREAM_FILTERS.map(([k, label, Icon]) => (
+        <button
+          key={k}
+          type="button"
+          aria-pressed={!!shown[k]}
+          onClick={() => onToggle(k)}
+          className={cx(
+            'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11.5px] transition-colors',
+            shown[k] ? 'border-accent-text/40 bg-accent-soft text-accent-text' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink',
+          )}
+        >
+          <Icon size={11} /> {label}
+          {counts?.[k] > 0 && <span className="font-mono text-[10.5px] opacity-70">{counts[k]}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Work log entries and saved branches (lib/worklog.js) as stream rows. A continued entry counts from its latest end. */
+export function workStream(data, lookup, since) {
+  const out = [];
+  for (const [id, rec] of Object.entries(data?.items || {})) {
+    const item = lookup?.(Number(id)) || { id: Number(id), title: rec.title || `#${id}`, type: rec.type };
+    for (const e of rec.log || []) if (!since || e.end >= since) out.push({ kind: 'work', at: e.end, key: `w:${e.id}`, item, e });
+    for (const b of rec.branches || []) if (!since || b.at >= since) out.push({ kind: 'branch', at: b.at, key: `b:${id}:${b.label}:${b.name}`, item, b });
+  }
+  return out;
+}
+
+/** Claude's mark in the stream, the size of a person's avatar. */
+export function ClaudeAvatar({ size = 30 }) {
+  return (
+    <span className="flex shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-text" style={{ width: size, height: size }}>
+      <Sparkles size={Math.round(size / 2)} />
+    </span>
+  );
+}
+
+const clock = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+/** When, top right of a row: "2h ago" on the card, the clock time under a day heading on the page. */
+function When({ at, full }) {
+  return (
+    <Tip content={new Date(at).toLocaleString()}>
+      <span className="ml-auto shrink-0 text-[11.5px] text-ink-3 tabular-nums">{full ? clock(at) : timeAgo(at)}</span>
+    </Tip>
+  );
+}
+
+/** A sprint change, comment or attachment from the bell's feed, with whatever squashed into it. */
+export function UpdateRow({ event: e, full = false }) {
+  const { me } = useApp();
+  const kind = kindOf(e);
+  const Icon = KIND[kind].icon;
+  const files = filesOf(e);
+  const label =
+    kind === 'added'
+      ? e.how === 'created'
+        ? 'Created'
+        : 'Added'
+      : kind === 'removed'
+        ? 'Took out'
+        : kind === 'assigned'
+          ? 'Assigned you'
+          : kind === 'mention'
+            ? 'Mentioned you on'
+            : kind === 'comment'
+              ? 'Commented on'
+              : 'Attached to';
+  return (
+    <li className="flex gap-3 py-3">
+      <Avatar person={e.by} size={30} ring={false} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <Truncate className="text-[13px] font-medium text-ink">{whoName(e, me)}</Truncate>
+          <When at={e.at} full={full} />
+        </div>
+        <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
+          <Icon size={13} className={cx('shrink-0', kind === 'mention' ? 'text-accent-text' : 'text-ink-3')} />
+          <span className="shrink-0 text-ink-3">{label}</span>
+          <ItemLink item={e.item} iconSize={9} className="min-w-0 text-ink-2 hover:text-ink" />
+        </div>
+        {commentsOf(e).map((c) =>
+          full ? (
+            <div key={c.id} className="mt-1.5 rounded-lg border-l-2 border-line-strong bg-sunken/60 px-2.5 py-1.5">
+              <CommentText text={c.text} lines={12} />
+            </div>
+          ) : (
+            <CommentText key={c.id} text={c.text} lines={2} className="mt-0.5 text-[12px] text-ink-3" />
+          ),
+        )}
+        {files.map((f, i) => (
+          <Truncate
+            key={f.url}
+            as="a"
+            href={attachmentUrl(f.url, f.name)}
+            onClick={(ev) => previewClick(ev, files.map(attachmentFile), i)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block font-mono text-[11px] text-ink-3 hover:text-accent-text hover:underline"
+          >
+            {f.name}
+          </Truncate>
+        ))}
+        {kind === 'added' && (
+          <Truncate as="div" className="text-[11px] text-ink-3">
+            {e.how === 'created' ? 'in' : 'to'} {e.iteration.name}
+            {e.assignedYou ? ', assigned to you' : ''}
+          </Truncate>
+        )}
+        {kind === 'removed' && (
+          <Truncate as="div" className="text-[11px] text-ink-3">
+            of {e.iteration.name}
+            {e.to ? `, now in ${e.to}` : ''}
+          </Truncate>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** A work log entry or a saved branch, by Claude or by you. The card shows a note's newest lines; the page, all of it. */
+export function WorkRow({ row: { kind, item, e, b, at }, full = false }) {
+  const { me } = useApp();
+  const claude = (e || b).by === 'claude';
+  const lines = e ? e.note.split('\n').filter((l) => l.trim()) : [];
+  const shown = full ? lines : lines.slice(-2);
+  return (
+    <li className="flex gap-3 py-3">
+      {claude ? <ClaudeAvatar /> : <Avatar person={me} size={30} ring={false} />}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <Truncate className="text-[13px] font-medium text-ink">{claude ? 'Claude' : 'You'}</Truncate>
+          <When at={at} full={full} />
+        </div>
+        <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
+          {kind === 'work' ? <NotebookPen size={13} className="shrink-0 text-ink-3" /> : <GitBranch size={13} className="shrink-0 text-ink-3" />}
+          <span className="shrink-0 text-ink-3">{kind === 'work' ? 'Worked on' : b.created ? 'Created a branch for' : 'Saved a branch for'}</span>
+          <ItemLink item={item} iconSize={9} className="min-w-0 text-ink-2 hover:text-ink" />
+        </div>
+        {kind === 'work' ? (
+          <>
+            <NoteText note={shown.join('\n')} className={cx('mt-0.5 leading-relaxed', full ? 'text-[12.5px] text-ink-2' : 'text-[12px] text-ink-3')} />
+            <div className="text-[11px] text-ink-3">
+              {timeRange(e)}
+              {lines.length > shown.length && ` · ${lines.length - shown.length} more`}
+            </div>
+          </>
+        ) : (
+          <Truncate as="div" className="font-mono text-[11px] text-ink-3">
+            {b.label ? `${b.label}: ` : ''}
+            {b.name}
+          </Truncate>
+        )}
+      </div>
+    </li>
+  );
+}
+
+// ---- The Activity page
+
+const PAGE_DAYS = 14;
+const PUSHES = 100;
+// Identity ids match across pushes, work item changes and you; some feed entries have no email.
+const pkey = (p) => (p?.id || p?.uniqueName || p?.displayName || '').toLowerCase();
+
+/** Every row the page can show, each with who did it and the text search looks through. */
+function useRows({ repo, lookup, shown }) {
+  const { me } = useApp();
+  const pushesQ = usePushes(repo, undefined, PUSHES);
+  const feed = useFeed(true).data;
+  const worklog = useWorklog().data;
+  const rows = useMemo(() => {
+    const out = [];
+    for (const p of groupPushes(pushesQ.data?.pushes || [])) {
+      if (p.refs.every((r) => r.deleted)) continue;
+      out.push({
+        kind: 'push',
+        at: p.date,
+        key: `p:${p.id}`,
+        push: p,
+        who: { key: pkey(p.pushedBy), name: displayName(p.pushedBy.displayName), person: p.pushedBy },
+        text: [p.pushedBy.displayName, p.repo?.name, ...p.refs.map((r) => r.name), ...p.commits.map((c) => c.message)].join(' '),
+      });
+    }
+    for (const e of feed?.events || []) {
+      const kinds = (e.parts || [e]).map((x) => STREAM_KIND[kindOf(x)]).filter(Boolean);
+      if (!kinds.length) continue;
+      out.push({
+        kind: 'update',
+        kinds,
+        at: e.at,
+        key: `u:${e.id}`,
+        e,
+        who: { key: pkey(e.by), name: e.mine || isMine(me, e.by) ? 'You' : displayName(e.by?.displayName), person: e.by },
+        text: [e.by?.displayName, e.item?.title, e.item?.id, ...commentsOf(e).map((c) => c.text), ...filesOf(e).map((f) => f.name)].join(' '),
+      });
+    }
+    for (const r of workStream(worklog, lookup)) {
+      const claude = (r.e || r.b).by === 'claude';
+      out.push({
+        ...r,
+        who: claude ? { key: 'claude', name: 'Claude', claude: true } : { key: pkey(me), name: 'You', person: me },
+        text: [claude ? 'Claude' : 'You', r.item.title, r.item.id, r.e?.note, r.b?.label, r.b?.name].join(' '),
+      });
+    }
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  }, [pushesQ.data, feed, worklog, lookup, me]);
+  const visible = rows.filter((r) => (r.kind === 'push' ? shown.push : r.kind === 'update' ? r.kinds.some((k) => shown[k]) : shown.work));
+  return { rows: visible, all: rows, pushesQ };
+}
+
+function PeopleMenu({ people, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const current = people.find((p) => p.key === value);
+  const pick = (k) => (onChange(k), setOpen(false));
+  return (
+    <MenuPopover
+      open={open}
+      onOpenChange={setOpen}
+      align="end"
+      trigger={
+        <button
+          type="button"
+          className={cx('inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px]', value ? 'border-accent-text/40 bg-accent-soft text-accent-text' : 'border-line-strong bg-raised text-ink-2 hover:border-ink-3')}
+        >
+          {current ? current.name : 'Everyone'} <ChevronDown size={13} />
+        </button>
+      }
+    >
+      <MenuItem icon={<span className="size-5 shrink-0" />} checked={!value} onClick={() => pick(null)}>
+        Everyone
+      </MenuItem>
+      {people.map((p) => (
+        <MenuItem
+          key={p.key}
+          icon={p.claude ? <ClaudeAvatar size={20} /> : <Avatar person={p.person} size={20} ring={false} />}
+          checked={p.key === value}
+          onClick={() => pick(p.key)}
+        >
+          {p.name} <span className="ml-1 font-mono text-[11px] text-ink-3">{p.count}</span>
+        </MenuItem>
+      ))}
+    </MenuPopover>
+  );
+}
+
+/** The whole team stream on its own page: by day, every kind, with people and search filters. */
+export function ActivityView({ repo, lookup }) {
+  const qc = useQueryClient();
+  const { openItem } = useApp();
+  const [shown, toggle] = useStreamKinds();
+  const [who, setWho] = useState(null);
+  const [query, setQuery] = useState('');
+  const [days, setDays] = useState(PAGE_DAYS);
+  const { rows, all, pushesQ } = useRows({ repo, lookup, shown });
+  const since = new Date(Date.now() - days * 86400000).toISOString();
+
+  const people = useMemo(() => {
+    const m = new Map();
+    for (const r of rows) {
+      if (r.at < since || !r.who.key) continue;
+      const p = m.get(r.who.key) || { ...r.who, count: 0 };
+      p.count++;
+      m.set(r.who.key, p);
+    }
+    return [...m.values()].sort((a, b) => b.count - a.count);
+  }, [rows, since]);
+
+  const counts = useMemo(() => {
+    const c = {};
+    for (const r of all) {
+      if (r.at < since) continue;
+      const ks = r.kind === 'push' ? ['push'] : r.kind === 'update' ? [...new Set(r.kinds)] : ['work'];
+      for (const k of ks) c[k] = (c[k] || 0) + 1;
+    }
+    return c;
+  }, [all, since]);
+
+  const q = query.trim().toLowerCase();
+  const matching = rows.filter((r) => (!who || r.who.key === who) && (!q || r.text.toLowerCase().includes(q)));
+  const inRange = matching.filter((r) => r.at >= since);
+  const older = matching.length - inRange.length;
+  const groups = useMemo(() => {
+    const out = [];
+    for (const r of inRange) {
+      const k = new Date(r.at).toDateString();
+      if (out.at(-1)?.k !== k) out.push({ k, at: r.at, rows: [] });
+      out.at(-1).rows.push(r);
+    }
+    return out;
+  }, [inRange]);
+
+  const refresh = () => ['pushes', 'feed', 'worklog'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+  const repoInfo = pushesQ.data?.repo;
+  const loading = pushesQ.isLoading && shown.push && !inRange.length;
+
+  return (
+    <div className="mx-auto w-full max-w-[860px] px-6 pt-6 pb-16">
+      <header className="flex items-end gap-3">
+        <div className="min-w-0">
+          <h1 className="font-display text-[28px] leading-tight font-medium text-ink">Activity</h1>
+          <Truncate as="div" className="text-[12.5px] text-ink-3">
+            {repoInfo?.name ? `${repoInfo.name} · ` : ''}last {days} days
+          </Truncate>
+        </div>
+        <IconButton label="Refresh" onClick={refresh} className="ml-auto">
+          <RefreshCw size={15} className={cx(pushesQ.isFetching && 'animate-spin')} />
+        </IconButton>
+      </header>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <StreamChips shown={shown} onToggle={toggle} counts={counts} className="mr-auto" />
+        <PeopleMenu people={people} value={who} onChange={setWho} />
+        <label className="relative">
+          <Search size={13} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && query && (e.stopPropagation(), setQuery(''))}
+            placeholder="Search"
+            aria-label="Search activity"
+            className="h-8 w-[180px] rounded-lg border border-line-strong bg-raised pr-7 pl-7 text-[12.5px] text-ink outline-none placeholder:text-ink-3 focus:border-accent-text"
+          />
+          {query && (
+            <button type="button" aria-label="Clear search" onClick={() => setQuery('')} className="absolute top-1/2 right-2 -translate-y-1/2 text-ink-3 hover:text-ink">
+              <X size={13} />
+            </button>
+          )}
+        </label>
+      </div>
+
+      {loading ? (
+        <div className="mt-6 space-y-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="flex gap-3">
+              <Skeleton className="size-[30px] rounded-full" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-3.5 w-40" />
+                <Skeleton className="h-3 w-3/4" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : !groups.length ? (
+        <div className="mt-6 rounded-2xl border border-dashed border-line-strong px-5 py-8 text-center text-[13px] text-ink-3">
+          {who || q ? 'Nothing matches.' : `Nothing in the last ${days} days.`}
+        </div>
+      ) : (
+        groups.map((d) => (
+          <section key={d.k} className="mt-6">
+            <h2 className="sticky top-0 z-10 -mx-2 flex items-baseline gap-2 bg-bg/90 px-2 py-1.5 backdrop-blur">
+              <span className="font-display text-[17px] font-medium text-ink">{dayLabel(d.at)}</span>
+              {/* "Today" and "Monday" get the date beside them; older days already are one. */}
+              {!/\d/.test(dayLabel(d.at)) && (
+                <span className="text-[12px] text-ink-3">
+                  {new Date(d.at).toLocaleDateString(undefined, /^(Today|Yesterday)$/.test(dayLabel(d.at)) ? { weekday: 'long', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' })}
+                </span>
+              )}
+              <span className="ml-auto font-mono text-[11px] text-ink-3">{d.rows.length}</span>
+            </h2>
+            <ul className="shadow-card mt-1 divide-y divide-line rounded-2xl border border-line bg-raised px-4">
+              {d.rows.map((r) =>
+                r.kind === 'push' ? (
+                  <li key={r.key}>
+                    <Push push={r.push} multiRepo={!!repoInfo?.all} onOpen={openItem} clock />
+                  </li>
+                ) : r.kind === 'update' ? (
+                  <UpdateRow key={r.key} event={r.e} full />
+                ) : (
+                  <WorkRow key={r.key} row={r} full />
+                ),
+              )}
+            </ul>
+          </section>
+        ))
+      )}
+
+      {!loading && older > 0 && (
+        <div className="mt-6 text-center">
+          <button type="button" onClick={() => setDays((n) => n + PAGE_DAYS)} className="inline-flex h-8 items-center rounded-lg border border-line-strong bg-raised px-3 text-[12.5px] text-ink-2 hover:border-ink-3 hover:text-ink">
+            Show older
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

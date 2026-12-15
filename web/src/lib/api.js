@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { announceChange } from './notify.js';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { record } from './undo.js';
+import { forget, record } from './undo.js';
+import { isDone, readyToClose, stateInfo } from './workitems.js';
+import { finishState } from './workflow.js';
 
 export const ALL_REPOS = '*';
 export const FAVORITE_REPOS = '*favorites';
@@ -46,12 +48,22 @@ export const useSprint = (team, iterationId) =>
     staleTime: 15 * 1000,
   });
 
+/** Open work left in the team's recently finished sprints: { target, sprints: [{ id, name, path, n }], items }. */
+export const useCarryover = (team, enabled = true) =>
+  useQuery({
+    queryKey: ['carryover', team],
+    queryFn: () => api(`/api/carryover?team=${enc(team)}`),
+    enabled: !!team && enabled,
+    refetchOnWindowFocus: true,
+    staleTime: MIN,
+  });
+
 export const useRepos = (enabled) => useQuery({ queryKey: ['repos'], queryFn: () => api('/api/repos'), staleTime: 10 * MIN, enabled });
 
-export const usePushes = (repo, favKey) =>
+export const usePushes = (repo, favKey, top = 60) =>
   useQuery({
-    queryKey: ['pushes', repo, repo === FAVORITE_REPOS ? favKey : null],
-    queryFn: () => api(`/api/pushes?repo=${enc(repo)}&top=60`),
+    queryKey: ['pushes', repo, repo === FAVORITE_REPOS ? favKey : null, ...(top === 60 ? [] : [top])],
+    queryFn: () => api(`/api/pushes?repo=${enc(repo)}&top=${top}`),
     enabled: !!repo,
     refetchInterval: 2 * MIN,
   });
@@ -122,6 +134,7 @@ export function useSetIteration() {
     onSettled: (_d, _e, { id }) => {
       qc.invalidateQueries({ queryKey: ['workitem', id] });
       qc.invalidateQueries({ queryKey: ['sprint'] });
+      qc.invalidateQueries({ queryKey: ['carryover'] });
       qc.invalidateQueries({ queryKey: ['items'] });
       qc.invalidateQueries({ queryKey: ['find'] });
     },
@@ -227,13 +240,25 @@ export function useSetState() {
       await qc.cancelQueries({ queryKey: ['sprint'] });
       const sprints = qc.getQueriesData({ queryKey: ['sprint'] });
       const detail = qc.getQueryData(['workitem', id]);
+      // The state it had, so finishing it can offer to finish its parent (offerClose), but not on a move between two
+      // finished states.
+      let from = null;
+      for (const [, data] of sprints) {
+        const hit = data?.items?.find((i) => i.id === id);
+        if (hit) {
+          from = hit.state;
+          break;
+        }
+      }
       const apply = (i) => (i.id === id ? { ...i, state } : i);
       qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old ? { ...old, items: old.items.map(apply) } : old));
       if (detail) qc.setQueryData(['workitem', id], { ...detail, state });
       // Children lists inside other open details show this item too.
       qc.setQueriesData({ queryKey: ['workitem'] }, (old) => (old?.children ? { ...old, children: old.children.map(apply) } : old));
-      return { sprints, detail };
+      return { sprints, detail, from };
     },
+    // Here rather than in mutate() callbacks, so it still runs when the menu that asked has closed.
+    onSuccess: (_d, { id }, ctx) => (offerClose(qc, [{ id, from: ctx?.from }]), offerCloseKids(qc, [{ id, from: ctx?.from }])),
     onError: (_e, { id }, ctx) => {
       ctx?.sprints?.forEach(([key, data]) => qc.setQueryData(key, data));
       if (ctx?.detail) qc.setQueryData(['workitem', id], ctx.detail);
@@ -242,8 +267,180 @@ export function useSetState() {
       qc.invalidateQueries({ queryKey: ['workitem', id] });
       qc.invalidateQueries({ queryKey: ['sprint'] });
       qc.invalidateQueries({ queryKey: ['items'] });
+      qc.invalidateQueries({ queryKey: ['carryover'] });
     },
   });
+}
+
+/** Each item in the loaded sprints once, its freshest copy. */
+function loadedItems(qc) {
+  const seen = new Map();
+  const loaded = qc.getQueryCache().findAll({ queryKey: ['sprint'] }).filter((q) => q.state.data?.items).sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+  for (const q of loaded) for (const i of q.state.data.items) if (!seen.has(i.id)) seen.set(i.id, i);
+  return seen;
+}
+
+function refreshItems(qc) {
+  for (const key of ['sprint', 'items', 'carryover', 'workitem']) qc.invalidateQueries({ queryKey: [key] });
+}
+
+/**
+ * Deletes items into Azure DevOps' Recycle Bin, taking them out of the loaded lists straight away. Resolves with the
+ * ids deleted and the first error, if any failed.
+ */
+export async function deleteItems(qc, ids) {
+  const gone = new Set(ids);
+  const keep = (i) => !gone.has(i.id);
+  qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old?.items ? { ...old, items: old.items.filter(keep) } : old));
+  qc.setQueriesData({ queryKey: ['items'] }, (old) => (Array.isArray(old) ? old.filter(keep) : old));
+  qc.setQueriesData({ queryKey: ['workitem'] }, (old) => (old?.children ? { ...old, children: old.children.filter(keep) } : old));
+  const results = await Promise.allSettled(ids.map((id) => api(`/api/workitem/${id}`, { method: 'DELETE' })));
+  refreshItems(qc);
+  return { done: ids.filter((_, i) => results[i].status === 'fulfilled'), error: results.find((r) => r.status === 'rejected')?.reason };
+}
+
+/** Every tag in the project, for suggestions. */
+export const useProjectTags = (enabled) => useQuery({ queryKey: ['tags'], queryFn: () => api('/api/tags'), staleTime: 5 * MIN, enabled });
+
+/** Replaces an item's tags, shown straight away, as one undoable step. */
+export async function saveTags(qc, item, tags) {
+  const before = item.tags || [];
+  const show = (list) => {
+    const apply = (i) => (i.id === item.id ? { ...i, tags: list } : i);
+    qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old?.items ? { ...old, items: old.items.map(apply) } : old));
+    qc.setQueriesData({ queryKey: ['items'] }, (old) => (Array.isArray(old) ? old.map(apply) : old));
+    qc.setQueryData(['workitem', item.id], (d) => (d ? { ...d, tags: list } : d));
+  };
+  const put = async (list) => {
+    show(list);
+    try {
+      const r = await api(`/api/workitem/${item.id}/tags`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags: list }) });
+      show(r.tags);
+    } catch (e) {
+      toast.error(`Couldn't change the tags on #${item.id}`, { description: e.message });
+      throw e;
+    } finally {
+      qc.invalidateQueries({ queryKey: ['tags'] });
+    }
+  };
+  try {
+    await put(tags);
+  } catch {
+    return show(before);
+  }
+  const label = `Tags on #${item.id}`;
+  record(label, { undo: () => put(before).catch(() => {}), redo: () => put(tags).catch(() => {}) }, { title: `Tagged #${item.id}`, description: tags.join(', ') || 'No tags' });
+}
+
+/** Brings deleted items back from the Recycle Bin. */
+export async function restoreItems(qc, ids) {
+  const results = await Promise.allSettled(ids.map((id) => api(`/api/workitem/${id}/restore`, { method: 'POST' })));
+  refreshItems(qc);
+  return { done: ids.filter((_, i) => results[i].status === 'fulfilled'), error: results.find((r) => r.status === 'rejected')?.reason };
+}
+
+/** Sets a state outside a component (a toast's button): shown right away, then read back from Azure DevOps. */
+async function postState(qc, id, state) {
+  qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old ? { ...old, items: old.items.map((i) => (i.id === id ? { ...i, state } : i)) } : old));
+  qc.setQueryData(['workitem', id], (d) => (d ? { ...d, state } : d));
+  try {
+    await api(`/api/workitem/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state }) });
+  } finally {
+    for (const key of ['sprint', 'items', 'carryover']) qc.invalidateQueries({ queryKey: [key] });
+    qc.invalidateQueries({ queryKey: ['workitem', id] });
+  }
+}
+
+/**
+ * After work is finished: offers to finish the parents it leaves with nothing open under them (readyToClose), in a
+ * toast whose button moves them to their finished state (Settings > Workflow) as one undoable step. changed: [{ id,
+ * from }], the items that just changed and the state each had; ones already finished before are skipped.
+ */
+export function offerClose(qc, changed) {
+  const types = qc.getQueryData(['types']);
+  const config = qc.getQueryData(['config']);
+  if (!types) return;
+  const pool = loadedItems(qc);
+  const parents = new Map();
+  for (const { id, from } of changed) {
+    const item = pool.get(id);
+    if (!item || !isDone(types, item) || (from && isDone(types, { type: item.type, state: from }))) continue;
+    const p = pool.get(item.parentId);
+    if (p) parents.set(p.id, p);
+  }
+  if (!parents.size) return;
+  const ready = readyToClose([...pool.values()], types, config);
+  const list = [...parents.values()].filter((p) => ready.has(p.id)).map((item) => ({ item, to: finishState(config, types, item.type) })).filter((x) => x.to);
+  if (!list.length) return;
+  const one = list.length === 1 ? list[0] : null;
+  const same = list.every((x) => x.to === list[0].to) ? list[0].to : null;
+  toast(one ? `Everything under #${one.item.id} is done` : `Everything under ${list.length} items is done`, {
+    description: one ? one.item.title : list.map((x) => `#${x.item.id}`).join(', '),
+    duration: 12000,
+    action: { label: one ? `Move to ${one.to}` : same ? `Move ${list.length} to ${same}` : `Finish ${list.length}`, onClick: () => finishParents(qc, list) },
+  });
+}
+
+// The open work CloseKidsDialog asks about: { parents, open: [{ item, to }] }, or null.
+let kidsAsk = null;
+const kidsSubs = new Set();
+export const closeKidsAsk = {
+  get: () => kidsAsk,
+  subscribe: (f) => (kidsSubs.add(f), () => kidsSubs.delete(f)),
+  set: (v) => ((kidsAsk = v), kidsSubs.forEach((f) => f())),
+};
+
+/**
+ * After work is finished: asks (CloseKidsDialog) whether to finish what's still open under it too, each in its type's
+ * finished state (Settings > Workflow). changed: [{ id, from }], as for offerClose; moves into Removed don't ask.
+ */
+export async function offerCloseKids(qc, changed) {
+  const types = qc.getQueryData(['types']);
+  const config = qc.getQueryData(['config']);
+  if (!types) return;
+  const pool = loadedItems(qc);
+  const parents = [];
+  const kidIds = new Set();
+  for (const { id, from } of changed) {
+    const detail = qc.getQueryData(['workitem', id]);
+    const item = pool.get(id) || detail;
+    if (!item || stateInfo(types, item).category !== 'done' || (from && isDone(types, { type: item.type, state: from }))) continue;
+    const ids = item.childIds || detail?.children?.map((c) => c.id) || [];
+    if (!ids.length) continue;
+    parents.push(item);
+    ids.forEach((k) => kidIds.add(k));
+  }
+  if (!kidIds.size) return;
+  // Read fresh: lists leave closed children out, and may be a beat behind.
+  const kids = await api(`/api/items?ids=${[...kidIds].join(',')}`).catch(() => null);
+  const open = (kids || [])
+    .filter((k) => !isDone(types, k))
+    .map((item) => ({ item, to: finishState(config, types, item.type) }))
+    .filter((x) => x.to && x.to !== x.item.state);
+  if (open.length) closeKidsAsk.set({ parents, open });
+}
+
+/** Finishes items ([{ item, to }]) as one undoable step, then offers to finish the parents that leaves with nothing open. */
+export const finishItems = (qc, list) => finishParents(qc, list);
+
+async function finishParents(qc, list) {
+  const from = new Map(list.map((x) => [x.item.id, x.item.state]));
+  const go = (items, pick) => Promise.allSettled(items.map((x) => postState(qc, x.item.id, pick(x))));
+  const results = await go(list, (x) => x.to);
+  const done = list.filter((_, i) => results[i].status === 'fulfilled');
+  const failed = results.find((r) => r.status === 'rejected');
+  if (!done.length) return toast.error(`Couldn't move ${list.length === 1 ? `#${list[0].item.id}` : `${list.length} items`}`, { description: failed?.reason?.message });
+  const label = done.length === 1 ? `Moved #${done[0].item.id} to ${done[0].to}` : `Finished ${done.length} items`;
+  record(
+    label,
+    { undo: () => go(done, (x) => from.get(x.item.id)), redo: () => go(done, (x) => x.to) },
+    {
+      title: done.length === 1 ? `#${done[0].item.id} moved to ${done[0].to}` : label,
+      description: failed ? `Some couldn't move: ${failed.reason?.message}` : done.length === 1 ? done[0].item.title : undefined,
+    },
+  );
+  // Finishing these can leave their own parents with nothing open: a Feature whose last story this was.
+  offerClose(qc, done.map((x) => ({ id: x.item.id, from: from.get(x.item.id) })));
 }
 
 /**
@@ -254,14 +451,26 @@ export function useChangeState() {
   const setState = useSetState();
   return (item, state, notice) => {
     const from = item.state;
-    return setState.mutateAsync({ id: item.id, state }).then(
-      () =>
-        record(
-          `Moved #${item.id} to ${state}`,
-          { undo: () => setState.mutate({ id: item.id, state: from }), redo: () => setState.mutate({ id: item.id, state }) },
-          notice ?? { title: `#${item.id} moved to ${state}`, description: `was ${from}` },
-        ),
-      (e) => toast.error(`Couldn't move #${item.id} to ${state}`, { description: e.message }),
+    const first = setState.mutateAsync({ id: item.id, state });
+    // Undo and Redo wait for the request before them, so the last one asked is the one that lands.
+    let last = first;
+    const set = (s) =>
+      (last = last
+        .catch(() => {})
+        .then(() => setState.mutateAsync({ id: item.id, state: s }))
+        .catch((e) => toast.error(`Couldn't move #${item.id} to ${s}`, { description: e.message })));
+    // Recorded straight away, as the new state shows straight away, so Ctrl+Z works before Azure DevOps answers.
+    const entry = record(
+      `Moved #${item.id} to ${state}`,
+      { undo: () => set(from), redo: () => set(state) },
+      notice ?? { title: `#${item.id} moved to ${state}`, description: `was ${from}` },
+    );
+    return first.then(
+      () => {},
+      (e) => {
+        forget(entry);
+        toast.error(`Couldn't move #${item.id} to ${state}`, { description: e.message });
+      },
     );
   };
 }
@@ -323,6 +532,37 @@ export function useSaveFocus() {
     onError: (_e, _l, ctx) => ctx?.prev && qc.setQueryData(['focus'], ctx.prev),
     onSuccess: (data) => qc.setQueryData(['focus'], data),
   });
+}
+
+/** Saved branches and the work log per item (lib/worklog.js). Claude writes them from its sessions, so this polls. */
+export const useWorklog = (enabled = true) => useQuery({ queryKey: ['worklog'], queryFn: () => api('/api/worklog'), refetchInterval: 20000, enabled });
+
+const NO_WORK = { branches: [], log: [] };
+/** One item's saved branches and log (newest first). */
+export function useItemWork(id) {
+  const rec = useWorklog().data?.items?.[id];
+  return rec ? { ...NO_WORK, ...rec, log: [...(rec.log || [])].sort((a, b) => b.start.localeCompare(a.start)) } : NO_WORK;
+}
+
+/** Changes to an item's branches and log. Each resolves to the item's record, or rejects after showing what failed. */
+export function useWorklogActions() {
+  const qc = useQueryClient();
+  const send = (method, path, body) => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const put = (rec) => {
+    qc.setQueryData(['worklog'], (d) => ({ items: { ...d?.items, [rec.id]: { title: rec.title, type: rec.type, branches: rec.branches, log: rec.log } } }));
+    return rec;
+  };
+  const fail = (what) => (e) => {
+    toast.error(`Couldn't ${what}`, { description: e.message });
+    throw e;
+  };
+  return {
+    setBranches: (item, branches) => send('PUT', `/api/worklog/${item.id}/branches`, { branches, title: item.title, type: item.type }).then(put, fail('save the branches')),
+    addEntry: (item, entry) => send('POST', `/api/worklog/${item.id}/log`, { ...entry, title: item.title, type: item.type }).then(put, fail('add to the log')),
+    restoreEntry: (item, entry) => send('POST', `/api/worklog/${item.id}/log`, { entry, title: item.title, type: item.type }).then(put, fail('put the entry back')),
+    editEntry: (id, entryId, patch) => send('PATCH', `/api/worklog/${id}/log/${entryId}`, patch).then(put, fail('save the entry')),
+    removeEntry: (id, entryId) => send('DELETE', `/api/worklog/${id}/log/${entryId}`).then(put, fail('remove the entry')),
+  };
 }
 
 /** Items other people added to your team's sprint, until you dismiss them. Other tabs' changes arrive by broadcast. */

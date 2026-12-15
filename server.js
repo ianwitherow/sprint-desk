@@ -1,3 +1,4 @@
+import { cleanTags, spellLike } from "./lib/tags.js";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -5,6 +6,7 @@ import { APP_DIR, loadConfig, saveConfig, savePat } from "./lib/config.js";
 import { loadFocus, saveFocus } from "./lib/focus.js";
 import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
+import { editEntry, loadWorklog, logWork, removeEntry, restoreEntry, setBranches } from "./lib/worklog.js";
 import { forgetSession, listSessions, pingSession } from "./lib/sessions.js";
 import { activitySince, feedView, knownIds, lastChecked, markSeen, recordCheck, setDismissed } from "./lib/feed.js";
 import { decodeEntities } from "./lib/links.js";
@@ -155,7 +157,7 @@ async function rowMeta(key, meta) {
   return timesheet.itemMeta(s);
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'timerStartsWork', 'automations'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /** When to next ask whether a timer is still running (Settings > Time tracking). */
@@ -257,7 +259,11 @@ async function runSprintCheck(team, force) {
     // A failed read leaves the old time, so the next check covers the gap.
     { activityAt: activity ? checkedAt : null },
   );
-  return { baseline, iteration: { id: iteration.id, name: iteration.name }, events: events.filter((e) => !e.seen), feed: feedView() };
+  // What to announce: the feed's entries holding something new, so an assignment that follows the add found by an
+  // earlier check comes out as one "created and assigned you" entry.
+  const unseen = new Set(events.filter((e) => !e.seen).map((e) => e.id));
+  const feed = feedView();
+  return { baseline, iteration: { id: iteration.id, name: iteration.name }, events: feed.events.filter((e) => (e.ids || [e.id]).some((id) => unseen.has(id))), feed };
 }
 
 const DEFAULT_KINDS = { assigned: true, added: true, mention: true, commentMine: true, commentSprint: false, attachment: true };
@@ -602,6 +608,8 @@ const routes = [
     (req, url) => timesheet.listEntries(url.searchParams.get("week") || timesheet.weekOf(new Date())),
   ],
   ["PATCH", /^\/api\/timesheet\/label$/, async (req) => timesheet.renameLabel(await json(req))],
+  ["GET", /^\/api\/timesheet\/labels$/, () => timesheet.listLabels()],
+  ["POST", /^\/api\/timesheet\/labels\/hide$/, async (req) => timesheet.hideLabel(await json(req))],
   ["POST", /^\/api\/timesheet\/dismiss$/, async (req) => timesheet.dismissSuggestion(await json(req))],
   [
     "PATCH",
@@ -725,6 +733,19 @@ const routes = [
       ado().releases({ definitionId: url.searchParams.get("definitionId") }),
   ],
   ["GET", /^\/api\/release-definitions$/, () => ado().releaseDefinitions()],
+  // Branches and the work log kept per item (lib/worklog.js); Claude writes them through the MCP.
+  ["GET", /^\/api\/worklog$/, () => loadWorklog()],
+  ["PUT", /^\/api\/worklog\/(\d+)\/branches$/, async (req, url, m) => {
+    const b = await json(req);
+    return setBranches(m[1], b.branches, { title: b.title, type: b.type });
+  }],
+  ["POST", /^\/api\/worklog\/(\d+)\/log$/, async (req, url, m) => {
+    const b = await json(req);
+    const meta = { title: b.title, type: b.type };
+    return b.entry ? restoreEntry(m[1], b.entry, meta) : logWork(m[1], { note: b.note, start: b.start, end: b.end, separate: true, by: "you", ...meta });
+  }],
+  ["PATCH", /^\/api\/worklog\/(\d+)\/log\/([0-9a-f]{8})$/, async (req, url, m) => editEntry(m[1], m[2], await json(req))],
+  ["DELETE", /^\/api\/worklog\/(\d+)\/log\/([0-9a-f]{8})$/, (req, url, m) => removeEntry(m[1], m[2])],
   ["GET", /^\/api\/notes$/, () => listNotes()],
   ["PUT", /^\/api\/notes$/, async (req) => saveNote(await json(req))],
   ["DELETE", /^\/api\/notes\/([\w-]+)$/, (req, url, m) => deleteNote(m[1])],
@@ -738,6 +759,7 @@ const routes = [
     /^\/api\/iterations$/,
     (req, url) => ado().iterations(url.searchParams.get("team")),
   ],
+  ["GET", /^\/api\/carryover$/, (req, url) => ado().leftBehind(url.searchParams.get("team"))],
   [
     "GET",
     /^\/api\/sprint$/,
@@ -760,7 +782,10 @@ const routes = [
   [
     "GET",
     /^\/api\/search$/,
-    (req, url) => ado().search(url.searchParams.get("q") || "", 20),
+    (req, url) => {
+      const q = url.searchParams.get("q") || "";
+      return q.trim() ? ado().search(q, 20) : [];
+    },
   ],
   ["GET", /^\/api\/repos$/, () => ado().reposWithActivity()],
   ["GET", /^\/api\/types$/, () => ado().workItemTypes()],
@@ -901,6 +926,28 @@ const routes = [
       if (![1, 2, 3, 4].includes(priority)) throw new AdoError(400, "priority must be 1, 2, 3 or 4");
       return ado().setPriority(Number(m[1]), priority);
     },
+  ],
+  [
+    "POST",
+    /^\/api\/workitem\/(\d+)\/tags$/,
+    async (req, url, m) => {
+      const { tags } = await json(req);
+      if (!Array.isArray(tags)) throw new AdoError(400, "tags must be a list");
+      const a = ado();
+      return a.setTags(Number(m[1]), spellLike(cleanTags(tags), await a.projectTags().catch(() => [])));
+    },
+  ],
+  ["GET", /^\/api\/tags$/, () => ado().projectTags()],
+  [
+    // Into the Recycle Bin; restore brings it back.
+    "DELETE",
+    /^\/api\/workitem\/(\d+)$/,
+    async (req, url, m) => ado().deleteWorkItem(Number(m[1])),
+  ],
+  [
+    "POST",
+    /^\/api\/workitem\/(\d+)\/restore$/,
+    async (req, url, m) => ado().restoreWorkItem(Number(m[1])),
   ],
   [
     "POST",

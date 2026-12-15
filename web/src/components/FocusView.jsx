@@ -2,13 +2,14 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { LayoutGroup, MotionConfig, motion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
 import { toast } from 'sonner';
-import { ArrowLeftRight, ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, ClockPlus, Columns2, Columns3, Eye, EyeOff, GitCommitHorizontal, History, Hourglass, MessageSquare, Paperclip, Pause, Pin, Play, Square, X } from 'lucide-react';
-import { attachmentUrl, useChangeState, useFeed, usePushes } from '../lib/api.js';
-import { CommentText, KIND, kindOf, whoName } from './Feed.jsx';
+import { ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, ClockPlus, Columns2, Columns3, Eye, EyeOff, History, Hourglass, Pause, Pin, Play, Square, X } from 'lucide-react';
+import { useChangeState, useFeed, usePushes, useWorklog } from '../lib/api.js';
+import { STREAM_KIND, StreamChips, UpdateRow, WorkRow, useStreamKinds, workStream } from './Activity.jsx';
+import { kindOf } from './Feed.jsx';
 import { fmtElapsed, fmtHM, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
 import { cx, displayName, firstName, fmtDate, load, save, timeAgo } from '../lib/util.js';
-import { isDone, stateInfo } from '../lib/workitems.js';
-import { columnColor, columnIndex, finishState, startFor, targetState, workflowColumns } from '../lib/workflow.js';
+import { isDone, readyToClose, stateInfo } from '../lib/workitems.js';
+import { columnColor, columnIndex, finishLabel, finishState, startFor, targetState, workflowColumns } from '../lib/workflow.js';
 import { buildCards } from './SprintBoard.jsx';
 import { Lineage, PaneRow, planRows } from './SprintPane.jsx';
 import { ByMenu } from './TreeHeader.jsx';
@@ -16,7 +17,6 @@ import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
 import { CommitMessage, RefText } from './PushFeed.jsx';
 import { SprintLink } from './SprintHeader.jsx';
 import { LogHoursForm, StartFromEditor, StartedAt, useTimerControl, useTodayTotal } from './Time.jsx';
-import { attachmentFile, previewClick } from './Preview.jsx';
 import { Avatar, CopyId, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ColumnMenu, ItemContextMenu } from './ItemContextMenu.jsx';
 import { EntryEditor, SOURCES, range } from './EntryLog.jsx';
@@ -134,14 +134,6 @@ function TodayEntries({ itemId }) {
 
 const MENU_BOX = 'z-[80] min-w-[240px] rounded-xl border border-line-strong bg-raised p-1.5 text-ink shadow-2xl shadow-black/25 data-[state=open]:animate-rise';
 
-/** "Mark done", or "Move to Resolved" when the type's finished state isn't a completed one, so it says what it does. */
-function useFinishLabel(item) {
-  const { types, config } = useApp();
-  const finish = finishState(config, types, item.type);
-  const completed = types?.[item.type]?.states?.[finish]?.category === 'Completed';
-  return !finish || completed ? 'Mark done' : `Move to ${finish}`;
-}
-
 /** The workflow's columns, to move the item to one (and take it out of Now). The finished one is ticked. */
 function MoveMenu({ item, onPick }) {
   const { types, config } = useApp();
@@ -211,9 +203,9 @@ function useFitTitle(title) {
  * to Resolved"). The state itself opens the column menu.
  */
 function StateStep({ item, startAs, onDone }) {
-  const { types } = useApp();
+  const { types, config } = useApp();
   const changeState = useChangeState();
-  const label = useFinishLabel(item);
+  const label = finishLabel(config, types, item.type);
   const [open, setOpen] = useState(false);
   const st = stateInfo(types, item);
   return (
@@ -1053,72 +1045,20 @@ function SprintRing({ iteration, columns, counts, loading }) {
   );
 }
 
-const STREAM_FILTERS = [
-  ['push', 'Pushes', GitCommitHorizontal],
-  ['added', 'Sprint', ArrowLeftRight],
-  ['comment', 'Comments', MessageSquare],
-  ['attachment', 'Files', Paperclip],
-];
-const STREAM_ON = { push: true, added: true, comment: true, attachment: true };
-const STREAM_KIND = { added: 'added', removed: 'added', mention: 'comment', comment: 'comment', attachment: 'attachment' };
+// Work log rows on the card look back this far (the Activity page shows everything).
+const WORK_DAYS = 14;
 
-/** A sprint change, comment or attachment from the bell's feed, in the team stream. */
-function UpdateRow({ event: e }) {
-  const { me } = useApp();
-  const kind = kindOf(e);
-  const Icon = KIND[kind].icon;
-  const label = kind === 'added' ? (e.how === 'created' ? 'Created' : 'Added') : kind === 'removed' ? 'Took out' : kind === 'mention' ? 'Mentioned you on' : kind === 'comment' ? 'Commented on' : 'Attached to';
-  return (
-    <li className="flex gap-3 py-3">
-      <Avatar person={e.by} size={30} ring={false} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2">
-          <Truncate className="text-[13px] font-medium text-ink">{whoName(e, me)}</Truncate>
-          <span className="ml-auto shrink-0 text-[11.5px] text-ink-3">{timeAgo(e.at)}</span>
-        </div>
-        <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
-          <Icon size={13} className={cx('shrink-0', kind === 'mention' ? 'text-accent-text' : 'text-ink-3')} />
-          <span className="shrink-0 text-ink-3">{label}</span>
-          <ItemLink item={e.item} iconSize={9} className="min-w-0 text-ink-2 hover:text-ink" />
-        </div>
-        {(kind === 'comment' || kind === 'mention') && <CommentText text={e.text} lines={2} className="mt-0.5 text-[12px] text-ink-3" />}
-        {kind === 'attachment' && (
-          <Truncate
-            as="a"
-            href={attachmentUrl(e.attachment.url, e.attachment.name)}
-            onClick={(ev) => previewClick(ev, [attachmentFile(e.attachment)], 0)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="block font-mono text-[11px] text-ink-3 hover:text-accent-text hover:underline"
-          >
-            {e.attachment.name}
-          </Truncate>
-        )}
-        {kind === 'added' && (
-          <Truncate as="div" className="text-[11px] text-ink-3">
-            {e.how === 'created' ? 'in' : 'to'} {e.iteration.name}
-          </Truncate>
-        )}
-        {kind === 'removed' && (
-          <Truncate as="div" className="text-[11px] text-ink-3">
-            of {e.iteration.name}
-            {e.to ? `, now in ${e.to}` : ''}
-          </Truncate>
-        )}
-      </div>
-    </li>
-  );
-}
-
-function TeamFeed({ repo }) {
+function TeamFeed({ repo, lookup, onSeeAll }) {
   const { openItem } = useApp();
   const q = usePushes(repo);
-  const [shown, setShown] = useState(() => ({ ...STREAM_ON, ...load('teamFeedKinds', {}) }));
-  const toggle = (k) => setShown((s) => (save('teamFeedKinds', { ...s, [k]: !s[k] }), { ...s, [k]: !s[k] }));
+  const [shown, toggle] = useStreamKinds();
   const pushes = shown.push ? (q.data?.pushes || []).filter((p) => !p.refs.every((r) => r.deleted)).slice(0, 8) : [];
   // Sprint additions, comments and attachments from the bell's feed share the stream with pushes, newest first.
-  const updates = (useFeed(true).data?.events || []).filter((e) => shown[STREAM_KIND[kindOf(e)]]);
-  const stream = [...pushes.map((p) => ({ kind: 'push', at: p.date, p })), ...updates.map((e) => ({ kind: 'update', at: e.at, e }))]
+  // A squashed entry shows when any of its updates would (an assignment alone has no chip and stays out).
+  const updates = (useFeed(true).data?.events || []).filter((e) => (e.parts || [e]).some((p) => shown[STREAM_KIND[kindOf(p)]]));
+  const worklog = useWorklog(!!shown.work).data;
+  const work = shown.work ? workStream(worklog, lookup, new Date(Date.now() - WORK_DAYS * 86400000).toISOString()) : [];
+  const stream = [...pushes.map((p) => ({ kind: 'push', at: p.date, p })), ...updates.map((e) => ({ kind: 'update', at: e.at, e })), ...work]
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 8);
   return (
@@ -1136,25 +1076,13 @@ function TeamFeed({ repo }) {
       ) : (
         <Truncate as="div" className="text-[11.5px] text-ink-3">{q.data?.repo?.name}</Truncate>
       )}
-      <div role="group" aria-label="Show" className="mt-3 flex flex-wrap gap-1.5">
-        {STREAM_FILTERS.map(([k, label, Icon]) => (
-          <button
-            key={k}
-            type="button"
-            aria-pressed={!!shown[k]}
-            onClick={() => toggle(k)}
-            className={cx(
-              'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11.5px] transition-colors',
-              shown[k] ? 'border-accent-text/40 bg-accent-soft text-accent-text' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink',
-            )}
-          >
-            <Icon size={11} /> {label}
-          </button>
-        ))}
-      </div>
+      <StreamChips shown={shown} onToggle={toggle} className="mt-3" />
       <ul className="mt-2 divide-y divide-line">
-        {stream.map(({ kind, p, e }, i) =>
-          kind === 'update' ? (
+        {stream.map((row, i) => {
+          const { kind, p, e } = row;
+          return kind === 'work' || kind === 'branch' ? (
+            <WorkRow key={row.key} row={row} />
+          ) : kind === 'update' ? (
             <UpdateRow key={e.id} event={e} />
           ) : (
           <li key={i} className="flex gap-3 py-3">
@@ -1198,15 +1126,21 @@ function TeamFeed({ repo }) {
               </div>
             </div>
           </li>
-          ),
-        )}
+          );
+        })}
         {!stream.length && <li className="py-3 text-[12.5px] text-ink-3">{shown.push && q.isLoading ? 'Loading...' : 'Nothing to show.'}</li>}
       </ul>
+      {onSeeAll && (
+        <button type="button" onClick={onSeeAll} className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-ink-3 hover:text-ink">
+          See all activity <ArrowRight size={13} />
+        </button>
+      )}
     </section>
   );
 }
 
-export function FocusView({ items, iteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, repo, onOpen, onFocus: swapIn, nowAdded, onDone: markDone }) {
+/** notice: a banner under the greeting (open work a finished sprint left behind). */
+export function FocusView({ items, iteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, onShowActivity, repo, onOpen, onFocus: swapIn, nowAdded, onDone: markDone, notice }) {
   const { types, config, me, unpin, pin } = useApp();
   const timer = useTimerControl();
   // Changing what's in Now leaves the timer alone: a clock running on something else says so on the Now card, which
@@ -1224,6 +1158,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
   };
   const columns = useMemo(() => workflowColumns(config, types), [config, types]);
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const ready = useMemo(() => readyToClose(items, types, config), [items, types, config]);
   const mine = useMemo(() => (me ? buildCards(items, { mode: 'tasks', types, scope: ME(me), filters: NO_FILTERS }) : []), [items, types, me]);
   // The item's Feature (or Epic, or topmost parent), as an item so it can be shown as a link.
   const groupFor = (item) => {
@@ -1354,6 +1289,8 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
                 : 'Nothing pinned yet. Pick one thing to focus on and the rest can wait.'}
           </p>
         </header>
+
+        {notice}
 
         {loading ? (
           <HeroSkeleton />
@@ -1494,7 +1431,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
               // The Sprint pane's rows: hover one for its parents, right-click for the item menu, drag it to Now or Up next.
               <div role="tree" aria-label="Your sprint items" className="shadow-card rounded-2xl border border-line bg-raised p-2">
                 {planShown.map((r) => (
-                  <PaneRow key={r.item.id} row={r} types={types} flat byId={byId} lit={false} iteration={iteration} onOpen={onOpen} onToggle={() => {}} onDragRow={(e, item) => dragItem(e, item.id, 'focus')} tipSide="right" />
+                  <PaneRow key={r.item.id} row={r} types={types} flat byId={byId} lit={false} ready={ready.get(r.item.id)} iteration={iteration} onOpen={onOpen} onToggle={() => {}} onDragRow={(e, item) => dragItem(e, item.id, 'focus')} tipSide="right" />
                 ))}
               </div>
             ) : (
@@ -1507,7 +1444,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
 
       <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
         <SprintRing iteration={iteration} columns={columns} counts={counts} loading={dataLoading} />
-        <TeamFeed repo={repo} />
+        <TeamFeed repo={repo} lookup={(id) => lookupItem(id)?.item} onSeeAll={onShowActivity} />
       </aside>
     </div>
   );

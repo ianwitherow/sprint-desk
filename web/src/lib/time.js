@@ -192,6 +192,27 @@ export function useDismissSuggestion() {
       },
     );
 }
+const LABELS = ['timesheet', 'labels'];
+/** Labels you've made rows for, most recently used first; `hidden` ones aren't suggested. */
+export const useLabels = () => useQuery({ queryKey: LABELS, queryFn: () => api('/api/timesheet/labels') });
+/** Stops suggesting a label when adding a row, with Undo in the toast. */
+export function useHideLabel() {
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: (b) => post('/api/timesheet/labels/hide', b),
+    onMutate: ({ key, on = true }) => qc.setQueryData(LABELS, (old) => old?.map((l) => (l.key === key ? { ...l, hidden: on } : l))),
+    onSuccess: (labels) => qc.setQueryData(LABELS, labels),
+    onError: () => qc.invalidateQueries({ queryKey: LABELS }),
+  });
+  return ({ key, label }) =>
+    m.mutate(
+      { key },
+      {
+        onSuccess: () => toast(`Stopped suggesting "${label}"`, { action: { label: 'Undo', onClick: () => m.mutate({ key, on: false }) } }),
+        onError: (e) => toast.error("Couldn't remove the suggestion", { description: e.message }),
+      },
+    );
+}
 export function useRenameLabel() {
   const invalidate = useInvalidateTime();
   return useMutation({ mutationFn: (b) => post('/api/timesheet/label', b, 'PATCH'), onSettled: invalidate });
@@ -282,12 +303,17 @@ export function recordLogged(adjust, { key, meta, changes, entryId }, label, not
 }
 
 /** Sets a grid cell as one undoable step. */
-export function setCellUndoable(setCell, { week, row, slot, hours }) {
+/**
+ * Sets a cell, with an Undo step. `quiet` leaves the step to the caller, which gets it back (with the cell's day and
+ * row title) to make one step of several cells, as moving hours by dragging does.
+ */
+export function setCellUndoable(setCell, { week, row, slot, hours }, { quiet = false } = {}) {
   const before = row.hours[slot] || 0;
   const meta = row.ghost ? row.meta : undefined;
   const fail = (e) => toast.error("Couldn't save hours", { description: e.message });
   const set = (h) => setCell.mutateAsync({ week, key: row.key, slot, hours: h, meta }).catch(fail);
   set(hours);
-  const day = DAY_LABELS[slot] || slot;
-  record(`Set ${day} to ${fmtHours(hours)}h on ${rowTitle(row)} (was ${fmtHours(before)}h)`, { undo: () => set(before), redo: () => set(hours) });
+  const step = { undo: () => set(before), redo: () => set(hours), day: DAY_LABELS[slot] || slot, title: rowTitle(row) };
+  if (!quiet) record(`Set ${step.day} to ${fmtHours(hours)}h on ${step.title} (was ${fmtHours(before)}h)`, step);
+  return step;
 }

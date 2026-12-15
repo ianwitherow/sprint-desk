@@ -106,6 +106,25 @@ export function askOnFirstClick() {
   return () => window.removeEventListener('click', ask, true);
 }
 
+/** A feed entry's raw update ids, comments and files, whether it's one update or several squashed into one (lib/feed.js). */
+export const idsOf = (e) => e.ids || [e.id];
+export const commentsOf = (e) => e.comments || (e.kind === 'comment' || e.kind === 'mention' ? [e] : []);
+export const filesOf = (e) => e.files || (e.kind === 'attachment' ? [e.attachment] : []);
+const files = (n) => (n === 1 ? 'a file' : `${n} files`);
+
+/** What an entry says someone did besides its lead update: "commented", "attached 2 files". */
+export function extrasOf(e) {
+  const kind = e.kind || 'added';
+  const comments = commentsOf(e);
+  const out = [];
+  if (comments.length && kind !== 'comment' && kind !== 'mention') out.push(comments.some((c) => c.kind === 'mention') ? 'mentioned you' : comments.length === 1 ? 'commented' : `left ${comments.length} comments`);
+  if (filesOf(e).length && kind !== 'attachment') out.push(`attached ${files(filesOf(e).length)}`);
+  return out;
+}
+
+/** "a", "a and b", "a, b and c". */
+export const joinAnd = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+
 const article = (word) => (/^[aeiou]/i.test(word) ? 'an' : 'a');
 const featureOf = (item) => [...(item.path || [])].reverse().find((p) => p.type === 'Feature') || item.path?.[item.path.length - 1];
 
@@ -114,14 +133,31 @@ const snippet = (text, n = 140) => {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
 
-/** What one event says, as a notification title and body. */
+/** What one entry says, as a notification title and body. A squashed entry's lead update makes the title. */
 function describe(e, me) {
+  const [title, body] = describeLead(e, me);
+  const comment = commentsOf(e).at(-1);
+  const extra = [
+    comment && e.kind !== 'comment' && e.kind !== 'mention' && snippet(comment.text),
+    filesOf(e).length && e.kind !== 'attachment' && (filesOf(e).length === 1 ? `Attached ${filesOf(e)[0].name}` : `Attached ${filesOf(e).length} files`),
+  ].filter(Boolean);
+  return [title, [body, ...extra].join('\n')];
+}
+
+function describeLead(e, me) {
   const who = e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName);
   const { item } = e;
+  const comments = commentsOf(e);
+  const attached = filesOf(e);
+  if (e.assignedYou) {
+    const did = e.how === 'created' ? `created ${article(item.type)} ${item.type}` : `added ${article(item.type)} ${item.type} to ${e.iteration.name}`;
+    return [`${who} ${did} and assigned it to you`, `#${item.id} ${item.title}${featureOf(item) ? `\n${featureOf(item).title}` : ''}`];
+  }
   if (e.kind === 'assigned') return [`${who} assigned you #${item.id}`, `${item.title}${featureOf(item) ? `\n${featureOf(item).title}` : ''}`];
-  if (e.kind === 'mention') return [`${who} mentioned you on #${item.id}`, `${item.title}\n${snippet(e.text)}`];
-  if (e.kind === 'comment') return [`${who} commented on #${item.id}`, `${item.title}\n${snippet(e.text)}`];
-  if (e.kind === 'attachment') return [`${who} attached ${e.attachment.name}`, `#${item.id} ${item.title}`];
+  if (e.kind === 'mention') return [`${who} mentioned you on #${item.id}`, `${item.title}\n${snippet(comments.at(-1).text)}`];
+  if (e.kind === 'comment')
+    return [comments.length === 1 ? `${who} commented on #${item.id}` : `${who} left ${comments.length} comments on #${item.id}`, `${item.title}\n${snippet(comments.at(-1).text)}`];
+  if (e.kind === 'attachment') return [`${who} attached ${attached.length === 1 ? attached[0].name : `${attached.length} files`}`, `#${item.id} ${item.title}`];
   if (e.kind === 'removed') return [`${who} took ${article(item.type)} ${item.type} out of ${e.iteration.name}`, `#${item.id} ${item.title}${e.to ? `\nNow in ${e.to}` : ''}`];
   const meta = [featureOf(item)?.title, isMine(me, item.assignedTo) ? 'assigned to you' : item.assignedTo ? `for ${displayName(item.assignedTo.displayName)}` : 'unassigned'];
   return [`${who} added ${article(item.type)} ${item.type} to ${e.iteration.name}`, `#${item.id} ${item.title}\n${meta.filter(Boolean).join(' · ')}`];
@@ -135,7 +171,7 @@ export function notifyEvents(events, me, onClick) {
   if (events.length === 1) {
     [title, body] = describe(events[0], me);
   } else {
-    const count = (k) => events.filter((e) => (e.kind || 'added') === k).length;
+    const count = (k) => events.filter((e) => (e.assignedYou ? 'assigned' : e.kind || 'added') === k).length;
     const parts = [
       [count('assigned'), 'assigned to you', 'assigned to you'],
       [count('mention'), 'mention', 'mentions'],

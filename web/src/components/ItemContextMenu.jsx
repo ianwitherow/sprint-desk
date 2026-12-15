@@ -1,15 +1,17 @@
 import { useRef, useState } from 'react';
 import * as CM from '@radix-ui/react-context-menu';
-import { CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Flag, Gauge, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Square, User, X } from 'lucide-react';
+import { CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Flag, Gauge, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Square, SquareParking, Tag, Trash2, User, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { useChangeState, useIterations, useSetAssignee, useSetIteration } from '../lib/api.js';
 import { itemKey, useAddRow, useCopyRows, useWeek, weekOf } from '../lib/time.js';
-import { branchName, displayName } from '../lib/util.js';
+import { branchName, cx, displayName } from '../lib/util.js';
 import { stateInfo } from '../lib/workitems.js';
-import { quickStates, workflowColumns } from '../lib/workflow.js';
+import { menuStates, parkState, startState } from '../lib/workflow.js';
 import { useTimerControl } from './Time.jsx';
 import { Avatar, Truncate, useApp } from './ui.jsx';
+import { askDelete } from './DeleteDialog.jsx';
+import { askTags } from './TagsDialog.jsx';
 import { MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { useChangePriority } from './Priority.jsx';
 import { PRIORITIES } from '../lib/priority.js';
@@ -19,10 +21,10 @@ const PANEL = 'glass-panel z-[95] min-w-[220px] rounded-xl border border-line-st
 const ROW =
   'flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[highlighted]:bg-hover';
 
-function Item({ icon: Icon, children, hint, ...props }) {
+function Item({ icon: Icon, children, hint, danger, ...props }) {
   return (
-    <CM.Item className={ROW} {...props}>
-      {Icon && <Icon size={14} className="shrink-0 text-ink-3" />}
+    <CM.Item className={cx(ROW, danger && 'text-danger')} {...props}>
+      {Icon && <Icon size={14} className={cx('shrink-0', danger ? 'text-danger' : 'text-ink-3')} />}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {hint && <span className="shrink-0 text-[11.5px] text-ink-3">{hint}</span>}
     </CM.Item>
@@ -270,6 +272,9 @@ function BulkMenuBody({ bulk, origin }) {
         Copy numbers and titles
       </Item>
       <Sep />
+      <Item icon={Trash2} hint="Del" danger onSelect={() => askDelete(bulk.items)}>
+        Delete {bulk.count} items...
+      </Item>
       <Item icon={X} hint="Esc" onSelect={bulk.clear}>
         Clear selection
       </Item>
@@ -310,7 +315,20 @@ function MenuBody({ item, app, origin }) {
         ),
       (e) => toast.error(`Couldn't add #${item.id}`, { description: e.message }),
     );
-  const states = item.state ? quickStates(workflowColumns(config, types), types, item.type) : [];
+  // The shortlist, then the extra states picked in Settings > Board, as in the item panel's state menu.
+  const { short: states, more: moreStates } = item.state ? menuStates(config, types, item.type) : { short: [], more: [] };
+  // Park (Settings > Workflow) for open work, Resume for parked work.
+  const cat = item.state ? stateInfo(types, item).category : null;
+  const isParked = !!types?.[item.type]?.states?.[item.state]?.parked;
+  const park = (cat === 'todo' || cat === 'doing') && !isParked ? parkState(config, types, item.type) : null;
+  const resume = isParked ? startState(config, types, item.type) : null;
+  const stateRow = (s) => (
+    <CM.Item key={s} className={ROW} disabled={s === item.state} onSelect={() => changeState(item, s)}>
+      <span className="size-2 shrink-0 rounded-full" style={{ background: stateInfo(types, { type: item.type, state: s }).color }} />
+      <span className="flex-1">{s}</span>
+      {s === item.state && <Check size={13} className="text-accent-text" />}
+    </CM.Item>
+  );
   const url = item.url || `${location.origin}/#item=${item.id}`;
 
   // These wait on the request's promise rather than passing callbacks to mutate(): the menu closes (and unmounts) as
@@ -393,14 +411,20 @@ function MenuBody({ item, app, origin }) {
       <Sep />
       {states.length > 0 && (
         <Sub icon={Check} label="State">
-          {states.map((s) => (
-            <CM.Item key={s} className={ROW} disabled={s === item.state} onSelect={() => changeState(item, s)}>
-              <span className="size-2 shrink-0 rounded-full" style={{ background: stateInfo(types, { type: item.type, state: s }).color }} />
-              <span className="flex-1">{s}</span>
-              {s === item.state && <Check size={13} className="text-accent-text" />}
-            </CM.Item>
-          ))}
+          {states.map(stateRow)}
+          {moreStates.length > 0 && <Sep />}
+          {moreStates.map(stateRow)}
         </Sub>
+      )}
+      {park && park !== item.state && (
+        <Item icon={SquareParking} hint={park} onSelect={() => changeState(item, park)}>
+          Park
+        </Item>
+      )}
+      {resume && resume !== item.state && (
+        <Item icon={Play} hint={resume} onSelect={() => changeState(item, resume)}>
+          Resume
+        </Item>
       )}
       <AssignSub app={app} current={item.assignedTo || null} onPick={changeAssignee} />
       {config?.usePriority && item.priority != null && <PrioritySub current={item.priority} onPick={(p) => changePriority(item, p)} />}
@@ -427,6 +451,13 @@ function MenuBody({ item, app, origin }) {
           Link
         </Item>
       </Sub>
+      <Item icon={Tag} hint={item.tags?.length ? item.tags.join(', ') : null} onSelect={() => askTags(item)}>
+        Tags...
+      </Item>
+      <Sep />
+      <Item icon={Trash2} hint="Del" danger onSelect={() => askDelete([item])}>
+        Delete...
+      </Item>
     </>
   );
 }

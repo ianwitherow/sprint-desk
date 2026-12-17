@@ -352,7 +352,7 @@ export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onTogg
  * iteration: the sprint picked (App resolves `pick`); landed / caught: a card just flew in, or rows were just dropped.
  */
 export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dragIn, switcher, onOpen, onCollapse, onDragRow, onDropRows, onMove, aim, landed, caught, released }) {
-  const { types, config } = useApp();
+  const { types, config, readOnly } = useApp();
   const reduce = useReducedMotion();
   const q = useSprint(team, iteration?.id);
   const items = q.data?.items;
@@ -433,7 +433,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
   const [pickCaught, setPickCaught] = useState(null);
   const pickAccepts = (e, p) => {
     const it = picks[p.id];
-    if (!it || p.id === pick) return false;
+    if (readOnly || !it || p.id === pick) return false;
     return isDragFrom(e, 'pane') || (isDragFrom(e, 'tree') && (it.id !== viewingId || dragIn));
   };
   // The tree shows this sprint too, so its rows are already here; dragIn: a greyed parent from it, which isn't.
@@ -457,7 +457,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
     <section
       className="paper shadow-card flex min-h-0 flex-col rounded-2xl border border-line bg-panel"
       onDragOver={(e) => {
-        if (!iteration || here || !isDragFrom(e, 'tree')) return;
+        if (readOnly || !iteration || here || !isDragFrom(e, 'tree')) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         setOver(true);
@@ -466,7 +466,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
       onDrop={(e) => {
         setOver(false);
         const d = readDrag(e);
-        if (!d || !iteration || here || d.from !== 'tree') return;
+        if (readOnly || !d || !iteration || here || d.from !== 'tree') return;
         e.preventDefault();
         onDropRows(d.ids || [d.id], { key: iteration.id, to: iteration.path, label: iteration.name });
       }}

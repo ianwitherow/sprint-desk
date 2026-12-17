@@ -1,9 +1,10 @@
+import { ScopeNote, SettingsNav } from './ScopeNote.jsx';
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Bell, Check, Rocket, Search, Sparkles, ChevronRight, CircleAlert, CircleCheck, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X, Zap } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { Bell, Check, Code, Rocket, Search, Sparkles, ChevronRight, CircleAlert, CircleCheck, CircleMinus, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X, Zap } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { api, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
+import { api, useCan, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
 import { SCHEMES, TEXTURES } from '../lib/theme.js';
 import { cx, displayName, load, NAME_STYLES, save } from '../lib/util.js';
 import { Avatar, Button, IconButton, Truncate, useApp } from './ui.jsx';
@@ -70,6 +71,7 @@ const SEARCH = [
   { tab: 'connection', label: 'Personal access token', words: 'pat token' },
   { tab: 'connection', label: 'Token scopes', words: 'permissions scope' },
   { tab: 'connection', label: 'Organization and project', words: 'org project' },
+  { tab: 'extras', label: 'Developer features', words: 'developer code branches work log pushes repos' },
   { tab: 'extras', label: 'Production release notes', words: 'release rocket' },
   { tab: 'extras', label: 'Project name in notes', words: 'release' },
   { tab: 'data', label: 'Export', words: 'backup download' },
@@ -354,7 +356,8 @@ const CHECK_IN_OPTIONS = [
 
 /** Optional features, off until turned on. A draft until Save. */
 function ExtrasSettings({ config, onDirty }) {
-  const pick = (c) => ({ releaseNotes: !!c.releaseNotes, releaseNoteProject: c.releaseNoteProject || '' });
+  const { release, code } = useCan();
+  const pick = (c) => ({ devFeatures: c.devFeatures !== false, releaseNotes: !!c.releaseNotes, releaseNoteProject: c.releaseNoteProject || '' });
   const [saved, setSaved] = useState(() => pick(config));
   const [x, setX] = useState(saved);
   const latest = useRef(x);
@@ -380,10 +383,26 @@ function ExtrasSettings({ config, onDirty }) {
   useEffect(() => () => onDirty?.(null), []);
   return (
     <div className="space-y-4 text-[13px]">
-      <p className="text-ink-3">Optional features, off until you turn them on.</p>
+      <p className="text-ink-3">Optional features. Turn on what you use.</p>
       <section className="rounded-xl border border-line px-4 py-3.5">
         <label className="flex cursor-pointer items-start gap-3">
-          <input type="checkbox" checked={x.releaseNotes} onChange={(e) => setX({ ...x, releaseNotes: e.target.checked })} className="mt-1 accent-[var(--accent)]" />
+          <input type="checkbox" checked={x.devFeatures} onChange={(e) => setX({ ...x, devFeatures: e.target.checked })} className="mt-1 accent-[var(--accent)]" />
+          <span>
+            <span className="flex items-center gap-1.5 font-medium text-ink">
+              <Code size={14} className="text-ink-3" /> Developer features
+            </span>
+            <span className="mt-0.5 block text-ink-3">Branches and a work log on cards, and pushes from your repositories.</span>
+          </span>
+        </label>
+        {x.devFeatures && !code && (
+          <ScopeNote scope="code" className="mt-2 pl-7">
+            Pushes need the Code (Read) scope on your token.
+          </ScopeNote>
+        )}
+      </section>
+      <section className="rounded-xl border border-line px-4 py-3.5">
+        <label className={cx('flex items-start gap-3', release ? 'cursor-pointer' : 'opacity-55')}>
+          <input type="checkbox" disabled={!release} checked={x.releaseNotes && release} onChange={(e) => setX({ ...x, releaseNotes: e.target.checked })} className="mt-1 accent-[var(--accent)]" />
           <span>
             <span className="flex items-center gap-1.5 font-medium text-ink">
               <Rocket size={14} className="text-ink-3" /> Production release notes
@@ -393,11 +412,12 @@ function ExtrasSettings({ config, onDirty }) {
             </span>
           </span>
         </label>
-        <label className={cx('mt-3 block pl-7', !x.releaseNotes && 'opacity-50')}>
+        {!release && <ScopeNote scope="release" className="mt-2 pl-7" />}
+        <label className={cx('mt-3 block pl-7', !(x.releaseNotes && release) && 'opacity-50')}>
           <span className="text-[12.5px] font-medium text-ink-2">Project name in notes</span>
           <input
             value={x.releaseNoteProject}
-            disabled={!x.releaseNotes}
+            disabled={!(x.releaseNotes && release)}
             onChange={(e) => setX({ ...x, releaseNoteProject: e.target.value })}
             placeholder="e.g. Customer Portal"
             className="mt-1.5 h-9 w-full rounded-lg border border-line-strong bg-panel px-3 text-[13px] outline-none focus:border-accent-text"
@@ -559,11 +579,29 @@ function TextureAdder({ onAdded }) {
   );
 }
 
+// Scope check ids (lib/ado.js tokenScopes) that only turn on extra features.
+const OPTIONAL_SCOPES = new Set(['code', 'release', 'wiki']);
+
 /** What the app needs from the token vs what it can actually do, checked live. */
 function TokenScopes() {
-  const q = useQuery({ queryKey: ['token-scopes'], queryFn: () => api('/api/token/scopes'), staleTime: 60 * 1000 });
+  const qc = useQueryClient();
+  // Each check also updates what the app shows (useCan), so adding a scope brings its features back.
+  const q = useQuery({
+    queryKey: ['token-scopes'],
+    queryFn: async () => {
+      const r = await api('/api/token/scopes');
+      qc.invalidateQueries({ queryKey: ['capabilities'] });
+      return r;
+    },
+    staleTime: 60 * 1000,
+  });
   const scopes = q.data?.scopes || [];
-  const missing = scopes.filter((x) => !x.ok);
+  // Code, Release and Wiki only turn on extra features: without them those features are hidden, nothing breaks.
+  // Work Items without Write is the same: Sprint Desk is read only.
+  const readOnly = scopes.some((x) => x.id === 'work-read' && x.ok) && scopes.some((x) => x.id === 'work-write' && !x.ok);
+  const soft = (x) => OPTIONAL_SCOPES.has(x.id) || (readOnly && x.id === 'work-write');
+  const missing = scopes.filter((x) => !x.ok && !soft(x));
+  const extras = scopes.filter((x) => !x.ok && soft(x));
   return (
     <div className="mt-6">
       <div className="mb-2 flex items-center gap-2">
@@ -584,6 +622,16 @@ function TokenScopes() {
           </a>
         </div>
       )}
+      {!missing.length && extras.length > 0 && (
+        <p className="mb-2 text-[12.5px] text-ink-2">
+          {readOnly && 'Sprint Desk is read only: this token can see work items but not change them. '}
+          {extras.some((x) => OPTIONAL_SCOPES.has(x.id)) && 'Optional scopes turn on more features; without them, those features stay hidden. '}
+          Add {extras.length === 1 ? 'it' : 'them'} to your token any time (if your access allows), then check again.{' '}
+          <a href={q.data.tokensUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-accent-text hover:underline">
+            Open your tokens <ExternalLink size={11} />
+          </a>
+        </p>
+      )}
       <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-raised">
         {q.isLoading &&
           [0, 1, 2].map((i) => (
@@ -591,20 +639,25 @@ function TokenScopes() {
               <div className="h-4 w-1/2 animate-pulse rounded bg-sunken" />
             </li>
           ))}
-        {scopes.map((x) => (
+        {scopes.map((x) => {
+          const optional = OPTIONAL_SCOPES.has(x.id);
+          const off = soft(x);
+          return (
           <li key={x.id} className="flex items-center gap-3 px-3 py-2">
-            {x.ok ? <CircleCheck size={16} className="shrink-0 text-ok" /> : <CircleAlert size={16} className="shrink-0 text-warn" />}
+            {x.ok ? <CircleCheck size={16} className="shrink-0 text-ok" /> : off ? <CircleMinus size={16} className="shrink-0 text-ink-3" /> : <CircleAlert size={16} className="shrink-0 text-warn" />}
             <div className="min-w-0 flex-1">
               <div className="text-[13px] text-ink">
                 {x.name} <span className="text-ink-3">({x.access})</span>
+                {optional && <span className="ml-1.5 text-[11.5px] text-ink-3">optional</span>}
               </div>
               <Truncate as="div" className="text-[12px] text-ink-3">
                 {x.usedFor}
               </Truncate>
             </div>
-            <span className={cx('shrink-0 text-[12px]', x.ok ? 'text-ok' : 'text-warn')}>{x.ok ? 'Allowed' : x.error}</span>
+            <span className={cx('shrink-0 text-[12px]', x.ok ? 'text-ok' : off ? 'text-ink-3' : 'text-warn')}>{x.ok ? 'Allowed' : optional ? 'Off, features hidden' : off ? 'Off, read only' : x.error}</span>
           </li>
-        ))}
+          );
+        })}
         {q.isError && <li className="px-3 py-2.5 text-[12.5px] text-danger">Couldn't check: {q.error.message}</li>}
       </ul>
     </div>
@@ -638,8 +691,17 @@ function UnsavedDialog({ open, section, onCancel, onDiscard, onSave }) {
   );
 }
 
-export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat, team, sprintPeople = [], sampleItems = [] }) {
+export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat, team, sprintPeople = [], sampleItems = [], startTab = null }) {
   const [tab, setTab] = useState(() => load('settingsTab', 'appearance'));
+  const { dev, readOnly } = useCan();
+  // Opened at a tab (the top bar's Read only marker), or off a tab that's gone (Branch names, without developer features).
+  useEffect(() => {
+    if (open && startTab) setTab(startTab);
+  }, [open, startTab]);
+  useEffect(() => {
+    if (!dev && tab === 'branches') setTab('extras');
+  }, [dev, tab]);
+  const tabs = TABS.filter((t) => dev || t.id !== 'branches');
   const [texturesOpen, setTexturesOpen] = useState(false);
   const customTextures = useTextures().data || [];
   const { remove: removeTexture } = useTextureActions();
@@ -686,7 +748,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
   }, [dirty]);
   const tabLabel = TABS.find((t) => t.id === tab)?.label;
   const [query, setQuery] = useState('');
-  const results = searchSettings(query);
+  const results = searchSettings(query).filter((r) => dev || r.tab !== 'branches');
   const [shown, setShown] = useState(null);
   const searchRef = useRef(null);
   const paneRef = useRef(null);
@@ -765,7 +827,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
                   <span className="text-[11px] text-ink-3">{TABS.find((t) => t.id === r.tab)?.label}</span>
                 </button>
               ))}
-              {!query.trim() && TABS.map((t) => (
+              {!query.trim() && tabs.map((t) => (
                 <button
                   key={t.id}
                   type="button"
@@ -780,6 +842,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
                 </button>
               ))}
             </nav>
+            <SettingsNav.Provider value={chooseTab}>
             <div key={tab} ref={paneRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">
               <h3 className="mb-4 font-display text-[19px] font-medium text-ink">{TABS.find((t) => t.id === tab).label}</h3>
               {tab === 'appearance' && (
@@ -902,7 +965,17 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
                 </>
               )}
               {tab === 'workflow' && <WorkflowSettings config={config} />}
-              {tab === 'automations' && <AutomationSettings config={config} />}
+              {tab === 'automations' &&
+                (readOnly ? (
+                  <>
+                    <ScopeNote scope="write" className="mb-4" />
+                    <fieldset disabled className="min-w-0 opacity-55">
+                      <AutomationSettings config={config} />
+                    </fieldset>
+                  </>
+                ) : (
+                  <AutomationSettings config={config} />
+                ))}
               {tab === 'branches' && (
                 <>
           <BranchSettings config={config} sampleItems={sampleItems} onDirty={setDirty} />
@@ -939,6 +1012,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
                 </>
               )}
             </div>
+            </SettingsNav.Provider>
           </div>
 
           <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-6 py-4">

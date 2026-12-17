@@ -58,15 +58,44 @@ export const useCarryover = (team, enabled = true) =>
     staleTime: MIN,
   });
 
-export const useRepos = (enabled) => useQuery({ queryKey: ['repos'], queryFn: () => api('/api/repos'), staleTime: 10 * MIN, enabled });
+/**
+ * What the saved token can do (lib/capabilities.js), for hiding what needs a scope it lacks. Each flag is false until
+ * the answer is in, and true when the token couldn't be checked (as before there was a check). write is true until a
+ * check says otherwise, so editing never flickers off; readOnly is its opposite, only once a check has said so.
+ * dev: Settings > Extras' developer features (branches, work log, pushes); pushes also needs the Code scope.
+ */
+export function useCan() {
+  const q = useQuery({ queryKey: ['capabilities'], queryFn: () => api('/api/capabilities'), staleTime: 10 * MIN, retry: 1 });
+  const dev = useConfig().data?.devFeatures !== false;
+  const known = q.isSuccess || q.isError;
+  const can = q.data?.can;
+  const has = (k) => known && (can ? !!can[k] : true);
+  const code = has('code');
+  return { known, checked: !!can, write: can ? !!can.write : true, readOnly: !!can && !can.write, code, release: has('release'), wiki: has('wiki'), dev, pushes: code && dev };
+}
 
-export const usePushes = (repo, favKey, top = 60) =>
-  useQuery({
+/** Why a feature is off when the token lacks its scope, for greyed-out settings. */
+export const NEEDS_SCOPE = {
+  code: 'Needs the Code (Read) scope on your token.',
+  release: 'Needs the Release (Read) scope on your token.',
+  wiki: 'Needs the Wiki (Read) scope on your token.',
+  write: 'Needs the Work Items (Read & Write) scope on your token.',
+};
+
+export const useRepos = (enabled) => {
+  const { pushes } = useCan();
+  return useQuery({ queryKey: ['repos'], queryFn: () => api('/api/repos'), staleTime: 10 * MIN, enabled: enabled !== false && pushes });
+};
+
+export const usePushes = (repo, favKey, top = 60) => {
+  const { pushes } = useCan();
+  return useQuery({
     queryKey: ['pushes', repo, repo === FAVORITE_REPOS ? favKey : null, ...(top === 60 ? [] : [top])],
     queryFn: () => api(`/api/pushes?repo=${enc(repo)}&top=${top}`),
-    enabled: !!repo,
+    enabled: !!repo && pushes,
     refetchInterval: 2 * MIN,
   });
+};
 
 export const useWorkItem = (id) =>
   useQuery({ queryKey: ['workitem', id], queryFn: () => api(`/api/workitem/${id}`), enabled: !!id, staleTime: MIN, refetchOnWindowFocus: true });
@@ -535,7 +564,10 @@ export function useSaveFocus() {
 }
 
 /** Saved branches and the work log per item (lib/worklog.js). Claude writes them from its sessions, so this polls. */
-export const useWorklog = (enabled = true) => useQuery({ queryKey: ['worklog'], queryFn: () => api('/api/worklog'), refetchInterval: 20000, enabled });
+export const useWorklog = (enabled = true) => {
+  const { dev } = useCan();
+  return useQuery({ queryKey: ['worklog'], queryFn: () => api('/api/worklog'), refetchInterval: 20000, enabled: enabled && dev });
+};
 
 const NO_WORK = { branches: [], log: [] };
 /** One item's saved branches and log (newest first). */

@@ -47,6 +47,13 @@ export function useChangePriority() {
 export function PriorityMenu({ item }) {
   const [open, setOpen] = useState(false);
   const change = useChangePriority();
+  if (useApp().readOnly)
+    return (
+      <span className="flex min-w-0 items-baseline gap-1.5">
+        <span className="font-mono tabular-nums">{item.priority}</span>
+        <span className="truncate text-ink-3">{priorityLabel(item.priority)}</span>
+      </span>
+    );
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>

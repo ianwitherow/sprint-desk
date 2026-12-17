@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Activity, CalendarArrowRight, ChevronsDownUp, CircleCheck, ChevronsUpDown, EyeOff, ListTree, Moon, Paperclip, Pin, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
-import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems, useCarryover, useChildTypes, useFeedActions, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
+import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems, useCan, useCarryover, useChildTypes, useFeedActions, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
 import { fmtHours, itemKey, useNow, useWeek, useWeekTotals, weekOf } from './lib/time.js';
@@ -146,6 +146,8 @@ export function App() {
   const iteration = sprintQ.data?.iteration || iterations.find((i) => i.id === iterationId);
 
   const reposQ = useRepos(ready);
+  // What the token can do: without a scope, what needs it is hidden rather than failing (lib/capabilities.js).
+  const can = useCan();
   const [repo, setRepo] = useState('');
 
   const [filters, setFilters] = useState(() => ({ hideDone: load('hideDone', false), hideParked: load('hideParked', false), states: null, tags: null, needsDrive: load('needsDrive', false), group: load('group', null), text: '', column: readUrl().column }));
@@ -192,6 +194,8 @@ export function App() {
   const touchNew = useCallback((ids) => seenNew.current(ids), []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Settings opened at a tab (the top bar's Read only marker opens Azure DevOps); null keeps the last one.
+  const [settingsTab, setSettingsTab] = useState(null);
   const [pat, setPat] = useState({ open: false, reason: null });
   const [unpinOver, setUnpinOver] = useState(false);
   // Rows checked in the tree for bulk actions; separate from selectedId, which is the keyboard cursor.
@@ -510,7 +514,8 @@ export function App() {
       const rules = automations(config);
       const moves = [];
       const later = [];
-      if (!rules.intoNow && !rules.intoNext && !rules.leaveNext) return { moves, later };
+      // A read-only token can't move anything.
+      if (can.readOnly || (!rules.intoNow && !rules.intoNext && !rules.leaveNext)) return { moves, later };
       const wasNow = new Set(before.now);
       const wasNext = new Set(before.next);
       const pinned = new Set([...lanes.now, ...lanes.next]);
@@ -533,7 +538,7 @@ export function App() {
       }
       return { moves, later };
     },
-    [config, types, byId],
+    [config, types, byId, can.readOnly],
   );
   // Sets each move's `key` state ('to', or 'from' to undo).
   const applyMoves = useCallback(
@@ -892,11 +897,13 @@ export function App() {
   // The right column shows Pushes or a sprint (previous, current or next, picked there); both choices are remembered.
   const [side, setSide] = useState(() => load('sidePane', 'pushes'));
   const changeSide = (v) => (save('sidePane', v), setSide(v));
+  // Pushes need the Code scope; without it the column only shows a sprint.
+  const sideShown = can.known && !can.pushes ? 'sprint' : side;
   const [panePick, setPanePick] = useState(() => load('sprintPanePick', 'current'));
   const rels = useMemo(() => sprintRels(iterations), [iterations]);
   const panePicks = useMemo(() => Object.fromEntries(PANE_PICKS.map((p) => [p.id, iterations.find((i) => rels.get(i.id) === p.id) || null])), [iterations, rels]);
   const paneIteration = panePicks[panePick] || panePicks.current || panePicks.next;
-  const paneShown = side === 'sprint' && !pushesCollapsed && !!config;
+  const paneShown = sideShown === 'sprint' && !pushesCollapsed && !!config;
   paneTarget.current = paneShown ? paneIteration?.id : null;
   const [paneCaught, setPaneCaught] = useState(false);
   // A row dragged out of the sprint pane can be dropped on the tree when it shows somewhere else (the backlog, or
@@ -1173,7 +1180,7 @@ export function App() {
       document.removeEventListener('drop', end);
     };
   }, []);
-  const bulk = useBulk({ team, items, byId, checked, setChecked, rows: allRows, iterations, iterationId, types, config, pinMany, flyTo, onTouch: touchNew });
+  const bulk = useBulk({ team, items, byId, checked, setChecked, rows: allRows, iterations, iterationId, types, config, pinMany, flyTo, onTouch: touchNew, readOnly: can.readOnly });
   // Carry-over: everything left open moves to the sprint under way in one go (Undo puts it back), or Review shows the
   // latest sprint that left work open in the Tree, done work hidden and the open work checked for the bulk bar.
   const carryable = carry ? carry.items.filter((i) => !carryReady.has(i.id)) : [];
@@ -1223,7 +1230,7 @@ export function App() {
   const paneDragPool = () => (dragFrom ? { pool: qc.getQueryData(['sprint', team, dragFrom])?.items } : undefined);
   const treeDropTarget =
     // Everything already holds every open item, so there's nowhere to move them by dropping on it.
-    treeDrag && dragFrom && dragFrom !== iterationId && view !== 'board' && iteration && iterationId !== 'everything'
+    !can.readOnly && treeDrag && dragFrom && dragFrom !== iterationId && view !== 'board' && iteration && iterationId !== 'everything'
       ? iterationId === 'backlog'
         ? { key: 'backlog', to: 'backlog', label: 'Team backlog' }
         : { key: iteration.id, to: iteration.path, label: iteration.name }
@@ -1331,7 +1338,7 @@ export function App() {
           }
           break;
         case 'b':
-          if (sel) copyBranch(sel);
+          if (sel && can.dev) copyBranch(sel);
           break;
         case 'o':
           if (sel) window.open(sel.url, '_blank', 'noopener');
@@ -1355,6 +1362,7 @@ export function App() {
           break;
         case 'Delete':
           // Asks first (DeleteDialog). The checked rows if there are any, else the selected one.
+          if (can.readOnly) break;
           if (checked.size && view !== 'board') askDelete(bulk.items);
           else if (sel) askDelete([sel]);
           break;
@@ -1362,7 +1370,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull, checked, check, extendCheck, bulk]);
+  }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull, checked, check, extendCheck, bulk, can.readOnly, can.dev]);
 
   // From a column count (Focus tiles, header legends): the Tree filters to that column's items; the Board opens
   // unfiltered, since its columns already sort the items by status and the others are useful context.
@@ -1413,7 +1421,7 @@ export function App() {
   // takes them, so dropping among a group's items puts them alongside those items. Null when nothing would move.
   const adoptTarget = useCallback(
     (row) => {
-      if (!treeDragIds?.length || !childTypes) return null;
+      if (can.readOnly || !treeDragIds?.length || !childTypes) return null;
       const dragged = treeDragIds.map((x) => byId.get(x));
       if (dragged.some((it) => !it)) return null;
       const fits = (parent) => {
@@ -1426,7 +1434,7 @@ export function App() {
       for (let p = row; p; p = byId.get(p.parentId)) if (fits(p)) return dragged.some((it) => it.parentId !== p.id) ? p : null;
       return null;
     },
-    [treeDragIds, childTypes, byId],
+    [treeDragIds, childTypes, byId, can.readOnly],
   );
   const adopt = useCallback(
     (parent) => {
@@ -1456,8 +1464,8 @@ export function App() {
   );
   const inTree = useCallback((id) => treeIds.current.has(id), []);
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree, markDone }),
-    [types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree, markDone],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree, markDone, readOnly: can.readOnly, dev: can.dev }),
+    [can.readOnly, can.dev, types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree, markDone],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
@@ -1466,7 +1474,7 @@ export function App() {
     return <Setup error={configQ.error} />;
   }
   const carryBanner =
-    carry && carryHidden[team] !== carry.target.id ? <CarryOverBanner carry={carry} readyCount={carryReady.size} onMoveAll={moveCarry} onReview={reviewCarry} onHide={hideCarry} /> : null;
+    carry && !can.readOnly && carryHidden[team] !== carry.target.id ? <CarryOverBanner carry={carry} readyCount={carryReady.size} onMoveAll={moveCarry} onReview={reviewCarry} onHide={hideCarry} /> : null;
   const actions = [
     ...[
       { key: 'me', label: 'View: your work' },
@@ -1477,7 +1485,7 @@ export function App() {
       .filter((v) => v.key !== scopeKey)
       .map((v) => ({ id: `scope-${v.key}`, label: v.label, icon: <User size={15} className="text-ink-3" />, run: () => changeScope(v.key) })),
     ...(view !== 'activity' ? [{ id: 'activity', label: 'Open Activity (a)', icon: <Activity size={15} className="text-ink-3" />, run: () => switchView('activity') }] : []),
-    ...(carry ? [{ id: 'carry', label: 'Carry over unfinished work', icon: <CalendarArrowRight size={15} className="text-ink-3" />, run: reviewCarry }] : []),
+    ...(carry && !can.readOnly ? [{ id: 'carry', label: 'Carry over unfinished work', icon: <CalendarArrowRight size={15} className="text-ink-3" />, run: reviewCarry }] : []),
     { id: 'done', label: filters.hideDone ? 'Show done items' : 'Hide done items', icon: <EyeOff size={15} className="text-ink-3" />, run: () => setFilter('hideDone', !filters.hideDone) },
     ...(config?.usePriority
       ? [{ id: 'nice', label: filters.hideNice ? 'Show nice-to-haves' : 'Hide nice-to-haves (priority 4)', icon: <EyeOff size={15} className="text-ink-3" />, run: () => setFilter('hideNice', !filters.hideNice) }]
@@ -1510,7 +1518,7 @@ export function App() {
         icon: <SquareTerminal size={15} className={s.status === 'active' ? 'text-ok' : 'text-warn'} />,
         run: () => openItem(s.items[0].id),
       })),
-    ...(config?.releaseNotes ? [{ id: 'release-note', label: 'Write a production release note', icon: <Rocket size={15} className="text-ink-3" />, run: () => setReleaseOpen(true) }] : []),
+    ...(config?.releaseNotes && can.release ? [{ id: 'release-note', label: 'Write a production release note', icon: <Rocket size={15} className="text-ink-3" />, run: () => setReleaseOpen(true) }] : []),
     { id: 'settings', label: 'Settings', icon: <Settings size={15} className="text-ink-3" />, run: () => setSettingsOpen(true) },
   ];
 
@@ -1557,9 +1565,10 @@ export function App() {
       <div className="relative z-[1] flex h-full flex-col">
         <TopBar
           viewToggle={viewToggle}
+          onHome={() => switchView('focus')}
           feedButton={config && <FeedButton feed={feed} open={feedOpen} onOpenChange={setFeedOpen} lookup={lookupWeekItem} onSeeAll={() => (setFeedOpen(false), switchView('activity'))} />}
           timerPill={<TimerPill titleFor={titleFor} />}
-          onReleaseNote={config?.releaseNotes ? () => setReleaseOpen(true) : null}
+          onReleaseNote={config?.releaseNotes && can.release ? () => setReleaseOpen(true) : null}
           personPicker={
             config && <PersonPicker me={me} people={people} value={scopeKey} onChange={changeScope} onManage={() => setSettingsOpen(true)} />
           }
@@ -1573,9 +1582,11 @@ export function App() {
           dark={theme.dark}
           onTheme={theme.toggleDark}
           onSettings={() => setSettingsOpen(true)}
+          readOnly={can.readOnly}
+          onReadOnly={() => (setSettingsTab('connection'), setSettingsOpen(true))}
           dropZones={
             <AnimatePresence>
-              {treeDrag || nearDrag ? (
+              {!can.readOnly && (treeDrag || nearDrag) ? (
                 <SprintDropZones
                   key="drag"
                   horizontal
@@ -1830,7 +1841,7 @@ export function App() {
                   onSelect={setSelectedId}
                   onOpen={openItem}
                   onToggle={toggle}
-                  onCopyBranch={copyBranch}
+                  onCopyBranch={can.dev ? copyBranch : null}
                   iteration={iteration}
                   hiddenNoun={scope.hidden}
                   onReveal={toggleReveal}
@@ -1851,8 +1862,8 @@ export function App() {
           </section>
           {config &&
             (pushesCollapsed ? (
-              <PushRail repo={repo} config={config} onExpand={togglePushes} side={side} />
-            ) : side === 'sprint' ? (
+              <PushRail repo={repo} config={config} onExpand={togglePushes} side={sideShown} />
+            ) : sideShown === 'sprint' ? (
               <SprintPane
                 team={team}
                 iteration={paneIteration}
@@ -1861,7 +1872,7 @@ export function App() {
                 onPick={(p) => (save('sprintPanePick', p), setPanePick(p))}
                 viewingId={iterationId}
                 dragIn={!!treeDrag && treeDragIn && !dragFrom}
-                switcher={<SideSwitch value={side} onChange={changeSide} />}
+                switcher={can.pushes ? <SideSwitch value={side} onChange={changeSide} /> : <span className="text-[14px] font-medium text-ink">Sprint</span>}
                 onOpen={openItem}
                 onCollapse={togglePushes}
                 onDragRow={dragPaneRow}
@@ -1913,7 +1924,8 @@ export function App() {
       />
       {config && <SettingsDialog
           open={settingsOpen}
-          onOpenChange={setSettingsOpen}
+          onOpenChange={(o) => (setSettingsOpen(o), o || setSettingsTab(null))}
+          startTab={settingsTab}
           config={config}
           theme={theme}
           team={team}

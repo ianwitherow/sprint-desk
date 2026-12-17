@@ -1,8 +1,9 @@
+import { ScopeNote } from './ScopeNote.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ExternalLink, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
-import { api, useSaveConfig } from '../lib/api.js';
+import { api, useCan, useSaveConfig } from '../lib/api.js';
 import { branchName, cx, load, save } from '../lib/util.js';
 import { resolveFolder } from '../../../lib/branch.js';
 import { Button, IconButton, Tip, Truncate } from './ui.jsx';
@@ -210,6 +211,8 @@ const normalize = (b) => ({ ...b, branchFormat: b.branchFormat.trim() || PRESETS
 
 /** Edits are a draft until Save in the Settings footer; `onDirty` tells the dialog how to save or discard them. */
 export function BranchSettings({ config, sampleItems = [], onDirty }) {
+  // Picking a wiki page needs the Wiki scope; the written guidelines work without it.
+  const { wiki } = useCan();
   const [saved, setSaved] = useState(() => pick(config));
   const [b, setB] = useState(saved);
   const save = useSaveConfig();
@@ -357,7 +360,7 @@ export function BranchSettings({ config, sampleItems = [], onDirty }) {
         <p className="text-[12px] leading-relaxed text-ink-3">
           Claude reads these before naming a branch. Your text wins over the wiki page.
         </p>
-        <WikiPicker value={b.branchWiki} onChange={(branchWiki) => set({ branchWiki })} />
+        {wiki ? <WikiPicker value={b.branchWiki} onChange={(branchWiki) => set({ branchWiki })} /> : <ScopeNote scope="wiki" />}
         <textarea
           aria-label="Branch guidelines for Claude"
           value={b.branchGuidelines}

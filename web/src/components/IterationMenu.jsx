@@ -44,7 +44,7 @@ export function MenuItem({ icon, children, hint, checked, ...props }) {
 
 /** The Iteration field in the item panel: shows where the item sits and moves it into the team's current sprint or out to the backlog. */
 export function IterationMenu({ item }) {
-  const { team, flyTo } = useApp();
+  const { team, flyTo, readOnly } = useApp();
   const iterations = useIterations(team).data || [];
   const current = iterations.find((i) => i.timeFrame === 'current');
   const inCurrent = !!current && item.iterationPath === current.path;
@@ -77,6 +77,14 @@ export function IterationMenu({ item }) {
     );
   };
 
+  const currentPill = inCurrent && <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-medium text-accent-text">current</span>;
+  if (readOnly)
+    return (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <Truncate>{label}</Truncate>
+        {currentPill}
+      </span>
+    );
   const menu = (
     <MenuPopover
       open={open}
@@ -92,7 +100,7 @@ export function IterationMenu({ item }) {
           )}
         >
           <Truncate>{label}</Truncate>
-          {inCurrent && <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-medium text-accent-text">current</span>}
+          {currentPill}
           <ChevronDown size={12} className="shrink-0 text-ink-3 opacity-50 transition-opacity group-hover/it:opacity-100 group-data-[state=open]/it:opacity-100" />
         </button>
       }

@@ -2,7 +2,8 @@ import { cleanTags, spellLike } from "./lib/tags.js";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { APP_DIR, loadConfig, saveConfig, savePat } from "./lib/config.js";
+import { APP_DIR, getPat, loadConfig, saveConfig, savePat } from "./lib/config.js";
+import { capabilities, cannotWrite, rememberScopes } from "./lib/capabilities.js";
 import { loadFocus, saveFocus } from "./lib/focus.js";
 import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
@@ -157,7 +158,7 @@ async function rowMeta(key, meta) {
   return timesheet.itemMeta(s);
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /** When to next ask whether a timer is still running (Settings > Time tracking). */
@@ -558,7 +559,18 @@ const routes = [
       return setDismissed(Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : [], !undo);
     },
   ],
-  ["GET", /^\/api\/token\/scopes$/, () => ado().tokenScopes()],
+  [
+    "GET",
+    /^\/api\/token\/scopes$/,
+    async () => {
+      const a = ado();
+      const r = await a.tokenScopes();
+      rememberScopes(a.cfg, getPat(), r);
+      return r;
+    },
+  ],
+  // What the saved token can do, so the app hides what needs a scope it lacks (lib/capabilities.js).
+  ["GET", /^\/api\/capabilities$/, () => capabilities(ado())],
   // The same check for a token that isn't saved yet, so the connect form can flag missing scopes before saving.
   // Organization and project default to the saved ones (a replacement token for the same place).
   [
@@ -580,7 +592,10 @@ const routes = [
       await probe.me().catch((e) => {
         throw placeError(e, place.org);
       });
-      return probe.tokenScopes();
+      const r = await probe.tokenScopes();
+      // Kept for when this token is saved, so the app knows what it can do straight away.
+      rememberScopes(probe.cfg, token, r);
+      return r;
     },
   ],
   ["GET", /^\/api\/textures$/, () => listTextures()],
@@ -1001,6 +1016,9 @@ const server = http.createServer(async (req, res) => {
     const m = url.pathname.match(re);
     if (!m || method !== req.method) continue;
     try {
+      // A token that can only read work items: say why here, rather than with Azure DevOps' own error.
+      if (method !== "GET" && /^\/api\/workitems?(\/|$)/.test(url.pathname) && cannotWrite())
+        throw new AdoError(403, "Your token can't change work items. It needs the Work Items (Read & Write) scope.");
       const result = await handler(req, url, m, res);
       if (!res.headersSent) send(res, 200, result);
     } catch (e) {

@@ -445,9 +445,11 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
               {lane === 'now' ? <PinOff size={14} /> : <Pin size={14} />}
             </IconButton>
           )}
-          <IconButton label="Copy branch name (b)" className="size-7" onClick={() => onCopyBranch(item)}>
-            <GitBranch size={14} />
-          </IconButton>
+          {onCopyBranch && (
+            <IconButton label="Copy branch name (b)" className="size-7" onClick={() => onCopyBranch(item)}>
+              <GitBranch size={14} />
+            </IconButton>
+          )}
           <Tip content="Open in Azure DevOps" icon>
             <a
               href={item.url}

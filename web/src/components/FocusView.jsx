@@ -3,7 +3,7 @@ import { LayoutGroup, MotionConfig, motion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
 import { toast } from 'sonner';
 import { ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, ClockPlus, Columns2, Columns3, Eye, EyeOff, History, Hourglass, Pause, Pin, Play, Square, X } from 'lucide-react';
-import { useChangeState, useFeed, usePushes, useWorklog } from '../lib/api.js';
+import { useCan, useChangeState, useFeed, usePushes, useWorklog } from '../lib/api.js';
 import { STREAM_KIND, StreamChips, UpdateRow, WorkRow, useStreamKinds, workStream } from './Activity.jsx';
 import { kindOf } from './Feed.jsx';
 import { fmtElapsed, fmtHM, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
@@ -203,11 +203,21 @@ function useFitTitle(title) {
  * to Resolved"). The state itself opens the column menu.
  */
 function StateStep({ item, startAs, onDone }) {
-  const { types, config } = useApp();
+  const { types, config, readOnly } = useApp();
   const changeState = useChangeState();
   const label = finishLabel(config, types, item.type);
   const [open, setOpen] = useState(false);
   const st = stateInfo(types, item);
+  // A read-only token: the state, with nothing to change it.
+  if (readOnly)
+    return (
+      <span className="inline-flex h-7 shrink-0 items-center rounded-lg bg-hero-ink/10 px-2.5 text-[12px] backdrop-blur-[4px]">
+        <span className="inline-flex items-baseline gap-1.5">
+          <Dot color={st.color} className="size-1.5 self-center" />
+          {item.state}
+        </span>
+      </span>
+    );
   return (
     // Frosted like the Up next list, since the Now card's ring runs behind it.
     <span className="inline-flex h-7 shrink-0 items-stretch overflow-hidden rounded-lg bg-hero-ink/10 text-[12px] backdrop-blur-[4px]">
@@ -1051,13 +1061,14 @@ const WORK_DAYS = 14;
 function TeamFeed({ repo, lookup, onSeeAll }) {
   const { openItem } = useApp();
   const q = usePushes(repo);
+  const can = useCan();
   const [shown, toggle] = useStreamKinds();
-  const pushes = shown.push ? (q.data?.pushes || []).filter((p) => !p.refs.every((r) => r.deleted)).slice(0, 8) : [];
+  const pushes = shown.push && can.pushes ? (q.data?.pushes || []).filter((p) => !p.refs.every((r) => r.deleted)).slice(0, 8) : [];
   // Sprint additions, comments and attachments from the bell's feed share the stream with pushes, newest first.
   // A squashed entry shows when any of its updates would (an assignment alone has no chip and stays out).
   const updates = (useFeed(true).data?.events || []).filter((e) => (e.parts || [e]).some((p) => shown[STREAM_KIND[kindOf(p)]]));
   const worklog = useWorklog(!!shown.work).data;
-  const work = shown.work ? workStream(worklog, lookup, new Date(Date.now() - WORK_DAYS * 86400000).toISOString()) : [];
+  const work = shown.work && can.dev ? workStream(worklog, lookup, new Date(Date.now() - WORK_DAYS * 86400000).toISOString()) : [];
   const stream = [...pushes.map((p) => ({ kind: 'push', at: p.date, p })), ...updates.map((e) => ({ kind: 'update', at: e.at, e })), ...work]
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, 8);

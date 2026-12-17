@@ -104,8 +104,9 @@ export function TimerProvider({ enabled, titleFor, lookupItem, switchTargets = [
           const description = at ? [`${titleFor(key)}, from ${clock(r.timer.start)}.`, startNotes(r)].filter(Boolean).join(' ') : titleFor(key);
           // Timing something usually means you've started it: move it along (Settings > Automations), or offer to.
           const item = key.startsWith('wi:') ? lookupItem?.(Number(key.slice(3))) : null;
-          const auto = automatedState(app?.config, app?.types, 'timerStart', item);
-          const target = startFor(app?.config, app?.types, item);
+          // Not with a read-only token, which can't change the state.
+          const auto = app?.readOnly ? null : automatedState(app?.config, app?.types, 'timerStart', item);
+          const target = app?.readOnly ? null : startFor(app?.config, app?.types, item);
           if (auto) changeState(item, auto, { title, description: `${description} · moved to ${auto} (was ${item.state})` });
           else if (target) toast(title, { description, duration: 8000, action: { label: `Set to ${target}`, onClick: () => changeState(item, target) } });
           else toast(title, { description });

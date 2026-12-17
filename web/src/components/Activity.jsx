@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, ChevronDown, GitBranch, GitCommitHorizontal, MessageSquare, NotebookPen, Paperclip, RefreshCw, Search, Sparkles, X } from 'lucide-react';
-import { attachmentUrl, useFeed, usePushes, useWorklog } from '../lib/api.js';
+import { attachmentUrl, useCan, useFeed, usePushes, useWorklog } from '../lib/api.js';
 import { commentsOf, filesOf } from '../lib/notify.js';
 import { cx, dayLabel, displayName, load, save, timeAgo } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
@@ -38,9 +38,11 @@ export function useStreamKinds() {
 }
 
 export function StreamChips({ shown, onToggle, counts, className }) {
+  // No Pushes chip without the Code scope (there would never be any), and no Work log without developer features.
+  const { pushes, dev } = useCan();
   return (
     <div role="group" aria-label="Show" className={cx('flex flex-wrap gap-1.5', className)}>
-      {STREAM_FILTERS.map(([k, label, Icon]) => (
+      {STREAM_FILTERS.filter(([k]) => (k !== 'push' || pushes) && (k !== 'work' || dev)).map(([k, label, Icon]) => (
         <button
           key={k}
           type="button"
@@ -210,12 +212,14 @@ const pkey = (p) => (p?.id || p?.uniqueName || p?.displayName || '').toLowerCase
 /** Every row the page can show, each with who did it and the text search looks through. */
 function useRows({ repo, lookup, shown }) {
   const { me } = useApp();
+  const can = useCan();
   const pushesQ = usePushes(repo, undefined, PUSHES);
   const feed = useFeed(true).data;
-  const worklog = useWorklog().data;
+  const wl = useWorklog().data;
+  const worklog = can.dev ? wl : null;
   const rows = useMemo(() => {
     const out = [];
-    for (const p of groupPushes(pushesQ.data?.pushes || [])) {
+    for (const p of groupPushes((can.pushes && pushesQ.data?.pushes) || [])) {
       if (p.refs.every((r) => r.deleted)) continue;
       out.push({
         kind: 'push',
@@ -248,7 +252,7 @@ function useRows({ repo, lookup, shown }) {
       });
     }
     return out.sort((a, b) => b.at.localeCompare(a.at));
-  }, [pushesQ.data, feed, worklog, lookup, me]);
+  }, [pushesQ.data, can.pushes, feed, worklog, lookup, me]);
   const visible = rows.filter((r) => (r.kind === 'push' ? shown.push : r.kind === 'update' ? r.kinds.some((k) => shown[k]) : shown.work));
   return { rows: visible, all: rows, pushesQ };
 }

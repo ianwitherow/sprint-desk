@@ -9,13 +9,36 @@ import { Picker } from './Picker.jsx';
 import { Button, IconButton } from './ui.jsx';
 
 // Keep in step with tokenScopes() in lib/ado.js (ids are its check ids) and the README.
+// Optional ones only turn on extra features (hides: what's hidden without them), so a token without them still works.
 const SCOPES = [
   { label: 'Work Items: Read & Write', ids: ['work-read', 'work-write'] },
-  { label: 'Code: Read', ids: ['code'] },
   { label: 'Project and Team: Read', ids: ['project'] },
-  { label: 'Release: Read', ids: ['release'] },
-  { label: 'Wiki: Read', ids: ['wiki'] },
+  { label: 'Code: Read', ids: ['code'], optional: true, hides: 'pushes and repositories' },
+  { label: 'Release: Read', ids: ['release'], optional: true, hides: 'release links' },
+  { label: 'Wiki: Read', ids: ['wiki'], optional: true, hides: 'wiki guidelines' },
 ];
+
+/** "a", "a and b", "a, b and c". */
+const listOf = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
+/** One scope as a chip: a check once the token has it, a warning when a needed one is missing, muted when optional. */
+function ScopeChip({ scope, results }) {
+  const state = scopeState(scope, results);
+  const off = state === 'missing';
+  return (
+    <span
+      className={cx(
+        'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[12px]',
+        off && !scope.optional ? 'bg-warn-soft text-ink' : 'bg-sunken text-ink-2',
+        off && scope.optional && 'text-ink-3 line-through decoration-ink-3/50',
+      )}
+    >
+      {state === 'ok' && <CircleCheck size={12} className="text-ok" />}
+      {off && !scope.optional && <CircleAlert size={12} className="text-warn" />}
+      {scope.label}
+    </span>
+  );
+}
 
 /** ok, missing, or unknown (not checked yet) for one scope, from the server's check results. */
 function scopeState(scope, results) {
@@ -199,6 +222,15 @@ export function PatForm({ reason, onDone }) {
   const canCheck = !!pat.trim() && (!askPlace || (projects.status === 'ready' && !!place.project.trim()));
   const check = useScopeCheck(pat, askPlace ? place.org : '', askPlace ? place.project : '', canCheck);
   const missing = SCOPES.filter((s) => scopeState(s, check.scopes) === 'missing');
+  const needed = missing.filter((s) => !s.optional);
+  const extras = missing.filter((s) => s.optional);
+  // Work items readable but not writable: everything shows, editing is hidden. Works, so it doesn't block connecting.
+  const readOnly = check.scopes.some((r) => r.id === 'work-read' && r.ok) && check.scopes.some((r) => r.id === 'work-write' && !r.ok);
+  const blocking = readOnly ? needed.filter((s) => !s.ids.includes('work-write')) : needed;
+  const turnOn = extras.length + (readOnly ? 1 : 0);
+  // First setup asks whether you write code (Settings > Extras' developer features); it follows the Code scope until you choose.
+  const [devChoice, setDev] = useState(null);
+  const devOn = devChoice ?? check.scopes.some((r) => r.id === 'code' && r.ok);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -207,6 +239,7 @@ export function PatForm({ reason, onDone }) {
     try {
       const body = askPlace ? { pat, ...place } : { pat };
       const res = await api('/api/pat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (askPlace) await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ devFeatures: devOn }) }).catch(() => {});
       toast.success(`Connected as ${displayName(res.me.displayName)}`);
       setPat('');
       onDone?.();
@@ -248,19 +281,15 @@ export function PatForm({ reason, onDone }) {
         <li>
           2. Under Scopes, choose <strong className="font-medium text-ink">Custom defined</strong> and <strong className="font-medium text-ink">Show all scopes</strong>, then select:
           <span className="mt-1.5 flex flex-wrap gap-1.5">
-            {SCOPES.map((s) => {
-              const state = scopeState(s, check.scopes);
-              return (
-                <span
-                  key={s.label}
-                  className={cx('inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[12px]', state === 'missing' ? 'bg-warn-soft text-ink' : 'bg-sunken text-ink-2')}
-                >
-                  {state === 'ok' && <CircleCheck size={12} className="text-ok" />}
-                  {state === 'missing' && <CircleAlert size={12} className="text-warn" />}
-                  {s.label}
-                </span>
-              );
-            })}
+            {SCOPES.filter((s) => !s.optional).map((s) => (
+              <ScopeChip key={s.label} scope={s} results={check.scopes} />
+            ))}
+          </span>
+          <span className="mt-2 block text-[12px] text-ink-3">Optional, for developer features:</span>
+          <span className="mt-1 flex flex-wrap gap-1.5">
+            {SCOPES.filter((s) => s.optional).map((s) => (
+              <ScopeChip key={s.label} scope={s} results={check.scopes} />
+            ))}
           </span>
         </li>
       </ol>
@@ -293,10 +322,34 @@ export function PatForm({ reason, onDone }) {
         </p>
       )}
       {check.status === 'done' && missing.length > 0 && (
-        <div className="mt-3 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px] text-ink">
-          This token is missing <strong className="font-medium">{missing.map((s) => s.label).join(', ')}</strong>. In Azure DevOps, edit the token and add{' '}
-          {missing.length === 1 ? 'it' : 'them'}. The token itself stays the same, so there's nothing to paste again.
-          <span className="mt-1.5 flex items-center gap-3">
+        <div className={cx('mt-3 rounded-lg border px-3 py-2.5 text-[12.5px] text-ink', blocking.length ? 'border-warn/30 bg-warn-soft' : 'border-line bg-sunken/60')}>
+          {blocking.length > 0 ? (
+            <p>
+              <strong className="font-medium">Sprint Desk needs {listOf(needed.map((s) => s.label))}.</strong> Add {needed.length === 1 ? 'it' : 'them'} to the token in Azure DevOps, then
+              check again.
+            </p>
+          ) : readOnly ? (
+            <p>
+              <strong className="font-medium">Ready to connect, read only.</strong> This token can see work items but not change them, so Sprint Desk hides editing
+              {extras.length ? `, and ${listOf(extras.map((s) => s.hides))}` : ''}.
+            </p>
+          ) : (
+            <p>
+              <strong className="font-medium">Ready to connect.</strong> Without {listOf(extras.map((s) => s.label.split(':')[0]))}, Sprint Desk hides{' '}
+              {listOf(extras.map((s) => s.hides))}.
+            </p>
+          )}
+          {blocking.length > 0 && extras.length > 0 && (
+            <p className="mt-1 text-ink-2">
+              {listOf(extras.map((s) => s.label.split(':')[0]))} {extras.length === 1 ? 'is' : 'are'} optional: without {extras.length === 1 ? 'it' : 'them'}, Sprint Desk hides {listOf(extras.map((s) => s.hides))}.
+            </p>
+          )}
+          <p className="mt-1 text-ink-2">
+            {blocking.length
+              ? "The token itself stays the same, so there's nothing to paste again."
+              : `To turn ${turnOn === 1 ? 'it' : 'them'} on, add the ${turnOn === 1 ? 'scope' : 'scopes'} to this token (if your access allows), then check again. Or connect now and add ${turnOn === 1 ? 'it' : 'them'} any time.`}
+          </p>
+          <span className="mt-2 flex items-center gap-3">
             <a href={tokensUrl(place.org)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-accent-text hover:underline">
               Open your tokens <ExternalLink size={11} />
             </a>
@@ -306,11 +359,20 @@ export function PatForm({ reason, onDone }) {
           </span>
         </div>
       )}
+      {askPlace && (
+        <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-lg border border-line px-3 py-2.5 text-[12.5px]">
+          <input type="checkbox" checked={devOn} onChange={(e) => setDev(e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
+          <span>
+            <span className="font-medium text-ink">I write code</span>
+            <span className="block text-ink-3">Adds branches and a work log to cards, and pushes from your repositories.</span>
+          </span>
+        </label>
+      )}
       {error && <p className="mt-2 text-[12.5px] text-danger">{error}</p>}
       <div className="mt-5 flex justify-end">
         <Button variant="primary" type="submit" disabled={!pat.trim() || (askPlace && (!place.org.trim() || !place.project.trim())) || busy}>
           {busy && <Loader2 size={14} className="animate-spin" />}
-          {busy ? 'Checking...' : check.status === 'done' && missing.length > 0 ? 'Connect anyway' : 'Save and connect'}
+          {busy ? 'Checking...' : check.status !== 'done' || !missing.length ? 'Save and connect' : blocking.length ? 'Connect anyway' : readOnly && !extras.length ? 'Connect read only' : 'Connect without them'}
         </Button>
       </div>
     </form>

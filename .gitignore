@@ -13,3 +13,4 @@ sessions/
 /backups/
 dist-mcp/
 worklog.json
+capabilities.json

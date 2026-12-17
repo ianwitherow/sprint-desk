@@ -45,7 +45,7 @@ const targetIcon = (t) => (t.key === 'backlog' ? Inbox : t.rel === 'current' ? C
  * Everything the tree can do to several checked items at once. Shared by the action bar, the right-click menu and
  * the drop zones under the sprint picker.
  */
-export function useBulk({ team, items, byId, checked, setChecked, rows, iterations, iterationId, types, config, pinMany, flyTo, onTouch }) {
+export function useBulk({ team, items, byId, checked, setChecked, rows, iterations, iterationId, types, config, pinMany, flyTo, onTouch, readOnly }) {
   const qc = useQueryClient();
   const selected = useMemo(() => [...checked].map((id) => byId.get(id)).filter(Boolean), [checked, byId]);
   const ids = useMemo(() => selected.map((i) => i.id), [selected]);
@@ -94,6 +94,8 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
   // pool: the items to look the ids up in, when they come from somewhere other than the tree (the sprint pane).
   const moveTo = useCallback(
     async (pickedIds, target, { from: origin, pool, confirmed } = {}) => {
+      // Every drop onto a sprint ends here: a read-only token can't move anything.
+      if (readOnly) return;
       onTouch?.(pickedIds);
       // Rows dragged from the sprint pane aren't in the tree: look them up in the loaded sprints, freshest first.
       if (!pool && pickedIds.some((id) => !byId.has(id))) {
@@ -183,7 +185,7 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
             },
       );
     },
-    [byId, kids, types, sprintPaths, run, team, setChecked, flyTo, qc, onTouch],
+    [byId, kids, types, sprintPaths, run, team, setChecked, flyTo, qc, onTouch, readOnly],
   );
 
   const setState = useCallback(
@@ -381,6 +383,8 @@ function AssignMenu({ bulk }) {
  * finished one, so what it left open moves on in one click.
  */
 export function BulkBar({ bulk, carryTo }) {
+  // A read-only token keeps what doesn't change work items: Next, Copy.
+  const { readOnly } = useApp();
   if (!bulk.count) return null;
   return (
     <div
@@ -400,7 +404,7 @@ export function BulkBar({ bulk, carryTo }) {
         <span className="w-1.5" />
       )}
       <span className="mx-1 h-5 w-px bg-line" />
-      {carryTo && (
+      {carryTo && !readOnly && (
         <Button variant="primary" className="mr-1" onClick={(e) => bulk.moveTo(bulk.ids, carryTo, { from: e.currentTarget.getBoundingClientRect() })}>
           <CalendarArrowRight size={14} /> Move {bulk.count} to {carryTo.label}
         </Button>
@@ -409,15 +413,17 @@ export function BulkBar({ bulk, carryTo }) {
       <BarButton icon={Hourglass} onClick={bulk.pinNext}>
         Add to Next
       </BarButton>
-      {bulk.states.length > 0 && <StatesMenu bulk={bulk} />}
-      <AssignMenu bulk={bulk} />
-      <MoveMenu bulk={bulk} />
+      {!readOnly && bulk.states.length > 0 && <StatesMenu bulk={bulk} />}
+      {!readOnly && <AssignMenu bulk={bulk} />}
+      {!readOnly && <MoveMenu bulk={bulk} />}
       <BarButton icon={Copy} onClick={bulk.copy}>
         Copy
       </BarButton>
-      <IconButton label="Delete (Del)" className="size-8 hover:!text-danger" onClick={() => askDelete(bulk.items)}>
-        <Trash2 size={15} />
-      </IconButton>
+      {!readOnly && (
+        <IconButton label="Delete (Del)" className="size-8 hover:!text-danger" onClick={() => askDelete(bulk.items)}>
+          <Trash2 size={15} />
+        </IconButton>
+      )}
       <span className="mx-1 h-5 w-px bg-line" />
       <IconButton label="Clear selection (Esc)" className="size-8" onClick={bulk.clear}>
         <X size={15} />

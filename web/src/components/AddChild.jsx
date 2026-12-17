@@ -23,7 +23,12 @@ const toHtml = (text) =>
  * current sprint" (on by default while viewing the current sprint) sends it there instead.
  */
 /** align: which edge of the + the form lines up with (start when the + sits at the row's left). */
-export function AddChild({ parent, iteration, onCreated, text, align = 'end', className = 'size-7' }) {
+/** Left out when the token can't change work items. */
+export function AddChild(props) {
+  return useApp().readOnly ? null : <AddChildForm {...props} />;
+}
+
+function AddChildForm({ parent, iteration, onCreated, text, align = 'end', className = 'size-7' }) {
   const { config, team, types, flyTo, childTypes } = useApp();
   // What the team's backlog takes under this type, the usual one first (Bugs follow its "Working with bugs" setting).
   const kinds = childTypes?.[parent.type];

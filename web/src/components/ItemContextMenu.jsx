@@ -84,6 +84,13 @@ export function AssigneeMenu({ item }) {
   const [open, setOpen] = useState(false);
   const current = item.assignedTo || null;
   const pick = (p) => (setOpen(false), assign(item, p));
+  if (app.readOnly)
+    return (
+      <span className="flex min-w-0 items-center gap-2">
+        <Avatar person={current} size={20} />
+        <Truncate>{displayName(current?.displayName) || 'Unassigned'}</Truncate>
+      </span>
+    );
   return (
     <MenuPopover
       open={open}
@@ -243,6 +250,8 @@ function BulkMenuBody({ bulk, origin }) {
         Add to Next
       </Item>
       <Sep />
+      {!app.readOnly && (
+        <>
       {bulk.states.length > 0 && (
         <Sub icon={Check} label="State">
           {bulk.states.map((s) => (
@@ -268,13 +277,17 @@ function BulkMenuBody({ bulk, origin }) {
           </Item>
         ))}
       </Sub>
+        </>
+      )}
       <Item icon={Copy} onSelect={bulk.copy}>
         Copy numbers and titles
       </Item>
       <Sep />
-      <Item icon={Trash2} hint="Del" danger onSelect={() => askDelete(bulk.items)}>
-        Delete {bulk.count} items...
-      </Item>
+      {!app.readOnly && (
+        <Item icon={Trash2} hint="Del" danger onSelect={() => askDelete(bulk.items)}>
+          Delete {bulk.count} items...
+        </Item>
+      )}
       <Item icon={X} hint="Esc" onSelect={bulk.clear}>
         Clear selection
       </Item>
@@ -409,6 +422,9 @@ function MenuBody({ item, app, origin }) {
         </Item>
       )}
       <Sep />
+      {/* Changes to the item, left out when the token can't make them. */}
+      {!app.readOnly && (
+        <>
       {states.length > 0 && (
         <Sub icon={Check} label="State">
           {states.map(stateRow)}
@@ -440,24 +456,32 @@ function MenuBody({ item, app, origin }) {
           </Item>
         )
       )}
+        </>
+      )}
       <Sub icon={Copy} label="Copy">
         <Item icon={Hash} onSelect={() => copy(`#${item.id} ${item.title}`, 'reference')}>
           Number and title
         </Item>
-        <Item icon={GitBranch} hint="b" onSelect={() => copy(branchName(config, item), 'branch name')}>
-          Branch name
-        </Item>
+        {app.dev && (
+          <Item icon={GitBranch} hint="b" onSelect={() => copy(branchName(config, item), 'branch name')}>
+            Branch name
+          </Item>
+        )}
         <Item icon={Link2} onSelect={() => copy(url, 'link')}>
           Link
         </Item>
       </Sub>
-      <Item icon={Tag} hint={item.tags?.length ? item.tags.join(', ') : null} onSelect={() => askTags(item)}>
-        Tags...
-      </Item>
-      <Sep />
-      <Item icon={Trash2} hint="Del" danger onSelect={() => askDelete([item])}>
-        Delete...
-      </Item>
+      {!app.readOnly && (
+        <>
+          <Item icon={Tag} hint={item.tags?.length ? item.tags.join(', ') : null} onSelect={() => askTags(item)}>
+            Tags...
+          </Item>
+          <Sep />
+          <Item icon={Trash2} hint="Del" danger onSelect={() => askDelete([item])}>
+            Delete...
+          </Item>
+        </>
+      )}
     </>
   );
 }

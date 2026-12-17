@@ -48,6 +48,7 @@ export function PointsMenu({ item }) {
   const [custom, setCustom] = useState('');
   const change = useChangePoints();
   const pick = (v) => (setOpen(false), setCustom(''), change(item, v));
+  if (useApp().readOnly) return item.effort != null ? <span className="font-mono tabular-nums">{item.effort}</span> : <span className="text-ink-3">None</span>;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>

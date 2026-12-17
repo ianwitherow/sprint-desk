@@ -66,7 +66,7 @@ export function buildCards(items, { mode, types, scope, filters }) {
 
 function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
   const { item } = card;
-  const { focusLane, focusInherited, types } = useApp();
+  const { focusLane, focusInherited, types, readOnly } = useApp();
   const lane = focusLane.get(item.id);
   const covered = !lane && focusInherited.get(item.id);
   const inNow = lane === 'now' || covered?.lane === 'now';
@@ -137,7 +137,9 @@ function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
         )}
         {showOwner && <span className="ml-auto">{item.assignedTo ? <Avatar person={item.assignedTo} size={20} /> : <span className="text-[11px] text-ink-3">Unassigned</span>}</span>}
       </div>
-      {/* Pinning is by drag or the right-click menu; the row only moves the card between columns. */}
+      {/* Pinning is by drag or the right-click menu; the row only moves the card between columns, so a read-only
+          token (which can't change the state) has none. */}
+      {!readOnly && (
       <div className="mt-2.5 flex items-center gap-1.5 border-t border-line pt-2.5">
         {prev && (
           <Tip content={`Back to ${prev.name}`} icon>
@@ -161,6 +163,7 @@ function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
           </button>
         )}
       </div>
+      )}
     </div>
     </ItemContextMenu>
   );
@@ -219,7 +222,7 @@ function columnTip(column, cards) {
 }
 
 export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
-  const { types, config } = useApp();
+  const { types, config, readOnly } = useApp();
   const columns = workflowColumns(config, types);
   const [mode, setMode] = useState(() => load('boardMode', 'tasks'));
   const [over, setOver] = useState(null);
@@ -247,6 +250,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
   }
 
   const move = (item, col, quiet = false) => {
+    if (readOnly) return;
     const column = columns[col];
     const state = targetState(column, item, types);
     if (!state) {
@@ -300,7 +304,8 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
             key={c.name + i}
             aria-label={c.name}
             onDragOver={(e) => {
-              if (!isItemDrag(e) || !isDragFrom(e, 'board')) return;
+              // Moving a card changes its state, which a read-only token can't; cards still drag onto Now and Up next.
+              if (readOnly || !isItemDrag(e) || !isDragFrom(e, 'board')) return;
               e.preventDefault();
               e.dataTransfer.dropEffect = 'move';
               setOver(i);
@@ -308,6 +313,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
             onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setOver(null)}
             onDrop={(e) => {
               setOver(null);
+              if (readOnly) return;
               const d = readDrag(e);
               const card = d && cards.find((x) => x.item.id === d.id);
               if (card) {

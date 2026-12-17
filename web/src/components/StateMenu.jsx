@@ -16,8 +16,9 @@ const STEP = 'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2
  * item in Now it also takes it out, like the Now card. Beside it, Park for open work, once parked states are set.
  */
 export function StateAction({ item }) {
-  const { types, config } = useApp();
+  const { types, config, readOnly } = useApp();
   const changeState = useChangeState();
+  if (readOnly) return null;
   const cat = stateInfo(types, item).category;
   // Park (Settings > Workflow): open work that isn't parked already, into its type's parked state.
   const park = (cat === 'todo' || cat === 'doing') && !types?.[item.type]?.states?.[item.state]?.parked ? parkState(config, types, item.type) : null;
@@ -70,14 +71,15 @@ function StateStep({ item }) {
 
 /** `showChevron` keeps the chevron visible (the item panel); in dense rows it appears on hover. */
 export function StateMenu({ item, className, align = 'start', showChevron = false }) {
-  const { types, config } = useApp();
+  const { types, config, readOnly } = useApp();
   const [open, setOpen] = useState(false);
   // Undoable (Ctrl+Z, or the toast's Undo), like every other state change.
   const changeState = useChangeState();
   const [pending, setPending] = useState(false);
   // The workflow's shortlist, then the extra states picked in Settings > Board.
   const { short: options, more } = menuStates(config, types, item.type);
-  if (!options.length) return <StateLabel item={item} className={className} />;
+  // A read-only token (no Work Items write) gets the state without the menu.
+  if (readOnly || !options.length) return <StateLabel item={item} className={className} />;
   const row = (s) => (
     <button
       key={s}

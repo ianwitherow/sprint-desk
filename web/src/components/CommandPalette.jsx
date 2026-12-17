@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useDebounced, useFind } from '../lib/api.js';
+import { useCan, useDebounced, useFind } from '../lib/api.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Command, defaultFilter } from 'cmdk';
 import { ArrowUpRight, CalendarDays, FolderGit2, Hash, Layers, Search, SlidersHorizontal, Star } from 'lucide-react';
@@ -88,6 +88,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
     <span className="w-[84px] shrink-0 truncate text-[11.5px] text-ink-3">{i.assignedTo?.displayName ? firstName(i.assignedTo.displayName) : ''}</span>
   );
   const remote = useFind(open && !idMatch ? q : '', team);
+  const { pushes: code } = useCan();
   const inList = new Set(items.map((i) => i.id));
   // Project matches come already matched by the server (title or description) and sorted newest-changed first.
   const others = (remote.data?.matches || [])
@@ -193,6 +194,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                     </Item>
                   ))}
               </Command.Group>
+              {code && (
               <Command.Group heading="Show pushes from">
                 <Item value="repo-all" keywords={['all repositories', 'feed', 'pushes']} onSelect={run(() => onRepo(ALL_REPOS))}>
                   <Layers size={15} className="text-accent-text" /> All active repositories
@@ -210,6 +212,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                   </Item>
                 ))}
               </Command.Group>
+              )}
             </Command.List>
             <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[11.5px] text-ink-3">
               <span><kbd>↑</kbd> <kbd>↓</kbd> navigate</span>

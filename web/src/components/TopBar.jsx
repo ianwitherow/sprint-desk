@@ -1,12 +1,16 @@
-import { CalendarDays, Inbox, Layers, Moon, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
+import { CalendarDays, Inbox, Layers, Lock, Moon, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
 import { cx, fmtDate, sprintRels } from '../lib/util.js';
 import { IconButton, Tip, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 import { MOD_KEY, shortcut } from '../lib/keys.js';
 
-export function Brand() {
+export function Brand({ onClick }) {
+  const Tag = onClick ? 'button' : 'div';
   return (
-    <div className="flex items-center gap-2.5 pr-2">
+    <Tag
+      {...(onClick && { type: 'button', onClick, 'aria-label': 'Sprint Desk: go to Focus' })}
+      className={cx('flex items-center gap-2.5 pr-2', onClick && 'rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-accent/40')}
+    >
       <span className="relative flex size-8 items-center justify-center rounded-[10px] bg-ink text-bg shadow-[inset_0_-2px_0_rgba(0,0,0,0.25)]">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" strokeWidth="2.4" strokeLinecap="round">
           <path d="M5 18V6" stroke="currentColor" />
@@ -16,11 +20,11 @@ export function Brand() {
         </svg>
       </span>
       <span className="font-display text-[19px] font-semibold italic tracking-[-0.01em] text-ink">Sprint Desk</span>
-    </div>
+    </Tag>
   );
 }
 
-export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, timerPill, personPicker, onReleaseNote, viewToggle, feedButton, dropZones }) {
+export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, onHome, readOnly, onReadOnly, timerPill, personPicker, onReleaseNote, viewToggle, feedButton, dropZones }) {
   const dated = iterations.filter((i) => i.startDate);
   const undated = iterations.filter((i) => !i.startDate && i.timeFrame !== 'backlog' && i.timeFrame !== 'everything');
   const backlog = iterations.find((i) => i.timeFrame === 'backlog');
@@ -45,7 +49,7 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
 
   return (
     <header className="relative z-10 flex min-w-0 flex-nowrap items-center gap-3 border-b border-line/70 bg-panel/60 px-5 py-2.5 backdrop-blur-md">
-      <Brand />
+      <Brand onClick={onHome} />
       <div className="mx-1 h-6 w-px bg-line" />
       <Picker
         value={team}
@@ -114,6 +118,18 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
       {personPicker && <span className="-mx-1.5 text-ink-3/60">/</span>}
       {personPicker}
       <div className="flex-1" />
+      {/* The token can see work items but not change them: says so once, here, instead of on every control. */}
+      {readOnly && (
+        <Tip content="Your token can't change work items, so editing is hidden. Click to see its scopes.">
+          <button
+            type="button"
+            onClick={onReadOnly}
+            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line bg-sunken px-2.5 text-[12px] font-medium text-ink-3 transition-colors hover:border-line-strong hover:text-ink"
+          >
+            <Lock size={12} /> Read only
+          </button>
+        </Tip>
+      )}
       {timerPill}
       <Tip content={`Search (${shortcut('K')})`} icon>
       <button

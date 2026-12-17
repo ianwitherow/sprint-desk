@@ -20,15 +20,19 @@ A personal desk for any Azure DevOps project: your sprint as a tree, board and f
 - [Node.js](https://nodejs.org) 20 or newer
 - An Azure DevOps **personal access token** (create one at `https://dev.azure.com/<your-org>/_usersSettings/tokens`) with these scopes:
 
-| Scope | Access | Used for |
-| --- | --- | --- |
-| Work Items | Read & Write | Sprint tree, item details, state changes, attaching Drive files, creating items through Claude |
-| Code | Read | Push feed, branches, pull requests |
-| Project and Team | Read | Teams, sprints and team members |
-| Release | Read | Release links in production release notes |
-| Wiki | Read | Branch guidelines from a wiki page |
+| Scope | Access | Needed? | Used for |
+| --- | --- | --- | --- |
+| Work Items | Read & Write | Yes (Read alone works, read only) | Sprint tree, item details, state changes, attaching Drive files, creating items through Claude |
+| Project and Team | Read | Yes | Teams, sprints and team members |
+| Code | Read | Optional | Push feed, repositories, branches, pull requests |
+| Release | Read | Optional | Release links in production release notes |
+| Wiki | Read | Optional | Branch guidelines from a wiki page |
 
 Under "Scopes", choose **Custom defined** and then **Show all scopes** to find Release and Wiki.
+
+The optional scopes are for developer features. Without one (left off the token, or not part of your access in Azure DevOps, e.g. Stakeholder access has no Repos), Sprint Desk hides what needs it instead of showing errors: no Pushes column or chips, no release note button, and the settings that need it are greyed out with the reason. The connect screen and Settings > Azure DevOps say which are missing and what's hidden; add a scope to the token any time and check again to turn its features on. What the token can do is checked once and kept in `capabilities.json` (gitignored), rechecked every 12 hours (hourly while something is missing) and whenever the scopes are checked.
+
+A token with Work Items **Read** but not **Write** connects read only: everything shows, editing is hidden (state menus and buttons, assigning, moving between sprints, creating, tags, deleting, attaching, Board drags, carry-over, Settings > Automations), and a **Read only** marker in the top bar leads to the token's scopes. The server refuses edits from such a token with the same reason.
 
 ## Setup
 
@@ -172,11 +176,15 @@ Hours live in `timesheet.json` (gitignored). Set `SPRINT_DESK_DATA=<dir>` to kee
 
 ## Extras
 
-Settings → Extras holds features some teams use and others don't. Each is off until you turn it on.
+Settings → Extras holds features some teams use and others don't.
+
+### Developer features
+
+Branches and a work log on cards (with `b` to copy a branch name), the Work log and Pushes in Activity and Focus, the Pushes column, and Settings → Branch names. On unless turned off; first-time setup asks ("I write code", ticked when the token has the Code scope), so project managers and scrum masters get a quieter app. Pushes also need the Code scope.
 
 ### Production release notes
 
-Once turned on (with the project name your notes start with), the rocket button in the top bar (or Ctrl+K, or `?release-note`) opens a composer for the roadmap blurb: date, "Completed -" prefix, project line, what shipped, optional CHG #, releases and status. Type `#` in "What shipped" for work item suggestions (Now/Next pins first, then items with hours this week, your sprint items, the rest of the sprint). Releases come from the chosen release pipeline (defaults to your team's Production pipeline; needs the PAT's **Release (Read)** scope) or can be typed by hand. "Copy for Google Docs" copies rich text with working links for work items and releases, and saves the note to the list on the left so a later publish can be added to it. Notes live in `notes.json` (gitignored).
+Off until turned on. Once turned on (with the project name your notes start with), the rocket button in the top bar (or Ctrl+K, or `?release-note`) opens a composer for the roadmap blurb: date, "Completed -" prefix, project line, what shipped, optional CHG #, releases and status. Type `#` in "What shipped" for work item suggestions (Now/Next pins first, then items with hours this week, your sprint items, the rest of the sprint). Releases come from the chosen release pipeline (defaults to your team's Production pipeline; needs the PAT's **Release (Read)** scope) or can be typed by hand. "Copy for Google Docs" copies rich text with working links for work items and releases, and saves the note to the list on the left so a later publish can be added to it. Notes live in `notes.json` (gitignored).
 
 ## Claude sessions on work items
 

@@ -86,7 +86,7 @@ function FilePickButton({ onFile, children, variant = 'default' }) {
 
 function DriveCard({ link, itemId }) {
   const [busy, upload] = useUpload(itemId, { driveId: link.fileId, driveUrl: link.url });
-  const canAttach = link.kind !== 'folder';
+  const canAttach = link.kind !== 'folder' && !useApp().readOnly;
   const [over, drop] = useDropTarget(upload, !canAttach || !!busy);
   const kind = KIND[link.kind] || KIND.file;
   const Icon = kind.icon;
@@ -228,10 +228,13 @@ function Section({ title, count, children, right }) {
 }
 
 function Attachments({ item }) {
+  const { readOnly } = useApp();
   const [busy, upload] = useUpload(item.id, {});
-  const [over, drop] = useDropTarget(upload, !!busy);
+  const [over, drop] = useDropTarget(upload, !!busy || readOnly);
   const others = item.attachments.filter((a) => !a.driveFileId);
   const files = others.map(attachmentFile);
+  // A read-only token can't attach: the files there are, or nothing.
+  if (readOnly && !others.length) return null;
   return (
     <Section title="Attachments" count={others.length || null}>
       {others.length > 0 && (
@@ -250,6 +253,7 @@ function Attachments({ item }) {
           })}
         </ul>
       )}
+      {!readOnly && (
       <div
         {...drop}
         className={cx(
@@ -268,12 +272,13 @@ function Attachments({ item }) {
           </>
         )}
       </div>
+      )}
     </Section>
   );
 }
 
 function Body({ item, onOpen }) {
-  const { config, types, focusLane, focusInherited, pin, unpin, sessionsIdx } = useApp();
+  const { config, types, focusLane, focusInherited, pin, unpin, sessionsIdx, dev } = useApp();
   const [hideDoneKids, setHideDoneKids] = useState(() => load('childrenHideDone', false));
   const doneKids = item.children.filter((c) => isDone(types, c)).length;
   const shownKids = hideDoneKids ? item.children.filter((c) => !isDone(types, c)) : item.children;
@@ -385,9 +390,11 @@ function Body({ item, onOpen }) {
             </Button>
           }
         >
-          <MenuItem icon={<GitBranch size={15} className="shrink-0 text-ink-3" />} hint={branch} onClick={() => (setCopyOpen(false), copy(branch, 'branch name'))}>
-            Branch name
-          </MenuItem>
+          {dev && (
+            <MenuItem icon={<GitBranch size={15} className="shrink-0 text-ink-3" />} hint={branch} onClick={() => (setCopyOpen(false), copy(branch, 'branch name'))}>
+              Branch name
+            </MenuItem>
+          )}
           <MenuItem icon={<Hash size={15} className="shrink-0 text-ink-3" />} hint={`#${item.id} ${item.title}`} onClick={() => (setCopyOpen(false), copy(`#${item.id} ${item.title}`, 'reference'))}>
             Number and title
           </MenuItem>
@@ -441,7 +448,8 @@ function Body({ item, onOpen }) {
         </span>
       </div>
 
-      <ItemWork item={item} />
+      {/* Branches and the work log are developer features (Settings > Extras). */}
+      {dev && <ItemWork item={item} />}
 
       <SessionsSection entries={sessionsIdx?.get(item.id)} itemId={item.id} />
 

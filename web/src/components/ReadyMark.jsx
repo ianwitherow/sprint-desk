@@ -11,7 +11,7 @@ const PILL = 'inline-flex shrink-0 items-center gap-1 rounded-md bg-ok-soft px-1
  * finished state (Settings > Workflow), undoably. ready: its readyToClose entry, or nothing.
  */
 export function ReadyMark({ item, ready, className }) {
-  const { types, config } = useApp();
+  const { types, config, readOnly } = useApp();
   const changeState = useChangeState();
   if (!ready) return null;
   const to = finishState(config, types, item.type);
@@ -21,7 +21,7 @@ export function ReadyMark({ item, ready, className }) {
       {ready.done}/{ready.done} done
     </>
   );
-  if (!to) return <span className={cx(PILL, className)}>{body}</span>;
+  if (!to || readOnly) return <span className={cx(PILL, className)}>{body}</span>;
   return (
     <Tip content={`Move to ${to}`}>
       <button

@@ -158,7 +158,7 @@ async function rowMeta(key, meta) {
   return timesheet.itemMeta(s);
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /** When to next ask whether a timer is still running (Settings > Time tracking). */

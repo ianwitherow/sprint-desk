@@ -328,7 +328,7 @@ function MenuBody({ item, app, origin }) {
         ),
       (e) => toast.error(`Couldn't add #${item.id}`, { description: e.message }),
     );
-  // The shortlist, then the extra states picked in Settings > Board, as in the item panel's state menu.
+  // The shortlist, then the extra states picked in Settings > Workflow, as in the item panel's state menu.
   const { short: states, more: moreStates } = item.state ? menuStates(config, types, item.type) : { short: [], more: [] };
   // Park (Settings > Workflow) for open work, Resume for parked work.
   const cat = item.state ? stateInfo(types, item).category : null;

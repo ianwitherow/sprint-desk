@@ -63,7 +63,7 @@ export function startState(config, types, type) {
   const states = types?.[type]?.states || {};
   const picked = config?.startStates?.[type];
   if (picked && states[picked]) return picked;
-  const inProgress = Object.keys(states).filter((s) => states[s].category === 'InProgress');
+  const inProgress = Object.keys(states).filter((s) => states[s].category === 'InProgress' && !states[s].parked);
   for (const name of START_NAMES) {
     const hit = inProgress.find((s) => s.toLowerCase() === name);
     if (hit) return hit;
@@ -76,7 +76,7 @@ export function parkState(config, types, type) {
   const states = types?.[type]?.states || {};
   const picked = config?.parkTo?.[type];
   if (picked && states[picked]?.parked) return picked;
-  return (config?.parkedStates || []).find((s) => states[s]?.parked) || null;
+  return Object.keys(states).find((s) => states[s].parked) || null;
 }
 
 /** For an item that hasn't been started (its state is in the Proposed category, e.g. New), the state that starts it; else null. */
@@ -109,16 +109,21 @@ export function quickStates(columns, types, type) {
 }
 
 /**
- * What an item's state menu offers: one state per column (short), then the extra states picked in Settings > Board
+ * What an item's state menu offers: one state per column (short), then the extra states picked in Settings > Workflow
  * that its type has (more). Until some are picked, the extras are the parked states.
  */
 export function menuStates(config, types, type) {
   const short = quickStates(workflowColumns(config, types), types, type);
-  const pick = new Set(extraMenuStates(config));
+  const pick = new Set(extraMenuStates(config, types));
   return { short, more: Object.keys(types?.[type]?.states || {}).filter((s) => !short.includes(s) && pick.has(s)) };
 }
 
-export const extraMenuStates = (config) => config?.menuStates ?? config?.parkedStates ?? [];
+export function extraMenuStates(config, types) {
+  if (config?.menuStates) return config.menuStates;
+  const parked = new Set();
+  for (const t of Object.values(types || {})) for (const [s, v] of Object.entries(t.states || {})) if (v.parked) parked.add(s);
+  return [...parked];
+}
 
 /** A column's dot color: the ADO color of its first state. */
 export function columnColor(column, types) {

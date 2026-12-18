@@ -123,9 +123,13 @@ function serveStatic(req, res, pathname) {
     return send(res, 404, { error: "Not found" });
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, { error: "Not found" });
+    // The page is never cached: a restored tab would otherwise reuse an old copy whose hashed /assets/ files a
+    // rebuild has since replaced, and load blank. Those files never change under their name, so they can be kept.
+    const page = rel === "index.html";
+    const hashed = !custom && rel.startsWith("assets/");
     res.writeHead(200, {
       "Content-Type": MIME[path.extname(file)] || "application/octet-stream",
-      "Cache-Control": "no-cache",
+      "Cache-Control": page ? "no-store" : hashed ? "public, max-age=31536000, immutable" : "no-cache",
     });
     res.end(data);
   });

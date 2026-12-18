@@ -23,6 +23,55 @@
       document.documentElement.style.setProperty('--texture-strength', (strength >= 10 && strength <= 100 ? strength : dark ? 20 : 100) + '%');
     } catch {}
   </script>
+  <script>
+    // If the app's script or styles fail to load (the server still starting after a reboot), or nothing has rendered
+    // after a few seconds, say so instead of leaving a blank page, and reload once the server answers. Reloads are
+    // capped so an app that loads but fails to render doesn't loop.
+    (function () {
+      var failed = false, shown = false;
+      var root = function () { return document.getElementById('root'); };
+      var rendered = function () { return !shown && !!root() && root().hasChildNodes(); };
+      function box(text) {
+        var dark = document.documentElement.classList.contains('dark');
+        root().innerHTML = '<div style="position:fixed;inset:0;background:' + (dark ? '#1b1a18' : '#f6f1e7') + ';color:' + (dark ? '#e8e2d6' : '#3a342b') + ';font:14px/1.5 system-ui,sans-serif">' +
+          '<div style="max-width:420px;margin:18vh auto;padding:0 24px"><div style="font-size:18px;font-weight:600;margin-bottom:6px">Sprint Desk</div><div id="boot-msg"></div>' +
+          '<button onclick="location.reload()" style="margin-top:14px;padding:6px 14px;border-radius:8px;border:1px solid #c9bfae;background:transparent;color:inherit;font:inherit;cursor:pointer">Reload</button></div></div>';
+        document.getElementById('boot-msg').textContent = text;
+        shown = true;
+      }
+      function recentReloads() {
+        try {
+          return JSON.parse(sessionStorage.getItem('sd:bootReloads') || '[]').filter(function (t) { return Date.now() - t < 60000; });
+        } catch (e) { return []; }
+      }
+      function poll() {
+        fetch('/favicon.svg?' + Date.now(), { cache: 'no-store' })
+          .then(function (res) {
+            if (!res.ok) throw 0;
+            var r = recentReloads();
+            if (failed && r.length < 3) {
+              r.push(Date.now());
+              try { sessionStorage.setItem('sd:bootReloads', JSON.stringify(r)); } catch (e) {}
+              location.reload();
+            } else box("Sprint Desk didn't finish loading.");
+          })
+          .catch(function () { setTimeout(poll, 2000); });
+      }
+      function trouble() {
+        if (shown || rendered() || !root()) return;
+        box('Waiting for the server to start...');
+        poll();
+      }
+      window.addEventListener('error', function (e) {
+        var t = e.target;
+        if (!t || (t.tagName !== 'SCRIPT' && t.tagName !== 'LINK') || rendered()) return;
+        failed = true;
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', trouble);
+        else trouble();
+      }, true);
+      setTimeout(trouble, 5000);
+    })();
+  </script>
 </head>
 <body>
   <div id="root"></div>

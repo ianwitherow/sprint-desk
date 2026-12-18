@@ -267,13 +267,13 @@ function Log({ item, log, adding, onAdding }) {
             </li>
           ) : (
             <li key={e.id} className="group/entry py-2.5">
-              <div className="flex items-baseline gap-2 text-[12px] text-ink-3">
+              <div className="flex items-center gap-2 text-[12px] text-ink-3">
                 <Tip content={new Date(e.start).toLocaleString()}>
                   <span className="font-medium text-ink-2">{dayLabel(e.start)}</span>
                 </Tip>
                 <span>{timeRange(e)}</span>
                 {e.by === 'claude' && <ByClaude />}
-                <span className="ml-auto flex shrink-0 self-center opacity-0 transition-opacity group-hover/entry:opacity-100 focus-within:opacity-100">
+                <span className="ml-auto flex shrink-0 opacity-0 transition-opacity group-hover/entry:opacity-100 focus-within:opacity-100">
                   <IconButton label="Edit" onClick={() => (onAdding(false), setEditing(e.id))} className="size-7">
                     <Pencil size={13} />
                   </IconButton>

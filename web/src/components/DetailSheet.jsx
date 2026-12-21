@@ -17,6 +17,7 @@ import { SessionsSection } from './Sessions.jsx';
 import { ItemWork } from './WorkLog.jsx';
 import { LogHours, TimerButton } from './Time.jsx';
 import { fmtHM, fmtHours, itemKey, useWeekTotals } from '../lib/time.js';
+import { useIsMobile } from '../lib/media.js';
 
 const KIND = {
   document: { icon: FileText, color: '#4285f4', label: 'Google Doc' },
@@ -555,25 +556,28 @@ const trailLabel = (verb, id, title) => `${verb} #${id}${title ? ` ${title.lengt
 export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) {
   const q = useWorkItem(id);
   const item = q.data;
+  // A phone gets the item full screen, rising from the bottom, with just the nearest parent in its header.
+  const mobile = useIsMobile();
+  const ancestors = mobile ? item?.ancestors.slice(-1) : item?.ancestors;
   return (
     <AnimatePresence>
       {id && (
         <motion.aside
           key="sheet"
-          initial={{ x: 40, opacity: 0 }}
-          animate={{ x: 0, opacity: 1 }}
-          exit={{ x: 40, opacity: 0 }}
+          initial={mobile ? { y: 40, opacity: 0 } : { x: 40, opacity: 0 }}
+          animate={mobile ? { y: 0, opacity: 1 } : { x: 0, opacity: 1 }}
+          exit={mobile ? { y: 40, opacity: 0 } : { x: 40, opacity: 0 }}
           transition={{ type: 'spring', stiffness: 420, damping: 38 }}
           aria-label="Work item details"
           layout
           className={cx(
             'paper fixed z-40 flex flex-col overflow-hidden border-line-strong bg-panel',
-            full
-              ? 'inset-0 rounded-none border-0'
+            full || mobile
+              ? 'inset-0 rounded-none border-0 pt-[env(safe-area-inset-top)]'
               : 'top-[64px] right-3 bottom-3 w-[min(760px,calc(100vw-24px))] rounded-2xl border shadow-[0_24px_80px_-12px_rgba(0,0,0,0.45)]',
           )}
         >
-          <div className="flex items-center gap-2 border-b border-line bg-panel/95 px-4 py-2.5 backdrop-blur">
+          <div className="flex items-center gap-2 border-b border-line bg-panel/95 px-4 py-2.5 backdrop-blur max-md:gap-1 max-md:pr-2 max-md:pl-3">
             {/* Only once you've opened more than one item from here. */}
             {trail && (
               <span className="-ml-1.5 flex shrink-0 items-center">
@@ -587,7 +591,7 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
               </span>
             )}
             <nav aria-label="Parents" className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[12.5px]">
-              {item?.ancestors.map((a, i) => (
+              {ancestors?.map((a, i) => (
                 <span key={a.id} className="flex min-w-0 items-center gap-1">
                   {i > 0 && <ChevronRight size={13} className="shrink-0 text-ink-3" />}
                   {/* Like any item link: right-click for its menu, drag onto Now, Up next or a sprint. */}
@@ -623,18 +627,22 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
                 </IconButton>
               </ItemContextMenu>
             )}
-            <IconButton label={full ? 'Exit full screen (f)' : 'Full screen (f)'} onClick={onToggleFull}>
-              {full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-            </IconButton>
-            <IconButton label="Open in a new tab" onClick={() => window.open(`/?full#item=${id}`, '_blank', 'noopener')}>
-              <SquareArrowOutUpRight size={15} />
-            </IconButton>
-            <span className="mx-1 h-5 w-px bg-line" />
-            <IconButton label="Close (Esc)" onClick={onClose}>
-              <X size={17} />
+            {!mobile && (
+              <>
+                <IconButton label={full ? 'Exit full screen (f)' : 'Full screen (f)'} onClick={onToggleFull}>
+                  {full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                </IconButton>
+                <IconButton label="Open in a new tab" onClick={() => window.open(`/?full#item=${id}`, '_blank', 'noopener')}>
+                  <SquareArrowOutUpRight size={15} />
+                </IconButton>
+                <span className="mx-1 h-5 w-px bg-line" />
+              </>
+            )}
+            <IconButton label="Close (Esc)" onClick={onClose} className="max-md:size-10">
+              <X size={mobile ? 20 : 17} />
             </IconButton>
           </div>
-          <div className={cx('paper-scroll min-h-0 flex-1 overflow-y-auto pt-6 pb-16', full ? 'px-[max(28px,calc((100vw-960px)/2))]' : 'px-7')}>
+          <div className={cx('paper-scroll min-h-0 flex-1 overflow-y-auto pt-6 pb-16 max-md:px-4 max-md:pt-5 max-md:pb-[calc(48px+env(safe-area-inset-bottom))]', full ? 'px-[max(28px,calc((100vw-960px)/2))]' : 'px-7')}>
             {q.isLoading ? (
               <div className="space-y-4">
                 <Skeleton className="h-4 w-32" />

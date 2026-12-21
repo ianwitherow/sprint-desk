@@ -21,6 +21,7 @@ import { Avatar, CopyId, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } f
 import { NotesMark, NowNotes } from './WorkLog.jsx';
 import { ColumnMenu, ItemContextMenu } from './ItemContextMenu.jsx';
 import { EntryEditor, SOURCES, range } from './EntryLog.jsx';
+import { useIsMobile } from '../lib/media.js';
 
 const DAY = 86400000;
 const NO_FILTERS = { text: '', hideDone: false, needsDrive: false };
@@ -177,7 +178,9 @@ const TITLE_TWO_LINES = 28;
 function useFitTitle(title) {
   const boxRef = useRef(null);
   const measureRef = useRef(null);
-  const [fit, setFit] = useState({ size: TITLE_MAX, lines: undefined });
+  // A phone scales the sizes down, so a title fits in two lines there rather than four.
+  const scale = useIsMobile() ? 0.75 : 1;
+  const [fit, setFit] = useState({ size: TITLE_MAX * scale, lines: undefined });
   useLayoutEffect(() => {
     const box = boxRef.current;
     const measure = measureRef.current;
@@ -186,8 +189,9 @@ function useFitTitle(title) {
       const icon = box.querySelector('button')?.firstElementChild;
       const avail = box.clientWidth - (icon && icon !== box.querySelector('.truncate, .line-clamp-2') ? icon.offsetWidth + 12 : 0);
       const natural = measure.offsetWidth;
-      const size = natural <= avail ? TITLE_MAX : Math.floor((TITLE_MAX * avail) / natural);
-      const next = size >= TITLE_MIN ? { size, lines: undefined } : { size: TITLE_TWO_LINES, lines: 2 };
+      const max = TITLE_MAX * scale;
+      const size = natural * scale <= avail ? max : Math.floor((TITLE_MAX * avail) / natural);
+      const next = size >= TITLE_MIN * scale ? { size, lines: undefined } : { size: Math.round(TITLE_TWO_LINES * scale), lines: 2 };
       setFit((cur) => (cur.size === next.size && cur.lines === next.lines ? cur : next));
     };
     update();
@@ -195,7 +199,7 @@ function useFitTitle(title) {
     ro.observe(box);
     document.fonts?.ready.then(update);
     return () => ro.disconnect();
-  }, [title]);
+  }, [title, scale]);
   return [boxRef, measureRef, fit];
 }
 
@@ -325,17 +329,18 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
   return (
     <motion.div layoutId={`now-${item.id}`} style={{ borderRadius: 24 }} className="relative z-10 overflow-hidden shadow-card">
     <ItemContextMenu item={item}>
-    <section {...dragProps(item.id, 'now')} className="relative overflow-hidden rounded-3xl border border-accent-text/25 bg-hero p-7 text-hero-ink">
+    <section {...dragProps(item.id, 'now')} className="relative overflow-hidden rounded-3xl border border-accent-text/25 bg-hero p-7 text-hero-ink max-md:p-5">
       <div aria-hidden className="pointer-events-none absolute -top-24 -right-24 size-[360px] rounded-full border-[44px] border-spot/20" />
       <motion.div layout="position" initial={reveal ? { opacity: 0.4 } : false} animate={{ opacity: 1 }}>
       {/* One baseline for all the text in this row: the chips and pill are centred around their own text. */}
-      <div className="relative flex min-w-0 items-baseline gap-3 text-[12.5px]">
+      <div className="relative flex min-w-0 items-baseline gap-3 text-[12.5px] max-md:flex-wrap max-md:gap-y-3">
         <span className="inline-flex shrink-0 items-baseline gap-1.5 rounded-full bg-spot px-2.5 py-0.5 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot-ink uppercase">
           <span className="size-1.5 self-center rounded-full bg-current" /> Now
         </span>
         {/* top-0: the id's nudge is for centred rows, and this one is on the baseline already. */}
-        <CopyId id={item.id} className="top-0! shrink-0 text-[11.5px] opacity-70 hover:opacity-100" />
-        <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden opacity-75">
+        <CopyId id={item.id} className="top-0! shrink-0 text-[11.5px] opacity-70 hover:opacity-100 max-md:hidden" />
+        {/* A phone gives the path a line of its own, under the chips. */}
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden opacity-75 max-md:order-last max-md:basis-full">
           {path.map((p, i) => (
             <span key={p.id ?? i} className="flex min-w-0 items-baseline gap-1.5">
               {i > 0 && <span className="opacity-60">›</span>}
@@ -343,7 +348,7 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
             </span>
           ))}
         </span>
-        <span className="-my-1 flex shrink-0 items-baseline gap-3">
+        <span className="-my-1 flex shrink-0 items-baseline gap-3 max-md:ml-auto">
           <StateStep item={item} startAs={startAs} onDone={onDone} />
           {stack?.count > 1 && (
             <Tip content="See them side by side (V)">
@@ -382,7 +387,7 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
           </button>
         </div>
       )}
-      <div className="relative mt-5 flex items-center gap-4 border-t border-hero-ink/15 pt-4">
+      <div className="relative mt-5 flex items-center gap-4 border-t border-hero-ink/15 pt-4 max-md:flex-wrap max-md:gap-y-3">
         {running ? <span className="live-dot -mr-1.5 size-2 shrink-0 rounded-full bg-spot" /> : paused ? <Pause size={12} className="-mr-1.5 shrink-0 fill-current opacity-50" /> : null}
         {/* The clock and its details share a baseline. */}
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -411,22 +416,22 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
           </span>
         </div>
         {running ? (
-          <span className="inline-flex shrink-0">
-            <button type="button" onClick={() => timer.pauseTimer()} className={cx(spot, 'gap-2 rounded-l-xl pr-4 pl-[18px] text-[13.5px] font-semibold')}>
+          <span className="inline-flex shrink-0 max-md:w-full">
+            <button type="button" onClick={() => timer.pauseTimer()} className={cx(spot, 'gap-2 rounded-l-xl pr-4 pl-[18px] text-[13.5px] font-semibold max-md:h-11 max-md:flex-1 max-md:justify-center')}>
               <Pause size={14} className="fill-current" /> Pause
             </button>
             <Tip content="Stop (logs the time)" icon>
-              <button type="button" onClick={() => timer.stopTimer()} aria-label="Stop clock" className={cx(spot, 'rounded-r-xl border-l border-spot-ink/20 px-3')}>
+              <button type="button" onClick={() => timer.stopTimer()} aria-label="Stop clock" className={cx(spot, 'rounded-r-xl border-l border-spot-ink/20 px-3 max-md:h-11 max-md:px-4')}>
                 <Square size={13} className="fill-current" />
               </button>
             </Tip>
           </span>
         ) : (
-          <span className="inline-flex shrink-0">
-            <button type="button" onClick={() => timer?.startTimer(key, rowMeta(item))} className={cx(spot, 'gap-2 rounded-l-xl pr-4 pl-[18px] text-[13.5px] font-semibold')}>
+          <span className="inline-flex shrink-0 max-md:w-full">
+            <button type="button" onClick={() => timer?.startTimer(key, rowMeta(item))} className={cx(spot, 'gap-2 rounded-l-xl pr-4 pl-[18px] text-[13.5px] font-semibold max-md:h-11 max-md:flex-1 max-md:justify-center')}>
               <Play size={14} className="fill-current" /> {paused ? 'Resume' : 'Start clock'}
             </button>
-            <ClockMenu item={item} paused={paused} weekHours={weekHours} className={cx(spot, 'rounded-r-xl border-l border-spot-ink/20 px-2.5')} />
+            <ClockMenu item={item} paused={paused} weekHours={weekHours} className={cx(spot, 'rounded-r-xl border-l border-spot-ink/20 px-2.5 max-md:h-11 max-md:px-4')} />
           </span>
         )}
       </div>
@@ -763,10 +768,10 @@ function EmptyHero() {
 function ReadyHero({ next, groupFor, weekTotal, onStart, onRemove }) {
   const { types } = useApp();
   return (
-    <section className="relative overflow-hidden rounded-3xl border border-accent-text/25 bg-hero p-7 text-hero-ink shadow-card">
+    <section className="relative overflow-hidden rounded-3xl border border-accent-text/25 bg-hero p-7 text-hero-ink shadow-card max-md:p-5">
       <HeroDecor />
       <EmptyChip>Now is empty</EmptyChip>
-      <h2 className="relative mt-4 font-display text-[34px] leading-tight font-medium">Ready for the next one?</h2>
+      <h2 className="relative mt-4 font-display text-[34px] leading-tight font-medium max-md:text-[27px]">Ready for the next one?</h2>
       <p className="relative mt-1 text-[14px] opacity-75">You lined these up as Next. Start one and the clock begins.</p>
       <div className="relative mt-6 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot uppercase">
         Up next · {next.length} pinned
@@ -776,7 +781,7 @@ function ReadyHero({ next, groupFor, weekTotal, onStart, onRemove }) {
       <ol className="relative mt-2 divide-y divide-hero-ink/10 overflow-hidden rounded-xl border border-hero-ink/15 bg-hero-ink/5 backdrop-blur-[4px]">
         {next.map((item, i) => (
           <ItemContextMenu key={item.id} item={item}>
-          <li {...dragProps(item.id, 'next')} className="flex cursor-grab items-center gap-3 px-4 py-2.5 active:cursor-grabbing">
+          <li {...dragProps(item.id, 'next')} className="flex cursor-grab items-center gap-3 px-4 py-2.5 active:cursor-grabbing max-md:gap-2.5 max-md:px-3">
             <span className="w-5 shrink-0 text-center font-display text-[20px] text-spot italic">{i + 1}</span>
             <div className="min-w-0 flex-1">
               <ItemLink item={item} className="text-[14px] font-medium" />
@@ -1168,6 +1173,7 @@ function TeamFeed({ repo, lookup, onSeeAll }) {
 /** notice: a banner under the greeting (open work a finished sprint left behind). */
 export function FocusView({ items, iteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, onShowActivity, repo, onOpen, onFocus: swapIn, nowAdded, onDone: markDone, notice }) {
   const { types, config, me, unpin, pin } = useApp();
+  const mobile = useIsMobile();
   const timer = useTimerControl();
   // Changing what's in Now leaves the timer alone: a clock running on something else says so on the Now card, which
   // offers to switch it over or stop it.
@@ -1299,13 +1305,13 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
   const toggleAll = () => setOpenGroups(allOpen ? new Set() : new Set(cardKeys));
 
   return (
-    <div className="mx-auto grid max-w-[1360px] gap-8 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_360px]">
+    <div className="mx-auto grid max-w-[1360px] gap-8 px-6 py-10 max-md:grid-cols-[minmax(0,1fr)] max-md:gap-7 max-md:px-4 max-md:pt-6 max-md:pb-8 lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="min-w-0 space-y-8">
         <header>
-          <h1 className="font-display text-[46px] leading-[1.05] font-medium tracking-[-0.02em] text-ink">
+          <h1 className="font-display text-[46px] leading-[1.05] font-medium tracking-[-0.02em] text-ink max-md:text-[32px]">
             {greeting()}, <em className="text-accent-text">{firstName(me?.displayName || '')}.</em>
           </h1>
-          <p className="mt-2 text-[14.5px] text-ink-2">
+          <p className="mt-2 text-[14.5px] text-ink-2 max-md:text-[13.5px]">
             {loading ? (
               <Skeleton className="inline-block h-4 w-72 align-middle" />
             ) : nowItem
@@ -1349,7 +1355,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
           </section>
         ) : (nowItem || !upNext.length) && (
           <section>
-            <h2 className="mb-3 font-display text-[24px] font-medium text-ink">Up next</h2>
+            <h2 className="mb-3 font-display text-[24px] font-medium text-ink max-md:text-[21px]">Up next</h2>
             <DropZone onDrop={(id) => pin(id, 'next')} accept={(e) => !isDragFrom(e, 'next')} active={!!dragging && dragging !== 'next'} hint="Drop here to add to Up next" label="Drop to add to Up next" radius="rounded-2xl">
             {upNext.length ? (
               <ol
@@ -1373,12 +1379,12 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
               >
                 {upNext.map((item, i) => (
                   <ItemContextMenu key={item.id} item={item}>
-                  <li {...dragProps(item.id, 'next')} data-next-id={item.id} className="relative flex cursor-grab items-center gap-4 px-5 py-3.5 active:cursor-grabbing">
+                  <li {...dragProps(item.id, 'next')} data-next-id={item.id} className="relative flex cursor-grab items-center gap-4 px-5 py-3.5 active:cursor-grabbing max-md:gap-3 max-md:px-3.5">
                     {reorderBefore === item.id && <span className="absolute -top-px right-3 left-3 h-0.5 rounded-full bg-accent" />}
                     {reorderBefore === null && i === upNext.length - 1 && <span className="absolute right-3 -bottom-px left-3 h-0.5 rounded-full bg-accent" />}
-                    <span className="w-6 shrink-0 text-center font-display text-[26px] text-accent-text italic">{i + 1}</span>
+                    <span className="w-6 shrink-0 text-center font-display text-[26px] text-accent-text italic max-md:w-4 max-md:text-[22px]">{i + 1}</span>
                     <div className="min-w-0 flex-1">
-                      <ItemLink item={item} className="text-[14.5px] font-medium text-ink" />
+                      <ItemLink item={item} lines={mobile ? 2 : undefined} className="text-[14.5px] font-medium text-ink" />
                       <ItemMeta item={item} group={groupFor(item)} />
                     </div>
                     <StartButton onClick={() => onFocus(item.id)} />
@@ -1408,7 +1414,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
                 ))}
               </div>
             ) : (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-3 max-sm:grid-cols-[minmax(0,1fr)] sm:grid-cols-2 xl:grid-cols-3">
               {[0, 1, 2].map((i) => (
                 <div key={i} className="space-y-3 rounded-2xl border border-line bg-raised p-4">
                   <Skeleton className="h-5 w-2/3" />
@@ -1423,8 +1429,8 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
 
         {(by === 'story' ? plan.length : cardKeys.length) > 0 && (
           <section>
-            <div className="mb-3 flex items-baseline gap-2">
-              <h2 className="font-display text-[24px] font-medium text-ink">{wholeTitle}</h2>
+            <div className="mb-3 flex items-baseline gap-2 whitespace-nowrap">
+              <h2 className="truncate font-display text-[24px] font-medium text-ink max-md:text-[21px]">{wholeTitle}</h2>
               <ByMenu value={by} onChange={changeBy} options={WHOLE_SPRINT_BY} tip="How to show the sprint" />
               {by === 'story' ? (
                 <button type="button" onClick={() => setHideDone((v) => (save('focusHideDone', !v), !v))} className="ml-auto inline-flex items-baseline gap-1 text-[12.5px] font-medium text-ink-3 hover:text-ink">
@@ -1447,7 +1453,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
               radius="rounded-2xl"
             >
             {by !== 'story' ? (
-            <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid items-start gap-3 max-sm:grid-cols-[minmax(0,1fr)] sm:grid-cols-2 xl:grid-cols-3">
               {groups.map(([g, { node, cards }]) => (
                 <FeatureCard key={g} group={g} node={node} cards={cards} byId={byId} open={openGroups.has(g)} onToggle={() => toggleGroup(g)} />
               ))}

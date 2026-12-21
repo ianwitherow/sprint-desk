@@ -784,10 +784,11 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
             e.preventDefault();
             searchRef.current?.focus();
           }}
-          className="fixed top-1/2 left-1/2 z-[71] max-h-[calc(100vh-32px)] outline-none h-[min(860px,calc(100vh-32px))] w-[min(880px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl data-[state=open]:animate-rise"
+          // Full screen on a phone.
+          className="fixed top-1/2 left-1/2 z-[71] max-h-[calc(100vh-32px)] outline-none h-[min(860px,calc(100vh-32px))] w-[min(880px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl data-[state=open]:animate-rise max-md:inset-0 max-md:h-full max-md:max-h-none max-md:w-full max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0 max-md:pt-[env(safe-area-inset-top)]"
         >
-          <div className="flex shrink-0 items-center px-6 pt-6 pb-2">
-            <Dialog.Title className="font-display text-[24px] font-medium">Settings</Dialog.Title>
+          <div className="flex shrink-0 items-center px-6 pt-6 pb-2 max-md:px-4 max-md:pt-4">
+            <Dialog.Title className="font-display text-[24px] font-medium max-md:text-[22px]">Settings</Dialog.Title>
             <label className="mr-2 ml-auto flex h-8 w-[min(240px,45vw)] items-center gap-2 rounded-lg border border-line-strong bg-panel px-2.5 focus-within:border-accent-text">
               <Search size={14} className="shrink-0 text-ink-3" />
               <input
@@ -839,7 +840,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
               ))}
             </nav>
             <SettingsNav.Provider value={chooseTab}>
-            <div key={tab} ref={paneRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">
+            <div key={tab} ref={paneRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5 max-md:px-4">
               <h3 className="mb-4 font-display text-[19px] font-medium text-ink">{TABS.find((t) => t.id === tab).label}</h3>
               {tab === 'appearance' && (
                 <>
@@ -1011,7 +1012,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
             </SettingsNav.Provider>
           </div>
 
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-6 py-4">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-6 py-4 max-md:px-4 max-md:pb-[calc(12px+env(safe-area-inset-bottom))]">
             {dirty ? (
               <>
                 {saveError ? (

@@ -6,7 +6,7 @@ import { ArrowUpRight, CalendarDays, FolderGit2, Hash, Layers, Search, SlidersHo
 import { ALL_REPOS, FAVORITE_REPOS } from '../lib/api.js';
 import { cx, fmtDate, nameFormatter, timeAgo } from '../lib/util.js';
 import { dragItem } from '../lib/drag.js';
-import { StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { StateDot, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 
 function Item({ value, keywords, onSelect, children, ...rest }) {
@@ -85,7 +85,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
   };
   const firstName = nameFormatter([me, ...(sprintPeople || [])].filter(Boolean), 'first');
   const who = (i) => (
-    <span className="w-[84px] shrink-0 truncate text-[11.5px] text-ink-3">{i.assignedTo?.displayName ? firstName(i.assignedTo.displayName) : ''}</span>
+    <span className="w-[84px] shrink-0 truncate text-[11.5px] text-ink-3 max-md:hidden">{i.assignedTo?.displayName ? firstName(i.assignedTo.displayName) : ''}</span>
   );
   const remote = useFind(open && !idMatch ? q : '', team);
   const { pushes: code } = useCan();
@@ -120,7 +120,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
         <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px] data-[state=open]:animate-[rise_.2s_both]" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed top-[12vh] left-1/2 z-[71] w-[min(640px,calc(100vw-32px))] -translate-x-1/2 overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-[0_30px_100px_-20px_rgba(0,0,0,0.6)] data-[state=open]:animate-rise"
+          className="fixed top-[12vh] left-1/2 z-[71] w-[min(640px,calc(100vw-32px))] max-md:top-[calc(env(safe-area-inset-top)+10px)] max-md:w-[calc(100vw-20px)] -translate-x-1/2 overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-[0_30px_100px_-20px_rgba(0,0,0,0.6)] data-[state=open]:animate-rise"
         >
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           {/* cmdk only re-scores an item when its value changes, so server matches would be filtered against stale
@@ -136,7 +136,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
               />
               <kbd>Esc</kbd>
             </div>
-            <Command.List ref={listRef} className="max-h-[min(520px,62vh)] overflow-y-auto overscroll-contain p-2">
+            <Command.List ref={listRef} className="max-h-[min(520px,62vh)] overflow-y-auto overscroll-contain p-2 max-md:max-h-[50dvh]">
               <Command.Empty>Nothing found.</Command.Empty>
               {idMatch && (
                 <Command.Group heading="Go to">
@@ -158,10 +158,13 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                     onDragOut={close}
                   >
                     <TypeIcon type={i.type} size={11} tip={false} />
-                    <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3">{i.id}</span>
+                    <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3 max-md:w-auto">{i.id}</span>
                     <span className={cx('min-w-0 flex-1 truncate', !i.inSprint && 'text-ink-3')}>{i.title}</span>
                     {who(i)}
-                    <StateLabel item={i} className="w-[120px] shrink-0" />
+                    <StateLabel item={i} className="w-[120px] shrink-0 max-md:hidden" />
+                    <span className="flex md:hidden">
+                      <StateDot item={i} />
+                    </span>
                   </WorkItem>
                 ))}
               </Command.Group>
@@ -178,10 +181,10 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                       onDragOut={close}
                     >
                       <TypeIcon type={i.type} size={11} tip={false} />
-                      <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3">{i.id}</span>
+                      <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3 max-md:w-auto">{i.id}</span>
                       <span className="min-w-0 flex-1 truncate">{i.title}</span>
                       {who(i)}
-                      <span className="w-[150px] shrink-0 truncate text-right text-[11.5px] text-ink-3">
+                      <span className="w-[150px] shrink-0 truncate text-right text-[11.5px] text-ink-3 max-md:hidden">
                         {timeAgo(i.changedDate)} · {(i.iterationPath || '').split('\\').pop()}
                       </span>
                     </WorkItem>
@@ -230,7 +233,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
               </Command.Group>
               )}
             </Command.List>
-            <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[11.5px] text-ink-3">
+            <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[11.5px] text-ink-3 max-md:hidden">
               <span><kbd>↑</kbd> <kbd>↓</kbd> navigate</span>
               <span><kbd>Enter</kbd> select</span>
               <span className="ml-auto flex items-center gap-1"><Hash size={12} /> Type a number to open any work item</span>

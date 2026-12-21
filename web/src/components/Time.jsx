@@ -575,9 +575,9 @@ export function TimerPill({ titleFor }) {
               className={cx('flex h-7 items-center gap-1.5 rounded-md px-1.5 tabular-nums hover:bg-raised/70', timer ? 'font-mono text-ink' : paused ? 'font-mono text-ink-2 hover:text-ink' : 'text-ink-3 hover:text-ink')}
             >
               {timer ? <span className="live-dot size-2 rounded-full bg-accent" /> : paused ? <Pause size={12} className="fill-current" /> : <TimerIcon size={14} />}
-              {timer ? fmtElapsed(dayTotal(timer.key, now)) : paused ? fmtElapsed(dayTotal(paused.key)) : list.length > 1 ? `${list.length} timers` : 'Timer'}
-              {timer && list.length > 1 && <span className="rounded-full bg-raised/80 px-1.5 font-sans text-[10.5px] font-semibold text-ink-2">{list.length}</span>}
-              <ChevronDown size={13} className={cx('text-ink-3 transition-transform', open && 'rotate-180')} />
+              {timer ? fmtElapsed(dayTotal(timer.key, now)) : paused ? fmtElapsed(dayTotal(paused.key)) : <span className="max-md:hidden">{list.length > 1 ? `${list.length} timers` : 'Timer'}</span>}
+              {timer && list.length > 1 && <span className="rounded-full bg-raised/80 px-1.5 font-sans text-[10.5px] font-semibold text-ink-2 max-md:hidden">{list.length}</span>}
+              <ChevronDown size={13} className={cx('text-ink-3 transition-transform max-md:hidden', open && 'rotate-180')} />
             </button>
           </Popover.Trigger>
         </Tip>

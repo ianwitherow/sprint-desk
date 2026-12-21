@@ -1,10 +1,13 @@
-import { CalendarDays, Inbox, Layers, Lock, Moon, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
+import { useState } from 'react';
+import * as Popover from '@radix-ui/react-popover';
+import { CalendarDays, Ellipsis, Inbox, Layers, Lock, Moon, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
+import { useIsMobile } from '../lib/media.js';
 import { cx, fmtDate, sprintRels } from '../lib/util.js';
 import { IconButton, Tip, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 import { MOD_KEY, shortcut } from '../lib/keys.js';
 
-export function Brand({ onClick }) {
+export function Brand({ onClick, compact }) {
   const Tag = onClick ? 'button' : 'div';
   return (
     <Tag
@@ -19,12 +22,13 @@ export function Brand({ onClick }) {
           <circle cx="18.5" cy="16.5" r="2.2" fill="var(--accent)" stroke="none" />
         </svg>
       </span>
-      <span className="font-display text-[19px] font-semibold italic tracking-[-0.01em] text-ink">Sprint Desk</span>
+      {!compact && <span className="font-display text-[19px] font-semibold italic tracking-[-0.01em] text-ink">Sprint Desk</span>}
     </Tag>
   );
 }
 
 export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, onHome, readOnly, onReadOnly, timerPill, personPicker, onReleaseNote, viewToggle, feedButton, dropZones }) {
+  const mobile = useIsMobile();
   const dated = iterations.filter((i) => i.startDate);
   const undated = iterations.filter((i) => !i.startDate && i.timeFrame !== 'backlog' && i.timeFrame !== 'everything');
   const backlog = iterations.find((i) => i.timeFrame === 'backlog');
@@ -46,73 +50,98 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
     right: badge(rels.get(i.id)),
   });
   const rel = current && rels.get(current.id);
+  const teamPicker = (
+    <Picker
+      value={team}
+      onSelect={onTeam}
+      width={300}
+      placeholder="Search teams..."
+      variant="inline"
+      triggerClassName={mobile ? 'w-full' : 'max-w-[220px]'}
+      trigger={
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Users size={14} className="shrink-0 text-ink-3" />
+          <Truncate>{team || 'Team'}</Truncate>
+        </span>
+      }
+      groups={[{ heading: 'Teams', items: teams.map((t) => ({ value: t.name, label: t.name, hint: t.mine ? 'Member' : null })) }]}
+    />
+  );
+  const sprintPicker = (
+    <Picker
+      value={iterationId}
+      onSelect={onIteration}
+      width={340}
+      placeholder="Search sprints..."
+      variant="inline"
+      triggerClassName={mobile ? 'max-w-full px-1.5' : 'max-w-[280px]'}
+      trigger={
+        <span className="flex min-w-0 items-center gap-1.5">
+          {current?.timeFrame === 'backlog' ? (
+            <Inbox size={14} className="shrink-0 text-ink-3" />
+          ) : current?.timeFrame === 'everything' ? (
+            <Layers size={14} className="shrink-0 text-ink-3" />
+          ) : (
+            <CalendarDays size={14} className="shrink-0 text-ink-3" />
+          )}
+          <Truncate>{current?.name || 'Sprint'}</Truncate>
+          {current?.startDate && current.timeFrame && !mobile && (
+            <span
+              className={cx(
+                'shrink-0 rounded-full px-1.5 py-px text-[10.5px] font-medium',
+                current.timeFrame === 'current' ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3',
+              )}
+            >
+              {rel === 'future' ? 'upcoming' : rel}
+            </span>
+          )}
+        </span>
+      }
+      groups={[
+        ...(backlog || everything
+          ? [
+              {
+                heading: 'Open work',
+                items: [
+                  everything && { value: everything.id, label: everything.name, hint: 'Every sprint and the backlog' },
+                  backlog && { value: backlog.id, label: backlog.name, hint: 'Not in any sprint' },
+                ].filter(Boolean),
+              },
+            ]
+          : []),
+        { heading: 'Sprints', items: dated.slice().reverse().map(iterItem) },
+        { heading: 'Other iterations', items: undated.map(iterItem) },
+      ]}
+    />
+  );
+
+  if (mobile) {
+    return (
+      <header className="relative z-10 border-b border-line/70 bg-panel/70 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <div className="flex h-14 min-w-0 items-center gap-1 pr-2 pl-3">
+          <Brand onClick={onHome} compact />
+          <span data-sprint-picker className="relative flex min-w-0 flex-1">
+            {sprintPicker}
+          </span>
+          {timerPill}
+          <IconButton label="Search" onClick={onPalette}>
+            <Search size={18} />
+          </IconButton>
+          {feedButton}
+          <MoreMenu teamPicker={teamPicker} personPicker={personPicker} readOnly={readOnly} onReadOnly={onReadOnly} onReleaseNote={onReleaseNote} dark={dark} onTheme={onTheme} onSettings={onSettings} />
+        </div>
+      </header>
+    );
+  }
 
   return (
     <header className="relative z-10 flex min-w-0 flex-nowrap items-center gap-3 border-b border-line/70 bg-panel/60 px-5 py-2.5 backdrop-blur-md">
       <Brand onClick={onHome} />
       <div className="mx-1 h-6 w-px bg-line" />
-      <Picker
-        value={team}
-        onSelect={onTeam}
-        width={300}
-        placeholder="Search teams..."
-        variant="inline"
-        triggerClassName="max-w-[220px]"
-        trigger={
-          <span className="flex min-w-0 items-center gap-1.5">
-            <Users size={14} className="shrink-0 text-ink-3" />
-            <Truncate>{team || 'Team'}</Truncate>
-          </span>
-        }
-        groups={[{ heading: 'Teams', items: teams.map((t) => ({ value: t.name, label: t.name, hint: t.mine ? 'Member' : null })) }]}
-      />
+      {teamPicker}
       <span className="-mx-1.5 text-ink-3/60">/</span>
       <span data-sprint-picker className="relative flex min-w-0 shrink">
-      <Picker
-        value={iterationId}
-        onSelect={onIteration}
-        width={340}
-        placeholder="Search sprints..."
-        variant="inline"
-        triggerClassName="max-w-[280px]"
-        trigger={
-          <span className="flex min-w-0 items-center gap-1.5">
-            {current?.timeFrame === 'backlog' ? (
-              <Inbox size={14} className="shrink-0 text-ink-3" />
-            ) : current?.timeFrame === 'everything' ? (
-              <Layers size={14} className="shrink-0 text-ink-3" />
-            ) : (
-              <CalendarDays size={14} className="shrink-0 text-ink-3" />
-            )}
-            <Truncate>{current?.name || 'Sprint'}</Truncate>
-            {current?.startDate && current.timeFrame && (
-              <span
-                className={cx(
-                  'shrink-0 rounded-full px-1.5 py-px text-[10.5px] font-medium',
-                  current.timeFrame === 'current' ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3',
-                )}
-              >
-                {rel === 'future' ? 'upcoming' : rel}
-              </span>
-            )}
-          </span>
-        }
-        groups={[
-          ...(backlog || everything
-            ? [
-                {
-                  heading: 'Open work',
-                  items: [
-                    everything && { value: everything.id, label: everything.name, hint: 'Every sprint and the backlog' },
-                    backlog && { value: backlog.id, label: backlog.name, hint: 'Not in any sprint' },
-                  ].filter(Boolean),
-                },
-              ]
-            : []),
-          { heading: 'Sprints', items: dated.slice().reverse().map(iterItem) },
-          { heading: 'Other iterations', items: undated.map(iterItem) },
-        ]}
-      />
+      {sprintPicker}
       {dropZones}
       </span>
       {personPicker && <span className="-mx-1.5 text-ink-3/60">/</span>}
@@ -158,5 +187,56 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
         <Settings size={17} />
       </IconButton>
     </header>
+  );
+}
+
+/** The phone's overflow menu: what the desktop top bar shows inline (team, whose work, theme, release note, settings). */
+function MoreMenu({ teamPicker, personPicker, readOnly, onReadOnly, onReleaseNote, dark, onTheme, onSettings }) {
+  const [open, setOpen] = useState(false);
+  const run = (fn) => () => (setOpen(false), fn());
+  const row = 'flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[14.5px] text-ink active:bg-hover';
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <IconButton label="More">
+          <Ellipsis size={18} />
+        </IconButton>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={8}
+          collisionPadding={8}
+          className="z-[60] w-[min(300px,calc(100vw-16px))] rounded-2xl border border-line-strong bg-raised p-1.5 shadow-2xl shadow-black/25 data-[state=open]:animate-rise"
+        >
+          <div className="px-3 pt-2 pb-1 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Team</div>
+          <div className="flex px-1">{teamPicker}</div>
+          {personPicker && (
+            <>
+              <div className="px-3 pt-2 pb-1 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Showing work for</div>
+              <div className="flex px-1 [&>button]:w-full [&>button]:max-w-none">{personPicker}</div>
+            </>
+          )}
+          <div className="mx-2 my-1.5 h-px bg-line" />
+          {readOnly && (
+            <button type="button" className={row} onClick={run(onReadOnly)}>
+              <Lock size={17} className="text-ink-3" /> Read only token
+            </button>
+          )}
+          <button type="button" className={row} onClick={run(onTheme)}>
+            {dark ? <Sun size={17} className="text-ink-3" /> : <Moon size={17} className="text-ink-3" />}
+            {dark ? 'Light mode' : 'Dark mode'}
+          </button>
+          {onReleaseNote && (
+            <button type="button" className={row} onClick={run(onReleaseNote)}>
+              <Rocket size={17} className="text-ink-3" /> Production release note
+            </button>
+          )}
+          <button type="button" className={row} onClick={run(onSettings)}>
+            <Settings size={17} className="text-ink-3" /> Settings
+          </button>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

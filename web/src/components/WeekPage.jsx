@@ -14,6 +14,7 @@ import { AddRow, Cell, LabelName, PastWeeks, relativeWeeks, sprintForWeek, useRo
 import { SprintLink } from './SprintHeader.jsx';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
+import { useIsMobile } from '../lib/media.js';
 
 const WEEKDAYS = DAYS.slice(0, 5);
 const fmtDay = (d) => d.toLocaleDateString([], { month: 'short', day: 'numeric' });
@@ -49,6 +50,46 @@ function sprintDays(sprint, week) {
   const a = idx[0] + 1;
   const b = idx[idx.length - 1] + 1;
   return a === b ? `day ${a}` : `days ${a}-${b}`;
+}
+
+/**
+ * A phone's day strip: each day's hours, and which day the grid shows (a phone has room for one column). `slots` are
+ * the grid's columns, weekend and Week included when they have hours.
+ */
+function DayPicker({ week, rows, dayTarget, slots, picked, onPick }) {
+  const todaySlot = week === weekOf() ? slotOf() : null;
+  return (
+    <div role="radiogroup" aria-label="Day" className="grid auto-cols-fr grid-flow-col gap-1.5">
+      {slots.map((slot) => {
+        const hours = rows.reduce((a, r) => a + (r.hours[slot] || 0), 0);
+        const on = slot === picked;
+        return (
+          <button
+            key={slot}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onPick(slot)}
+            className={cx(
+              'flex min-w-0 flex-col items-center rounded-xl border px-1 pt-1.5 pb-2 transition-colors',
+              on ? 'border-ink bg-raised shadow-card' : 'border-line bg-raised/50 active:bg-hover',
+            )}
+          >
+            <span className={cx('text-[10.5px] font-semibold tracking-[0.1em] uppercase', slot === todaySlot ? 'text-accent-text' : 'text-ink-3')}>
+              {slot === 'any' ? 'Week' : DAY_LABELS[slot]}
+            </span>
+            <span className="text-[11px] text-ink-3 tabular-nums">{slot === 'any' ? 'any day' : dayDate(week, slot).getDate()}</span>
+            <span className={cx('mt-0.5 font-display text-[18px] leading-tight font-medium tabular-nums', hours ? 'text-ink' : 'text-ink-3')}>{hours ? `${fmtHours(hours)}h` : '–'}</span>
+            {slot !== 'any' && (
+              <span className="mt-1 h-1 w-4/5 overflow-hidden rounded-full bg-line">
+                <span className={cx('block h-full rounded-full', slot === todaySlot ? 'bg-accent' : 'bg-ink')} style={{ width: `${Math.min(100, (hours / dayTarget) * 100)}%` }} />
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 function DayCards({ week, rows, dayTarget }) {
@@ -353,7 +394,9 @@ function SummaryCard({ rows, sprint, week }) {
 /** The Week page: day cards and the grid (or the log of entries), with suggestions, the summary and history beside it. */
 export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, repo }) {
   const { config, team } = useApp();
+  const mobile = useIsMobile();
   const [week, setWeek] = useState(weekOf());
+  const [pickedDay, setPickedDay] = useState(null);
   const [mode, setMode] = useState(() => load('weekMode', 'grid'));
   const q = useWeek(week);
   const setCell = useSetCell();
@@ -374,6 +417,9 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
   const hasWeekend = rows.some((r) => r.hours.sat || r.hours.sun);
   const hasAny = rows.some((r) => r.hours.any);
   const slots = [...WEEKDAYS, ...(hasWeekend ? ['sat', 'sun'] : []), ...(hasAny ? ['any'] : [])];
+  // A phone's grid shows one day: the one picked above it, else today (or Monday in another week).
+  const day = slots.includes(pickedDay) ? pickedDay : slots.includes(todaySlot) ? todaySlot : 'mon';
+  const shown = mobile ? [day] : slots;
 
   // Suggested items with nothing logged this week show as empty rows, ready to type into.
   // One entry per short reason; branch reasons keep their link.
@@ -411,11 +457,11 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
     );
   };
 
-  const cols = `minmax(260px,1fr) repeat(${slots.length}, minmax(64px,104px)) 84px 116px`;
+  const cols = mobile ? 'minmax(0,1fr) 76px 52px 36px' : `minmax(260px,1fr) repeat(${slots.length}, minmax(64px,104px)) 84px 116px`;
 
   return (
-    <div className="grid gap-5 px-6 py-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-      <section className="paper-soft shadow-card min-w-0 rounded-2xl border border-line bg-panel p-5">
+    <div className="grid gap-5 px-6 py-6 max-md:grid-cols-[minmax(0,1fr)] max-md:gap-4 max-md:px-3 max-md:py-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <section className="paper-soft shadow-card min-w-0 rounded-2xl border border-line bg-panel p-5 max-md:p-3.5">
         <header className="flex flex-wrap items-start gap-3">
           <div className="flex gap-1.5 pt-1.5">
             <IconButton label="Previous week" className="border border-line bg-raised" onClick={() => setWeek(addWeeks(week, -1))}>
@@ -426,7 +472,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
             </IconButton>
           </div>
           <div className="min-w-0">
-            <h1 className="font-display text-[30px] leading-tight font-medium text-ink">{isThisWeek ? 'This week' : weekLabel(week, { year: true })}</h1>
+            <h1 className="font-display text-[30px] leading-tight font-medium text-ink max-md:text-[24px]">{isThisWeek ? 'This week' : weekLabel(week, { year: true })}</h1>
             <div className="text-[12.5px] text-ink-3">
               {isThisWeek ? weekLabel(week, { year: true }) : relativeWeeks(week)}
               {sprint && (
@@ -443,7 +489,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
               </button>
             )}
           </div>
-          <div className="ml-auto flex items-center gap-4">
+          <div className="ml-auto flex items-center gap-4 max-md:ml-0 max-md:w-full max-md:justify-between">
             <Segmented
               value={mode}
               onChange={(v) => (setMode(v), save('weekMode', v))}
@@ -462,8 +508,12 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
         </header>
 
         {mode === 'grid' && (
-          <div className="mt-5">
-            <DayCards week={week} rows={rows} dayTarget={target / 5} />
+          <div className="mt-5 max-md:mt-4">
+            {mobile ? (
+              <DayPicker week={week} rows={rows} dayTarget={target / 5} slots={slots} picked={day} onPick={setPickedDay} />
+            ) : (
+              <DayCards week={week} rows={rows} dayTarget={target / 5} />
+            )}
           </div>
         )}
 
@@ -473,11 +523,11 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
             <EntryLog week={week} lookupItem={lookupItem} dayTarget={target / 5} candidates={sprintItems} />
           </div>
         ) : (
-          <div className="mt-5 overflow-x-auto rounded-xl border border-line bg-raised">
-            <div className="min-w-fit">
-              <div className="grid items-center border-b border-line px-3 py-2.5 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase" style={{ gridTemplateColumns: cols }}>
+          <div className="mt-5 overflow-x-auto rounded-xl border border-line bg-raised max-md:mt-4">
+            <div className="min-w-fit max-md:min-w-0">
+              <div className="grid items-center border-b border-line px-3 py-2.5 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase max-md:px-2.5" style={{ gridTemplateColumns: cols }}>
                 <span>Work item</span>
-                {slots.map((s) =>
+                {shown.map((s) =>
                   s === 'any' ? (
                     <span key={s} className="text-center">Week</span>
                   ) : (
@@ -495,7 +545,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                     </span>
                   ),
                 )}
-                <span className="text-right">Total</span>
+                <span className="text-right">{mobile ? 'Week' : 'Total'}</span>
                 <span />
               </div>
               {allRows.map((r, ri) => {
@@ -506,7 +556,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                 const item = id ? live || { id, title: m.title || rowTitle(r), type: m.type } : null;
                 const group = m.group || (live ? groupNodeOf(live, byId) : null);
                 const row = (
-                  <div data-row-key={r.key} className={cx('group grid items-center border-b border-line px-3 last:border-b-0', r.ghost ? 'bg-panel/60' : '', r.key === flashKey && 'reveal-flash')} style={{ gridTemplateColumns: cols }}>
+                  <div data-row-key={r.key} className={cx('group grid items-center border-b border-line px-3 last:border-b-0 max-md:px-2.5', r.ghost ? 'bg-panel/60' : '', r.key === flashKey && 'reveal-flash')} style={{ gridTemplateColumns: cols }}>
                     <div className="min-w-0 py-2 pr-3">
                       {isLabel ? (
                         <div className="flex items-center gap-1.5 text-[13.5px] font-medium text-ink">
@@ -525,7 +575,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                             <CopyId id={id} className="!top-0 text-[11px]" />
                           </div>
                           <div className="text-[13.5px] font-medium text-ink">
-                            <ItemLink item={item} iconSize={9} />
+                            <ItemLink item={item} iconSize={9} lines={mobile ? 2 : undefined} />
                           </div>
                           {r.ghost && (
                             <Truncate as="div" className="text-[11.5px] text-ink-3">
@@ -549,23 +599,23 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                         </>
                       )}
                     </div>
-                    {slots.map((s, ci) => (
+                    {shown.map((s, ci) => (
                       <div key={s}>
                         <Cell boxed value={r.hours[s]} row={ri} col={ci} today={s === todaySlot} ghost={r.ghost} onCommit={(h, o) => commit(r, s, h, o)} />
                       </div>
                     ))}
                     <span className="text-right font-mono text-[13px] font-semibold text-ink tabular-nums">{r.total ? `${fmtHours(r.total)}h` : '–'}</span>
-                    <span className="flex items-center justify-end gap-0.5 pl-2">
+                    <span className="flex items-center justify-end gap-0.5 pl-2 max-md:pl-1">
                       {isThisWeek && !r.ghost && <TimerButton rowKey={r.key} meta={r.meta} compact />}
                       {r.ghost && (
-                        <IconButton label="Not this week" className="size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => dismiss({ week, key: r.key, name: item?.title })}>
+                        <IconButton label="Not this week" className="size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100" onClick={() => dismiss({ week, key: r.key, name: item?.title })}>
                           <X size={13} />
                         </IconButton>
                       )}
                       {!r.ghost && (
                         <IconButton
                           label="Remove row from this week"
-                          className="size-7 opacity-0 group-hover:opacity-100"
+                          className="size-7 opacity-0 group-hover:opacity-100 max-md:hidden"
                           onClick={() => (r.total === 0 || window.confirm(`Remove ${fmtHours(r.total)}h logged on "${item?.title || m.label}" this week?`) ? removeRow.mutate({ week, key: r.key }) : null)}
                         >
                           <Trash2 size={13} />
@@ -583,9 +633,9 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                 );
               })}
               {!allRows.length && <div className="px-3 py-8 text-center text-[13px] text-ink-3">Nothing logged {isThisWeek ? 'yet this week' : 'this week'}.</div>}
-              <div className="grid items-center border-t border-line-strong bg-panel/60 px-3 py-2.5 text-[13px]" style={{ gridTemplateColumns: cols }}>
+              <div className="grid items-center border-t border-line-strong bg-panel/60 px-3 py-2.5 text-[13px] max-md:px-2.5" style={{ gridTemplateColumns: cols }}>
                 <span className="font-semibold text-ink">Day total</span>
-                {slots.map((s) => (
+                {shown.map((s) => (
                   <span key={s} className={cx('text-center font-mono font-semibold tabular-nums', s === todaySlot ? 'text-accent-text' : 'text-ink')}>
                     {dayTotal(s) ? `${fmtHours(dayTotal(s))}h` : '–'}
                   </span>

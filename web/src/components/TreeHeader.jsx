@@ -82,7 +82,7 @@ export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, co
   return (
     <div
       className={cx(
-        'flex h-8 min-w-0 cursor-text items-center gap-1.5 rounded-lg border border-line bg-raised/70 pr-1 pl-2.5 transition-colors hover:border-line-strong focus-within:border-accent-text/60',
+        'flex h-8 min-w-0 cursor-text items-center gap-1.5 rounded-lg border border-line bg-raised/70 pr-1 pl-2.5 transition-colors hover:border-line-strong focus-within:border-accent-text/60 max-md:h-10',
         className,
       )}
       onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), searchRef.current?.focus())}
@@ -104,7 +104,7 @@ export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, co
           <X size={14} />
         </button>
       ) : (
-        <kbd className="pointer-events-none shrink-0">/</kbd>
+        <kbd className="pointer-events-none shrink-0 max-md:hidden">/</kbd>
       )}
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Tip content={tokens.length > 2 ? tokens.map((t) => t.label).join(', ') : null}>
@@ -113,7 +113,7 @@ export function TreeFilterBar({ filters, setFilter, scope, scopeKey, onScope, co
               type="button"
               aria-label={tokens.length ? `Filters: ${tokens.map((t) => t.label).join(', ')}` : 'Add a filter'}
               className={cx(
-                'flex h-6 max-w-[260px] min-w-0 shrink-0 items-center gap-1 rounded-md pr-2 pl-1.5 text-[12px] font-medium transition-colors',
+                'flex h-6 max-w-[260px] min-w-0 shrink-0 items-center gap-1 rounded-md pr-2 pl-1.5 text-[12px] font-medium transition-colors max-md:h-8 max-md:max-w-[150px]',
                 tokens.length ? 'bg-accent-soft text-accent-text hover:brightness-95' : 'bg-sunken text-ink-2 hover:text-ink data-[state=open]:text-ink',
               )}
             >

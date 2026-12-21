@@ -91,9 +91,9 @@ export function SprintLine({ team, iteration, stats, scopeLabel, className }) {
   const current = iteration.timeFrame === 'current';
   return (
     // Baseline-aligned, so the caption, dates and workdays sit on the title's baseline; the dot and bar are centered.
-    <div className={cx('flex min-w-0 items-baseline gap-3 animate-rise', className)}>
+    <div className={cx('flex min-w-0 items-baseline gap-3 animate-rise max-md:flex-wrap max-md:gap-y-2', className)}>
       {current && <span className="live-dot size-1.5 shrink-0 self-center rounded-full bg-accent" />}
-      <h1 className="shrink-0 font-display text-[22px] leading-tight font-medium tracking-[-0.01em] text-ink">
+      <h1 className="shrink-0 font-display text-[22px] leading-tight font-medium tracking-[-0.01em] text-ink max-md:text-[20px]">
         <SprintLink team={team} iteration={iteration} />
       </h1>
       {!current && <span className="shrink-0 truncate text-[11px] font-semibold tracking-[0.14em] text-ink-3 uppercase">{statusOf(iteration)}</span>}
@@ -120,10 +120,11 @@ function SprintLineBar({ iteration, stats, scopeLabel }) {
   const left = pace.workdaysLeft;
   return (
     <>
-      <span className="shrink-0 font-mono text-[11.5px] text-ink-3">
+      <span className="shrink-0 font-mono text-[11.5px] text-ink-3 max-md:hidden">
         {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
       </span>
-      <SprintBar pace={pace} tip={tip} className="min-w-[100px] flex-1 self-center" />
+      {/* A phone puts the bar on a line of its own, under the title and what's left. */}
+      <SprintBar pace={pace} tip={tip} className="min-w-[100px] flex-1 self-center max-md:order-last max-md:basis-full" />
       {points && (
         <span className="shrink-0 text-[12.5px] whitespace-nowrap text-ink-2">
           <span className="font-mono tabular-nums">
@@ -134,13 +135,13 @@ function SprintLineBar({ iteration, stats, scopeLabel }) {
       )}
       {iteration.timeFrame === 'current' ? (
         <Tip content={paceText(pace)}>
-          <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] whitespace-nowrap text-ink-2">
+          <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] whitespace-nowrap text-ink-2 max-md:ml-auto">
             <span className={pace.ahead ? 'text-ok' : 'text-warn'}>●</span>
             {left} workday{left === 1 ? '' : 's'} left
           </span>
         </Tip>
       ) : (
-        <span className="shrink-0 text-[12.5px] whitespace-nowrap text-ink-2">{Math.round(pace.donePct)}% done</span>
+        <span className="shrink-0 text-[12.5px] whitespace-nowrap text-ink-2 max-md:ml-auto">{Math.round(pace.donePct)}% done</span>
       )}
     </>
   );

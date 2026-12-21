@@ -453,12 +453,12 @@ export function CopyLastWeek({ week, className }) {
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
         <Copy size={16} />
       </span>
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 max-md:basis-[calc(100%-48px)]">
         <span className="block text-[13.5px] font-medium text-ink">Nothing on this week yet</span>
         <span className="mt-0.5 block text-[12px] text-ink-3">{n === 1 ? '1 row' : `${n} rows`}</span>
       </span>
       <Tip content={from.items.map((i) => i.title).join(', ')}>
-        <Button variant="primary" onClick={run} disabled={copy.isPending}>
+        <Button variant="primary" onClick={run} disabled={copy.isPending} className="max-md:w-full max-md:justify-center">
           <Copy size={14} /> Copy items from {name}
         </Button>
       </Tip>

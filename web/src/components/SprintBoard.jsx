@@ -276,8 +276,8 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col pt-4 pb-4">
-      <div className="mb-3 flex items-start gap-3 px-2">
+    <div className="flex h-full min-h-0 flex-col pt-4 pb-4 max-md:h-auto">
+      <div className="mb-3 flex items-start gap-3 px-2 max-md:px-3">
         <GroupChips cards={cards} value={filters.group} onChange={onGroup} className="flex-1" />
         <div role="radiogroup" aria-label="Cards" className="inline-flex shrink-0 rounded-lg border border-line bg-sunken p-0.5">
           {[
@@ -298,7 +298,8 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
           ))}
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-2 pb-1">
+      {/* A phone shows one column at a time, a sliver of the next in view, and snaps to each as you swipe. */}
+      <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-2 pb-1 max-md:snap-x max-md:snap-mandatory max-md:scroll-px-3 max-md:gap-2.5 max-md:px-3">
         {columns.map((c, i) => {
           const isFolded = folded.has(c.name);
           return (
@@ -325,7 +326,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
             }}
             className={cx(
               'flex shrink-0 flex-col rounded-2xl border bg-sunken/70 transition-colors',
-              isFolded ? 'w-11' : 'w-[260px] min-w-[220px] xl:w-auto xl:flex-1',
+              isFolded ? 'w-11' : 'w-[260px] min-w-[220px] max-md:w-[84vw] max-md:snap-start xl:w-auto xl:flex-1',
               over === i ? 'border-accent-text/60 bg-accent-soft/40' : 'border-transparent',
             )}
           >

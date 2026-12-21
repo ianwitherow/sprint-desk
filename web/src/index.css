@@ -371,3 +371,9 @@ kbd {
   position: relative;
   top: 0.09em;
 }
+
+/* Phones: popovers and menus never run off the screen, and taps don't flash a grey box. */
+@media (max-width: 767.98px) {
+  [data-radix-popper-content-wrapper] > * { max-width: calc(100vw - 16px); }
+  html { -webkit-tap-highlight-color: transparent; }
+}

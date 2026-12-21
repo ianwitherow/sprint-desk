@@ -73,6 +73,8 @@ createRoot(document.getElementById('root')).render(
         <App />
         <Toaster
           position="bottom-center"
+          // Above a phone's bottom tab bar.
+          mobileOffset={{ bottom: 'calc(72px + env(safe-area-inset-bottom))' }}
           closeButton
           toastOptions={{
             classNames: {

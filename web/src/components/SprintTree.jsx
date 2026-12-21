@@ -16,12 +16,17 @@ import { StateMenu } from './StateMenu.jsx';
 import { AddChild } from './AddChild.jsx';
 import { TREE_COLUMNS, TreeColumnsMenu, TreeTopMenu } from './TreeHeader.jsx';
 import { treeHover } from './SprintPane.jsx';
+import { useIsMobile } from '../lib/media.js';
 
 const INDENT = 22;
+// A phone's rows step in less per level, so deep items keep room for their titles.
+const MOBILE_INDENT = 14;
 const ORDER_W = 56;
 // The Assigned column fits the names setting (Settings > Appearance): an avatar, or a first or full name.
 const NAME_W = { initials: '36px', first: '104px', full: '150px' };
 const DEFAULT_COLUMNS = Object.fromEntries(TREE_COLUMNS.map((c) => [c.id, c.on]));
+// A phone's rows carry their state and assignee themselves, so the header is just the work item column.
+const MOBILE_COLUMNS = Object.fromEntries(TREE_COLUMNS.map((c) => [c.id, false]));
 
 /** The row grid for the columns shown (Order first, as in Azure DevOps). */
 const gridOf = (cols, nameStyle) =>
@@ -82,7 +87,7 @@ function Assignee({ person }) {
 export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, treeTop, onTreeTop, onExpandAll, onCollapseAll, anyFolded, onRefresh, refreshing, searchRef, usePriority }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="relative">
+      <div className="relative max-md:basis-full">
         <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
         <input
           ref={searchRef}
@@ -91,14 +96,14 @@ export function SprintToolbar({ filters, setFilter, scope, onClearScope, stats, 
           onKeyDown={(e) => e.key === 'Escape' && (setFilter('text', ''), e.currentTarget.blur())}
           placeholder="Filter this sprint"
           aria-label="Filter this sprint"
-          className="h-8 w-[220px] rounded-lg border border-line bg-raised/70 pr-8 pl-8 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:border-line-strong focus:border-accent-text/60"
+          className="h-8 w-[220px] rounded-lg border border-line bg-raised/70 pr-8 pl-8 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-3 hover:border-line-strong focus:border-accent-text/60 max-md:h-10 max-md:w-full"
         />
         {filters.text ? (
           <button type="button" aria-label="Clear filter" onClick={() => setFilter('text', '')} className="absolute top-1/2 right-2 -translate-y-1/2 text-ink-3 hover:text-ink">
             <X size={14} />
           </button>
         ) : (
-          <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">/</kbd>
+          <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 max-md:hidden">/</kbd>
         )}
       </div>
       {scope && scope.kind !== 'all' && onClearScope && (
@@ -161,11 +166,11 @@ function DriveCell({ item }) {
 }
 
 /** "2 more not assigned to you · Show" under a parent whose children the person filter hides. */
-function HiddenNote({ note, noun, onReveal, lead }) {
+function HiddenNote({ note, noun, onReveal, lead, indent = INDENT }) {
   return (
-    <div className="relative flex h-[30px] items-center gap-2 text-[12px] text-ink-3" style={{ paddingLeft: lead + note.depth * INDENT + 6 + 22 + 8 }}>
+    <div className="relative flex h-[30px] items-center gap-2 text-[12px] text-ink-3" style={{ paddingLeft: lead + note.depth * indent + 6 + 22 + 8 }}>
       {Array.from({ length: note.depth }, (_, i) => (
-        <span key={i} className="absolute inset-y-0 w-px bg-line" style={{ left: lead + i * INDENT + 17 }} />
+        <span key={i} className="absolute inset-y-0 w-px bg-line" style={{ left: lead + i * indent + 17 }} />
       ))}
       <span>
         {note.count} more {noun}
@@ -240,7 +245,7 @@ function TagMarks({ tags }) {
   );
 }
 
-function AwayNote({ note, iteration, onOpen, lead }) {
+function AwayNote({ note, iteration, onOpen, lead, indent = INDENT }) {
   const { away, more, item } = note;
   const parts = [
     ...away.sprints.map((s) => ({ key: s.id, icon: CalendarDays, text: `${s.n} in ${s.name}`, items: s.items, total: s.n })),
@@ -250,12 +255,12 @@ function AwayNote({ note, iteration, onOpen, lead }) {
   return (
     <div
       className="relative flex h-[30px] items-center gap-2 text-[12px] text-ink-3"
-      style={{ paddingLeft: lead + note.depth * INDENT + 6 + 22 + 8 }}
+      style={{ paddingLeft: lead + note.depth * indent + 6 + 22 + 8 }}
       onMouseEnter={() => treeHover.enter(note.parentId)}
       onMouseLeave={treeHover.leave}
     >
       {Array.from({ length: note.depth }, (_, i) => (
-        <span key={i} className="absolute inset-y-0 w-px bg-line" style={{ left: lead + i * INDENT + 17 }} />
+        <span key={i} className="absolute inset-y-0 w-px bg-line" style={{ left: lead + i * indent + 17 }} />
       ))}
       {more && <span>Also</span>}
       {parts.map((p, i) => (
@@ -474,6 +479,90 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
 });
 
 /**
+ * A phone's tree row: the title gets the width, on up to two lines, with the id, state and marks under it and the
+ * assignee at the end. Tap opens the item; press and hold for the item menu; the state opens the state menu.
+ */
+const MobileRow = memo(function MobileRow({ row, selected, flash, onSelect, onOpen, onToggle, iteration, ready }) {
+  const { types, me, focusLane, focusInherited, sessionsIdx } = useApp();
+  const { item, depth, hasKids, open, dim } = row;
+  const lane = focusLane?.get(item.id);
+  const familyLane = lane || focusInherited?.get(item.id)?.lane;
+  const done = isDone(types, item);
+  const mine = isMine(me, item.assignedTo);
+  return (
+    <ItemContextMenu item={item}>
+      <div
+        role="treeitem"
+        aria-level={depth + 1}
+        aria-expanded={hasKids ? open : undefined}
+        aria-selected={selected}
+        data-id={item.id}
+        onClick={(e) => {
+          if (e.target.closest('a,button')) return;
+          onSelect(item.id);
+          onOpen(item.id);
+        }}
+        className={cx(
+          'relative flex min-h-[52px] cursor-pointer items-start gap-1 rounded-lg py-2 pr-1.5 transition-colors active:bg-hover',
+          selected && 'bg-select',
+          dim && !selected && 'opacity-55',
+        )}
+        style={{ paddingLeft: depth * MOBILE_INDENT }}
+      >
+        {flash && <span aria-hidden className="reveal-flash pointer-events-none absolute inset-0 rounded-lg" />}
+        {familyLane && <span className={cx('absolute inset-y-1 left-0 w-[3px] rounded-full', familyLane === 'now' ? 'bg-accent' : 'bg-ink-3/45')} />}
+        {Array.from({ length: depth }, (_, i) => (
+          <span key={i} className="absolute inset-y-0 w-px bg-line" style={{ left: i * MOBILE_INDENT + 14 }} />
+        ))}
+        {hasKids ? (
+          <button
+            type="button"
+            aria-label={open ? 'Collapse' : 'Expand'}
+            onClick={() => onToggle(item.id)}
+            className="-my-1 flex size-7 shrink-0 items-center justify-center rounded-md text-ink-3 active:bg-line"
+          >
+            <ChevronRight size={15} className={cx('transition-transform duration-150', open && 'rotate-90')} />
+          </button>
+        ) : (
+          <span className="w-7 shrink-0" />
+        )}
+        <span className="mt-px shrink-0">
+          <TypeIcon type={item.type} size={12} tip={false} />
+        </span>
+        <div className="min-w-0 flex-1 pl-1">
+          <div
+            className={cx(
+              'line-clamp-2 text-[14px] leading-[1.35]',
+              !item.inSprint && 'text-ink-3',
+              item.inSprint && !done && 'text-ink',
+              done && 'text-ink-3 line-through decoration-line-strong',
+              mine && !done && 'font-semibold',
+            )}
+          >
+            {item.title}
+          </div>
+          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-ink-3">
+            <span className="font-mono tabular-nums">{item.id}</span>
+            <StateMenu item={item} className="!text-[11.5px] [&_span]:!text-[11.5px]" />
+            {lane && <Pin size={11} className={cx('-rotate-45', lane === 'now' ? 'fill-accent-text text-accent-text' : 'text-ink-3')} />}
+            <NewMark id={item.id} />
+            <PriorityMark item={item} />
+            <PointsMark item={item} />
+            <ReadyMark item={item} ready={ready} />
+            <NotesMark id={item.id} />
+            <ParentWhere item={item} iteration={iteration} />
+            <SessionBadge entries={sessionsIdx?.get(item.id)} />
+          </div>
+        </div>
+        <span className="mt-0.5 shrink-0 pl-1">
+          <Avatar person={item.assignedTo} size={24} />
+        </span>
+      </div>
+    </ItemContextMenu>
+  );
+});
+
+/**
  * The tree's sticky column header. With `treeTop`, the WORK ITEM column also holds expand/collapse all and where the
  * tree starts (the Tree's compact header leaves them out of the toolbar).
  */
@@ -521,6 +610,7 @@ function ColumnHeader({ treeTop, onTreeTop, anyFolded, onExpandAll, onCollapseAl
 /** ready: readyToClose's map, for the pill on parents with everything under them done. */
 export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow, header, ready }) {
   const ref = useRef(null);
+  const mobile = useIsMobile();
   const hasRows = rows.length > 0;
   // Columns (the header's Columns menu), remembered. Drive only shows when something shown has Google Drive files.
   const [picked, setPicked] = useState(() => ({ ...DEFAULT_COLUMNS, ...load('treeColumns', {}) }));
@@ -528,7 +618,10 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
   const anyDrive = rows.some((r) => r.item.driveLinks?.length);
   // Iteration only in the Backlog and Everything: a sprint's items are all in that sprint.
   const unscheduled = iteration?.timeFrame === 'backlog' || iteration?.timeFrame === 'everything';
-  const cols = useMemo(() => ({ ...picked, drive: picked.drive && anyDrive, iteration: picked.iteration && unscheduled }), [picked, anyDrive, unscheduled]);
+  const cols = useMemo(
+    () => (mobile ? MOBILE_COLUMNS : { ...picked, drive: picked.drive && anyDrive, iteration: picked.iteration && unscheduled }),
+    [mobile, picked, anyDrive, unscheduled],
+  );
   // Stories and bugs, numbered as Azure DevOps does: in the sprint's backlog order, or the team's in the Backlog view.
   const ranks = useMemo(() => {
     const ids = ordered?.ids || [];
@@ -581,7 +674,7 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
     // The compact header's controls stay in reach (where the tree starts, say) when nothing matches.
     return header?.treeTop ? (
       <div>
-        <ColumnHeader {...header} cols={cols} columns={columns} />
+        <ColumnHeader {...header} cols={cols} columns={mobile ? null : columns} />
         {empty}
       </div>
     ) : (
@@ -590,10 +683,22 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
   }
   return (
     <div ref={ref} role="tree" aria-label="Sprint items" aria-multiselectable={!!onCheck} className={cx(checked?.size ? 'pb-20' : 'pb-4')}>
-      <ColumnHeader {...header} cols={cols} columns={columns} />
+      <ColumnHeader {...header} cols={cols} columns={mobile ? null : columns} />
       <div className="pt-1">
         {rows.map((row, i) => (
           <Fragment key={row.item.id}>
+            {mobile ? (
+              <MobileRow
+                row={row}
+                ready={ready?.get(row.item.id)}
+                selected={row.item.id === selectedId}
+                flash={row.item.id === flashId}
+                onSelect={onSelect}
+                onOpen={onOpen}
+                onToggle={onToggle}
+                iteration={iteration}
+              />
+            ) : (
             <Row
               row={row}
               index={i}
@@ -617,11 +722,12 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
               onCopyBranch={onCopyBranch}
               iteration={iteration}
             />
+            )}
             {row.after?.map((note) =>
               note.kind === 'away' ? (
-                <AwayNote key={`away-${note.parentId}`} note={note} iteration={iteration} onOpen={onOpen} lead={lead} />
+                <AwayNote key={`away-${note.parentId}`} note={note} iteration={iteration} onOpen={onOpen} lead={lead} indent={mobile ? MOBILE_INDENT : INDENT} />
               ) : (
-                hiddenNoun && onReveal && <HiddenNote key={`hidden-${note.parentId}`} note={note} noun={hiddenNoun} onReveal={onReveal} lead={lead} />
+                hiddenNoun && onReveal && <HiddenNote key={`hidden-${note.parentId}`} note={note} noun={hiddenNoun} onReveal={onReveal} lead={lead} indent={mobile ? MOBILE_INDENT : INDENT} />
               ),
             )}
           </Fragment>

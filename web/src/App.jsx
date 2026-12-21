@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Activity, CalendarArrowRight, ChevronsDownUp, CircleCheck, ChevronsUpDown, EyeOff, ListTree, Moon, Paperclip, Pin, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
+import { Activity, CalendarArrowRight, CalendarClock, ChevronsDownUp, CircleCheck, ChevronsUpDown, Columns3, Crosshair, EyeOff, ListTree, Moon, Paperclip, Pin, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
+import { useIsMobile } from './lib/media.js';
 import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems, useCan, useCarryover, useChildTypes, useFeedActions, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
@@ -109,6 +110,7 @@ const movesText = (moves) => `${moves.length === 1 ? `Moved to ${moves[0].to} (w
 const bumpedNotice = (bumped) => (bumped.length ? { title: `Moved ${bumped.map((x) => `#${x}`).join(', ')} to Up next`, description: `Now holds up to ${NOW_LIMIT} items.` } : null);
 
 export function App() {
+  const mobile = useIsMobile();
   const qc = useQueryClient();
   const configQ = useConfig();
   const config = configQ.data;
@@ -1662,16 +1664,19 @@ export function App() {
           className={cx(
             // The side pane stays beside the sprint down to tablet width (narrower until there's room). A phone stacks them,
             // each a screen tall, and scrolls the page.
-            'grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 max-md:auto-rows-[calc(100dvh-7rem)] max-md:overflow-y-auto',
+            // A phone shows the sprint edge to edge, without the side pane (Activity has the pushes).
+            'grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 max-md:gap-0 max-md:p-0',
+            // The board's header scrolls away on a phone, leaving the columns the screen.
+            view === 'board' && 'max-md:overflow-y-auto',
             pushesCollapsed ? 'md:grid-cols-[minmax(0,1fr)_48px]' : 'md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_440px]',
           )}
         >
-          <section className="paper shadow-card relative flex min-h-0 flex-col rounded-2xl border border-line bg-panel">
+          <section className={cx('paper shadow-card relative flex min-h-0 flex-col rounded-2xl border border-line bg-panel max-md:rounded-none max-md:border-0 max-md:shadow-none', view === 'board' && 'max-md:min-h-fit')}>
             {view === 'week' ? (
               <div className="paper-scroll min-h-0 flex-1 overflow-y-auto px-6 pt-6">{weekFull ? null : weekView('panel')}</div>
             ) : (
             <>
-            <div className="space-y-3 border-b border-line px-6 pt-4 pb-3">
+            <div className="space-y-3 border-b border-line px-6 pt-4 pb-3 max-md:px-3 max-md:pt-3">
               {view === 'board' ? (
                 <>
                   {iteration && sprintQ.data ? (
@@ -1686,7 +1691,7 @@ export function App() {
                   ) : (
                     <SprintHeaderSkeleton />
                   )}
-                  {config && !headerCollapsed && (
+                  {config && !headerCollapsed && !mobile && (
                     <FocusTray
                       focus={shownFocus}
                       lookupItem={lookupItem}
@@ -1716,14 +1721,14 @@ export function App() {
                       room). The Desk is off by default here, since rows show their pins; the Desk chip brings it back. */}
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
                     {iteration && sprintQ.data ? (
-                      <SprintLine team={team} iteration={iteration} stats={stats} scopeLabel={scope.label} className="flex-[1_1_440px]" />
+                      <SprintLine team={team} iteration={iteration} stats={stats} scopeLabel={scope.label} className="flex-[1_1_440px] max-md:basis-full" />
                     ) : (
                       <div aria-busy="true" aria-label="Loading sprint" className="flex flex-[1_1_440px] items-center gap-3">
                         <Skeleton className="h-6 w-28" />
                         <Skeleton className="h-2 flex-1 rounded-full" />
                       </div>
                     )}
-                    <div className="flex max-w-full flex-[1_1_380px] items-center gap-2">
+                    <div className="flex max-w-full flex-[1_1_380px] items-center gap-2 max-md:basis-full">
                       <TreeFilterBar
                         className="flex-1"
                         filters={filters}
@@ -1768,7 +1773,7 @@ export function App() {
               )}
             </div>
             {view === 'board' ? (
-              <div className="min-h-0 flex-1 px-4">
+              <div className="min-h-0 flex-1 px-4 max-md:px-0">
                 {sprintQ.isError ? (
                   <Empty title="Couldn't load the sprint">{sprintQ.error.message}</Empty>
                 ) : (
@@ -1797,7 +1802,7 @@ export function App() {
               </div>
             )}
             <div
-              className={cx('paper-soft min-h-0 flex-1 overflow-y-auto rounded-b-2xl px-4 transition-colors', unpinOver ? 'bg-danger/5' : 'bg-panel')}
+              className={cx('paper-soft min-h-0 flex-1 overflow-y-auto rounded-b-2xl px-4 transition-colors max-md:rounded-none max-md:px-1.5', unpinOver ? 'bg-danger/5' : 'bg-panel')}
               onDragOver={(e) => {
                 if (!isItemDrag(e) || isDragFrom(e, 'tree')) return;
                 if (isDragFrom(e, 'pane')) {
@@ -1862,6 +1867,7 @@ export function App() {
             )}
           </section>
           {config &&
+            !mobile &&
             (pushesCollapsed ? (
               <PushRail repo={repo} config={config} onExpand={togglePushes} side={sideShown} />
             ) : sideShown === 'sprint' ? (
@@ -1893,6 +1899,7 @@ export function App() {
             ))}
         </main>
         )}
+        {mobile && <MobileNav view={view} onView={switchView} />}
       </div>
 
       {weekFull && view === 'week' && (
@@ -1939,6 +1946,36 @@ export function App() {
         />}
       </TimerProvider>
     </AppContext.Provider>
+  );
+}
+
+const MOBILE_VIEWS = [
+  ['focus', 'Focus', Crosshair],
+  ['board', 'Board', Columns3],
+  ['sprint', 'Tree', ListTree],
+  ['week', 'Week', CalendarClock],
+  ['activity', 'Activity', Activity],
+];
+
+/** A phone's view switch: a tab bar along the bottom, in thumb reach, clear of the home indicator. */
+function MobileNav({ view, onView }) {
+  return (
+    <nav aria-label="View" className="relative z-10 flex shrink-0 border-t border-line/70 bg-panel/85 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
+      {MOBILE_VIEWS.map(([v, label, Icon]) => (
+        <button
+          key={v}
+          type="button"
+          aria-current={view === v ? 'page' : undefined}
+          onClick={() => onView(v)}
+          className={cx('flex h-[58px] flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium tracking-[0.01em] transition-colors', view === v ? 'text-accent-text' : 'text-ink-3 active:text-ink')}
+        >
+          <span className={cx('flex h-7 w-14 items-center justify-center rounded-full transition-colors', view === v && 'bg-accent-soft')}>
+            <Icon size={19} strokeWidth={view === v ? 2.2 : 1.9} />
+          </span>
+          {label}
+        </button>
+      ))}
+    </nav>
   );
 }
 

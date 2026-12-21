@@ -348,8 +348,9 @@ function Moves({ config }) {
   );
   return (
     <div className="border-t border-line pt-4 text-[12.5px] text-ink-2">
-      <div className="grid grid-cols-[minmax(0,auto)_repeat(3,minmax(0,1fr))] items-center gap-x-3 gap-y-2">
-        <span />
+      {/* A phone puts each type on a line of its own, its three moves under it. */}
+      <div className="grid grid-cols-[minmax(0,auto)_repeat(3,minmax(0,1fr))] items-center gap-x-3 gap-y-2 max-md:grid-cols-[repeat(3,minmax(0,1fr))] max-md:gap-x-2">
+        <span className="max-md:hidden" />
         <span className="text-[11.5px] text-ink-3">Start goes to</span>
         <span className="text-[11.5px] text-ink-3">Finish goes to</span>
         <span className="text-[11.5px] text-ink-3">Park goes to</span>
@@ -360,7 +361,7 @@ function Moves({ config }) {
           const parked = entries.filter(([, v]) => v.parked).map(([s]) => s);
           return (
             <Fragment key={t}>
-              <span className="flex min-w-0 items-center gap-1.5">
+              <span className="flex min-w-0 items-center gap-1.5 max-md:col-span-3 max-md:mt-1.5">
                 <TypeIcon type={t} size={12} tip={false} />
                 <Truncate>{t}</Truncate>
               </span>

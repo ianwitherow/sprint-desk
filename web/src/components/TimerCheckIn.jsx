@@ -4,6 +4,7 @@ import { Bot, GitBranch, Moon, Pencil, Play, Trash2, X } from 'lucide-react';
 import { fmtElapsed, useTimerActivity } from '../lib/time.js';
 import { cx } from '../lib/util.js';
 import { Button, IconButton } from './ui.jsx';
+import { TimeField } from './DateTime.jsx';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
 
@@ -114,13 +115,7 @@ export function TimerCheckIn({ open, timer, title, sleep, switchTargets, onStill
                   if (time) onStopAt(todayAt(time));
                 }}
               >
-                <input
-                  type="time"
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
-                  aria-label="Stop time"
-                  className="h-8 rounded-lg border border-line-strong bg-panel px-2 font-mono text-[13px] outline-none focus:border-accent-text"
-                />
+                <TimeField value={time} onChange={setTime} step={5} aria-label="Stop time" className="w-[120px]" />
                 <Button size="sm" type="submit" disabled={!time}>
                   Stop at this time
                 </Button>

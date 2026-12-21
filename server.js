@@ -7,9 +7,9 @@ import { capabilities, cannotWrite, rememberScopes } from "./lib/capabilities.js
 import { loadFocus, saveFocus } from "./lib/focus.js";
 import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
-import { editEntry, loadWorklog, logWork, removeEntry, restoreEntry, setBranches } from "./lib/worklog.js";
+import { editEntry, loadWorklog, logWork, removeEntry, restoreEntry, setBranches, setNotes, setReminder, takeDueReminders } from "./lib/worklog.js";
 import { forgetSession, listSessions, pingSession } from "./lib/sessions.js";
-import { activitySince, feedView, knownIds, lastChecked, markSeen, recordCheck, setDismissed } from "./lib/feed.js";
+import { activitySince, addReminders, feedView, knownIds, lastChecked, markSeen, recordCheck, setDismissed } from "./lib/feed.js";
 import { decodeEntities } from "./lib/links.js";
 import { TEXTURES_DIR, addTexture, extractUrl, listTextures, nameFromFile, removeTexture } from "./lib/textures.js";
 import { Ado, AdoError } from "./lib/ado.js";
@@ -162,7 +162,7 @@ async function rowMeta(key, meta) {
   return timesheet.itemMeta(s);
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures', 'reminders'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /** When to next ask whether a timer is still running (Settings > Time tracking). */
@@ -757,6 +757,19 @@ const routes = [
   ["PUT", /^\/api\/worklog\/(\d+)\/branches$/, async (req, url, m) => {
     const b = await json(req);
     return setBranches(m[1], b.branches, { title: b.title, type: b.type });
+  }],
+  ["PUT", /^\/api\/worklog\/(\d+)\/reminder$/, async (req, url, m) => {
+    const b = await json(req);
+    return setReminder(m[1], b.at, { title: b.title, type: b.type });
+  }],
+  // Moves reminders that are due into the feed; the dashboard asks every minute and at each reminder's time.
+  ["POST", /^\/api\/reminders\/fire$/, () => {
+    const events = addReminders(takeDueReminders());
+    return { events, feed: feedView() };
+  }],
+  ["PUT", /^\/api\/worklog\/(\d+)\/notes$/, async (req, url, m) => {
+    const b = await json(req);
+    return setNotes(m[1], b.notes, { title: b.title, type: b.type });
   }],
   ["POST", /^\/api\/worklog\/(\d+)\/log$/, async (req, url, m) => {
     const b = await json(req);

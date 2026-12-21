@@ -448,7 +448,7 @@ function Body({ item, onOpen }) {
         </span>
       </div>
 
-      {/* Branches and the work log are developer features (Settings > Extras). */}
+      {/* Notes, branches and the work log are developer features (Settings > Extras). */}
       {dev && <ItemWork item={item} />}
 
       <SessionsSection entries={sessionsIdx?.get(item.id)} itemId={item.id} />

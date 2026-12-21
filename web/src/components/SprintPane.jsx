@@ -13,6 +13,7 @@ import { ReadyMark } from './ReadyMark.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { useWarm, zoneMotion } from './Bulk.jsx';
 import { Avatar, Chip, Empty, IconButton, ParentWhere, SectionLabel, Skeleton, StateDot, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { NotesMark } from './WorkLog.jsx';
 import { altClick } from '../lib/keys.js';
 
 const CONTAINERS = new Set(['Epic', 'Feature']);
@@ -324,6 +325,7 @@ export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onTogg
               <PriorityMark item={item} />
               <PointsMark item={item} />
               <ReadyMark item={item} ready={ready} />
+              <NotesMark id={item.id} />
             </span>
           </Tip>
         ) : (
@@ -334,6 +336,7 @@ export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onTogg
             <PriorityMark item={item} />
             <PointsMark item={item} />
             <ReadyMark item={item} ready={ready} />
+            <NotesMark id={item.id} />
             <ParentWhere item={item} iteration={iteration} />
           </>
         )}

@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { api } from '../lib/api.js';
 import { cx, load, save } from '../lib/util.js';
 import { Button, IconButton, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { DateField } from './DateTime.jsx';
 
 const projectUrl = (config) => `https://dev.azure.com/${encodeURIComponent(config?.org || '')}/${encodeURIComponent(config?.project || '')}`;
 const itemUrl = (base, id) => `${base}/_workitems/edit/${id}`;
@@ -423,10 +424,10 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
               <div className="flex flex-wrap items-end gap-4">
-                <label className="block">
+                <div>
                   <span className="text-[12px] font-medium text-ink-2">Published</span>
-                  <input type="date" value={note.date} onChange={(e) => set('date', e.target.value)} className="mt-1 block h-9 rounded-lg border border-line-strong bg-panel px-2.5 text-[13px] text-ink outline-none focus:border-accent-text" />
-                </label>
+                  <DateField value={note.date} onChange={(v) => set('date', v)} aria-label="Published" className="mt-1 flex h-9 text-[13px]" />
+                </div>
                 <label className="flex h-9 cursor-pointer items-center gap-2 text-[13px] text-ink-2">
                   <input type="checkbox" checked={note.completed} onChange={(e) => set('completed', e.target.checked)} className="accent-[var(--accent)]" />
                   Start with "Completed -"

@@ -13,6 +13,7 @@ import { ReadyMark } from './ReadyMark.jsx';
 import { isNiceToHave } from '../lib/priority.js';
 import { NewMark } from './Feed.jsx';
 import { Avatar, CopyId, IconButton, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { NotesMark } from './WorkLog.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { Lineage } from './SprintPane.jsx';
 
@@ -116,6 +117,7 @@ function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
         {item.state !== columns[col].states[0] && <StateLabel item={item} className="text-[11.5px]" />}
         <PriorityMark item={item} />
         <PointsMark item={item} />
+        <NotesMark id={item.id} />
         {ready ? (
           <ReadyMark item={item} ready={ready} />
         ) : (

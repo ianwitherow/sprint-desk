@@ -1,10 +1,10 @@
 import { createContext, forwardRef, useContext, useRef, useState } from 'react';
 import { dragItem } from '../lib/drag.js';
 import * as RTooltip from '@radix-ui/react-tooltip';
-import { CalendarDays, Check, Inbox } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, Inbox } from 'lucide-react';
 import { toast } from 'sonner';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
-import { cx, displayName, fmtDate, hue, initials } from '../lib/util.js';
+import { cx, displayName, fmtDate, hue, initials, load, save } from '../lib/util.js';
 import { isDone, isMine, stateInfo, typeColor, typeIcon } from '../lib/workitems.js';
 
 export const AppContext = createContext(null);
@@ -328,13 +328,35 @@ export const Chip = forwardRef(function Chip({ on, onClick, children, tone = 'ac
 });
 
 /** `baseline`: line the label, its count and `right` up on the text baseline, when `right` is text-sized (no tall buttons). */
-export function SectionLabel({ children, className, right, baseline = false }) {
+/**
+ * A section's label. With `onToggle`, the label folds the section: a chevron shows which way, and `collapsed` says
+ * whether it's folded now.
+ */
+export function SectionLabel({ children, className, right, baseline = false, collapsed, onToggle }) {
   return (
     <div className={cx('section-label flex gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3', baseline ? 'items-baseline' : 'items-center', className)}>
-      {children}
-      {right && <span className="ml-auto normal-case tracking-normal">{right}</span>}
+      {onToggle ? (
+        <button type="button" aria-expanded={!collapsed} onClick={onToggle} className="-ml-[17px] flex min-w-0 items-center gap-2 uppercase hover:text-ink">
+          <ChevronRight size={11} className={cx('-mr-0.5 shrink-0 transition-transform', !collapsed && 'rotate-90')} />
+          {children}
+        </button>
+      ) : (
+        children
+      )}
+      {right && <span className="ml-auto min-w-0 normal-case tracking-normal">{right}</span>}
     </div>
   );
+}
+
+/** Whether a card section is folded, remembered per section (the same on every card): [collapsed, toggle]. */
+export function useCollapsed(id) {
+  const [collapsed, setCollapsed] = useState(() => load(`collapsed:${id}`, false));
+  const toggle = () =>
+    setCollapsed((v) => {
+      save(`collapsed:${id}`, !v);
+      return !v;
+    });
+  return [collapsed, toggle];
 }
 
 export function Empty({ icon: Icon, title, children }) {

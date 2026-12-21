@@ -157,6 +157,7 @@ function describeLead(e, me) {
   if (e.kind === 'mention') return [`${who} mentioned you on #${item.id}`, `${item.title}\n${snippet(comments.at(-1).text)}`];
   if (e.kind === 'comment')
     return [comments.length === 1 ? `${who} commented on #${item.id}` : `${who} left ${comments.length} comments on #${item.id}`, `${item.title}\n${snippet(comments.at(-1).text)}`];
+  if (e.kind === 'reminder') return [`Reminder: ${item.title}`, `#${item.id}${e.text ? `\n${snippet(e.text, 200)}` : ''}`];
   if (e.kind === 'attachment') return [`${who} attached ${attached.length === 1 ? attached[0].name : `${attached.length} files`}`, `#${item.id} ${item.title}`];
   if (e.kind === 'removed') return [`${who} took ${article(item.type)} ${item.type} out of ${e.iteration.name}`, `#${item.id} ${item.title}${e.to ? `\nNow in ${e.to}` : ''}`];
   const meta = [featureOf(item)?.title, isMine(me, item.assignedTo) ? 'assigned to you' : item.assignedTo ? `for ${displayName(item.assignedTo.displayName)}` : 'unassigned'];
@@ -173,6 +174,7 @@ export function notifyEvents(events, me, onClick) {
   } else {
     const count = (k) => events.filter((e) => (e.assignedYou ? 'assigned' : e.kind || 'added') === k).length;
     const parts = [
+      [count('reminder'), 'reminder', 'reminders'],
       [count('assigned'), 'assigned to you', 'assigned to you'],
       [count('mention'), 'mention', 'mentions'],
       [count('comment'), 'comment', 'comments'],

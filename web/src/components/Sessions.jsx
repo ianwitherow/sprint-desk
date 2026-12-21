@@ -5,7 +5,7 @@ import { BellRing, ChevronRight, Copy, GitBranch, MoreHorizontal, SquareTerminal
 import { toast } from 'sonner';
 import { api } from '../lib/api.js';
 import { cx, timeAgo } from '../lib/util.js';
-import { SectionLabel, Tip, Truncate } from './ui.jsx';
+import { SectionLabel, Tip, Truncate, useCollapsed } from './ui.jsx';
 
 export const useSessions = (enabled = true) =>
   useQuery({ queryKey: ['sessions'], queryFn: () => api('/api/sessions'), refetchInterval: 20000, enabled });
@@ -147,23 +147,24 @@ function SessionRow({ session: s, link, itemId }) {
 /** Claude Code sessions linked to a work item: open ones first, closed ones as history. */
 export function SessionsSection({ entries, itemId }) {
   const [showHistory, setShowHistory] = useState(false);
+  const [folded, toggle] = useCollapsed('sessions');
   if (!entries?.length) return null;
   const open = entries.filter((e) => e.session.status !== 'closed');
   const closed = entries.filter((e) => e.session.status === 'closed');
   return (
     <section className="mt-8">
-      <SectionLabel className="mb-3">
+      <SectionLabel className={folded ? '' : 'mb-3'} collapsed={folded} onToggle={toggle}>
         <SquareTerminal size={12} /> Claude sessions
         <span className="rounded-full bg-sunken px-1.5 py-px font-mono text-[10.5px] tracking-normal text-ink-2">{entries.length}</span>
       </SectionLabel>
-      {open.length > 0 && (
+      {!folded && open.length > 0 && (
         <ul className="space-y-2">
           {open.map((e) => (
             <SessionRow key={e.session.id} {...e} itemId={itemId} />
           ))}
         </ul>
       )}
-      {closed.length > 0 && (
+      {!folded && closed.length > 0 && (
         <div className={cx(open.length > 0 && 'mt-2')}>
           <button type="button" onClick={() => setShowHistory(!showHistory)} className="flex items-center gap-1.5 text-[12px] text-ink-3 hover:text-ink">
             <ChevronRight size={13} className={cx('transition-transform', showHistory && 'rotate-90')} />

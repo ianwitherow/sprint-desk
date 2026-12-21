@@ -10,6 +10,7 @@ import { TREE_TOPS, isDone, isMine } from '../lib/workitems.js';
 import { Segmented } from './BranchSettings.jsx';
 import { NewMark } from './Feed.jsx';
 import { Avatar, Chip, Empty, IconButton, ParentWhere, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { NotesMark } from './WorkLog.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { StateMenu } from './StateMenu.jsx';
 import { AddChild } from './AddChild.jsx';
@@ -426,6 +427,7 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
         <ReadyMark item={item} ready={ready} />
         <PlannedMark item={item} />
         <TagMarks tags={item.tags} />
+        <NotesMark id={item.id} />
         {adoptMark && adoptMark !== 'in' && <span className="shrink-0 rounded-full bg-accent px-2 text-[10.5px] leading-[18px] font-semibold text-accent-ink">{adoptMark}</span>}
         {!open && inside > 0 && (
           <Tip content="Checked items inside this folded row">

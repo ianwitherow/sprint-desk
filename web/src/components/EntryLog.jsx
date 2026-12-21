@@ -9,6 +9,7 @@ import { useDebounced, useFind } from '../lib/api.js';
 import { cx } from '../lib/util.js';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { Button, CopyId, IconButton, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { TimeField } from './DateTime.jsx';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
 
@@ -159,9 +160,9 @@ export function EntryEditor({ entry, week, children, align = 'start', side }) {
             </div>
             <div className="flex items-center gap-2">
               <span className="w-12 shrink-0 text-ink-3">Time</span>
-              <input type="time" value={start} onChange={(e) => setStart(e.target.value)} aria-label="Start time" className={cx(field, 'w-[112px] shrink-0 tabular-nums')} />
+              <TimeField value={start} onChange={setStart} step={5} aria-label="Start time" className="w-[112px] shrink-0" />
               <span className="flex-1 text-center text-ink-3">–</span>
-              <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} aria-label="End time" className={cx(field, 'w-[112px] shrink-0 tabular-nums')} />
+              <TimeField value={end} onChange={setEnd} step={5} aria-label="End time" className="w-[112px] shrink-0" />
             </div>
             <div className="flex items-center gap-2">
               <span className="w-12 shrink-0 text-ink-3">Hours</span>

@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQueryClient } from '@tanstack/react-query';
-import { AtSign, Bell, BellOff, CircleCheck, ListMinus, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, UserCheck, X } from 'lucide-react';
+import { AlarmClock, AtSign, Bell, BellOff, CircleCheck, ListMinus, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, UserCheck, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
-import { attachmentUrl, useFeed, useFeedActions, useSaveConfig } from '../lib/api.js';
+import { api, attachmentUrl, useFeed, useFeedActions, useSaveConfig, useWorklog } from '../lib/api.js';
 import { attachmentFile, previewClick } from './Preview.jsx';
 import { TAB_ID, announceNew, askOnFirstClick, commentsOf, extrasOf, filesOf, idsOf, insecureHint, joinAnd, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
 import { cx, dayLabel, displayName } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
 import { Avatar, Button, CopyId, IconButton, ItemLink, StateLabel, Tip, Truncate, useApp } from './ui.jsx';
+import { TimeField } from './DateTime.jsx';
+import { REMINDER_DEFAULTS, soonLabel } from './WorkLog.jsx';
 
 const clock = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const when = (iso) => `${dayLabel(iso)} ${clock(iso)}`;
@@ -24,7 +26,7 @@ const isOn = (settings, k, which) => (OFF_BY_DEFAULT[which].has(k) ? settings?.[
 function settingKeys(e) {
   if (e.parts) return [...new Set(e.parts.flatMap(settingKeys))];
   if (!e.kind || e.kind === 'added' || e.kind === 'removed') return e.forMe ? ['added', 'assigned'] : ['added'];
-  if (e.kind === 'assigned' || e.kind === 'mention' || e.kind === 'attachment') return [e.kind];
+  if (e.kind === 'assigned' || e.kind === 'mention' || e.kind === 'attachment' || e.kind === 'reminder') return [e.kind];
   return [e.reason === 'assigned' ? 'commentMine' : 'commentSprint'];
 }
 
@@ -81,6 +83,48 @@ export function useFeedWatcher({ config, team, onNotificationClick }) {
   return feedQ.data;
 }
 
+// Past this, a browser runs a timeout straight away; a later reminder waits for the minute check instead.
+const MAX_TIMEOUT = 2 ** 31 - 1;
+
+/**
+ * Fires note reminders (lib/worklog.js) when they come due: at the earliest one's time, every minute, and when the tab
+ * comes back. The server hands each one out once, so whichever tab asks first announces it to all of them.
+ */
+export function useReminderWatcher() {
+  const qc = useQueryClient();
+  const items = useWorklog().data?.items;
+  const next = useMemo(() => {
+    let min = null;
+    for (const rec of Object.values(items || {})) if (rec.remindAt && (!min || rec.remindAt < min)) min = rec.remindAt;
+    return min;
+  }, [items]);
+  useEffect(() => {
+    if (!next) return;
+    let busy = false;
+    const fire = () => {
+      if (busy || Date.parse(next) > Date.now()) return;
+      busy = true;
+      api('/api/reminders/fire', { method: 'POST' })
+        .then((r) => {
+          qc.setQueryData(['feed'], r.feed);
+          qc.invalidateQueries({ queryKey: ['worklog'] });
+          if (r.events.length) announceNew(r.events, false);
+        })
+        .catch(() => {})
+        .finally(() => (busy = false));
+    };
+    const wait = Date.parse(next) - Date.now();
+    const at = wait < MAX_TIMEOUT ? setTimeout(fire, Math.max(0, wait) + 500) : null;
+    const every = setInterval(fire, 60000);
+    document.addEventListener('visibilitychange', fire);
+    return () => {
+      clearTimeout(at);
+      clearInterval(every);
+      document.removeEventListener('visibilitychange', fire);
+    };
+  }, [next, qc]);
+}
+
 /** Runs a check right away. From Settings in another tab, the notification shows in the tab you used before it. */
 export function useCheckNow() {
   const { check } = useFeedActions();
@@ -113,6 +157,7 @@ export const KIND = {
   mention: { icon: AtSign, verb: () => 'mentioned you' },
   comment: { icon: MessageSquare, verb: () => 'commented' },
   attachment: { icon: Paperclip, verb: () => 'attached a file' },
+  reminder: { icon: AlarmClock, verb: () => 'reminder' },
 };
 export const kindOf = (e) => e.kind || 'added';
 const REASON = { assigned: 'on your item', sprint: 'in the sprint' };
@@ -192,6 +237,9 @@ function FeedRow({ event, lookup, onDismiss }) {
   return (
     <li className="group/row flex gap-2 py-2.5">
       <div className="min-w-0 flex-1">
+        {kind === 'reminder' && event.text && (
+          <div className="mb-1.5 line-clamp-6 rounded-lg border-l-2 border-accent-text/60 bg-sunken/60 px-2.5 py-1.5 text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink-2">{event.text}</div>
+        )}
         {commentsOf(event).map((c) => (
           <div key={c.id} className="mb-1.5 rounded-lg border-l-2 border-line-strong bg-sunken/60 px-2.5 py-1.5">
             <CommentText text={c.text} />
@@ -213,7 +261,7 @@ function FeedRow({ event, lookup, onDismiss }) {
         <ItemLink item={item} lines={SPRINT_KINDS.has(kind) ? 2 : 1} className={cx('leading-snug font-medium text-ink', SPRINT_KINDS.has(kind) ? 'text-[13px]' : 'text-[12.5px]')} />
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 pl-[26px] text-[11.5px] text-ink-3">
           <CopyId id={item.id} />
-          <StateLabel item={item} className="text-[11.5px] text-ink-3" />
+          {item.state && <StateLabel item={item} className="text-[11.5px] text-ink-3" />}
           {kind === 'removed' && <span>{event.to ? `to ${event.to}` : 'out of the sprint'}</span>}
           {SPRINT_KINDS.has(kind) &&
             (isMine(me, item.assignedTo) ? (
@@ -329,10 +377,21 @@ export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
               groups.map((g) => (
                 <section key={g.key} className="border-b border-line py-3 last:border-b-0">
                   <div className="group/head flex items-center gap-2">
-                    <Avatar person={g.by} size={22} ring={false} />
-                    <Truncate className="min-w-0 text-[12.5px] text-ink-2">
-                      <span className="font-medium text-ink">{whoName(g.events[0], me)}</span> <GroupVerb group={g} />
-                    </Truncate>
+                    {g.kind === 'reminder' ? (
+                      <>
+                        <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-text">
+                          <AlarmClock size={13} />
+                        </span>
+                        <span className="text-[12.5px] font-medium text-ink">Reminder</span>
+                      </>
+                    ) : (
+                      <>
+                        <Avatar person={g.by} size={22} ring={false} />
+                        <Truncate className="min-w-0 text-[12.5px] text-ink-2">
+                          <span className="font-medium text-ink">{whoName(g.events[0], me)}</span> <GroupVerb group={g} />
+                        </Truncate>
+                      </>
+                    )}
                     <Tip content={`${when(g.events[0].at)}${g.events[0].how === 'created' ? ' (created in the sprint)' : ''}`}>
                       <span className="ml-auto shrink-0 text-[11.5px] text-ink-3">{when(g.events[0].at)}</span>
                     </Tip>
@@ -490,6 +549,55 @@ export function FeedSettings() {
             <Bell size={13} /> Allow notifications
           </Button>
         )}
+      </div>
+      <ReminderSettings />
+    </div>
+  );
+}
+
+const SOON = [15, 30, 60, 120, 240];
+const WEEKDAY_OPTIONS = [
+  [1, 'Monday'],
+  [2, 'Tuesday'],
+  [3, 'Wednesday'],
+  [4, 'Thursday'],
+  [5, 'Friday'],
+];
+
+/** The quick picks in a note's Remind me menu. Saved as soon as they change. */
+function ReminderSettings() {
+  const { config } = useApp();
+  const saveConfig = useSaveConfig();
+  const r = { ...REMINDER_DEFAULTS, ...config.reminders };
+  const set = (k, v) => saveConfig.mutate({ reminders: { ...r, [k]: v } });
+  const select = 'h-8 rounded-lg border border-line-strong bg-panel px-2 outline-none focus:border-accent-text';
+  return (
+    <div className="space-y-3 border-t border-line pt-4">
+      <div>
+        <div className="text-ink-2">Reminder times</div>
+        <p className="mt-0.5 text-[12px] text-ink-3">The quick picks when you set a reminder on an item's notes.</p>
+      </div>
+      <div className="grid grid-cols-[160px_auto] items-center gap-x-3 gap-y-2">
+        <span className="text-ink-2">In a little while</span>
+        <select value={r.soon} onChange={(e) => set('soon', Number(e.target.value))} aria-label="In a little while" className={cx(select, 'w-[160px]')}>
+          {SOON.map((m) => (
+            <option key={m} value={m}>
+              {soonLabel(m)}
+            </option>
+          ))}
+        </select>
+        <span className="text-ink-2">Later today</span>
+        <TimeField value={r.later} onChange={(v) => set('later', v)} aria-label="Later today" className="w-[160px]" />
+        <span className="text-ink-2">Mornings</span>
+        <TimeField value={r.morning} onChange={(v) => set('morning', v)} aria-label="Morning time" className="w-[160px]" />
+        <span className="text-ink-2">Next week on</span>
+        <select value={r.weekday} onChange={(e) => set('weekday', Number(e.target.value))} aria-label="Next week on" className={cx(select, 'w-[160px]')}>
+          {WEEKDAY_OPTIONS.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
       </div>
     </div>
   );

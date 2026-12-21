@@ -18,6 +18,7 @@ import { CommitMessage, RefText } from './PushFeed.jsx';
 import { SprintLink } from './SprintHeader.jsx';
 import { LogHoursForm, StartFromEditor, StartedAt, useTimerControl, useTodayTotal } from './Time.jsx';
 import { Avatar, CopyId, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { NotesMark, NowNotes } from './WorkLog.jsx';
 import { ColumnMenu, ItemContextMenu } from './ItemContextMenu.jsx';
 import { EntryEditor, SOURCES, range } from './EntryLog.jsx';
 
@@ -357,6 +358,7 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
         </span>
         <ItemLink item={item} iconSize={16} lines={titleFit.lines} className="gap-3 font-display leading-tight font-medium" style={{ fontSize: titleFit.size }} />
       </div>
+      <NowNotes item={item} />
       {other && (
         <div className="relative mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-spot/40 bg-hero-ink/[0.04] px-3.5 py-2.5 text-[13px] backdrop-blur-[4px]">
           <span className="live-dot size-2 shrink-0 rounded-full bg-spot" />
@@ -590,6 +592,7 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
                 <TypeIcon type={item.type} size={11} />
                 <span className="wi-id shrink-0 font-mono text-[11px] opacity-70">#{item.id}</span>
                 <span className="min-w-0 truncate text-[13px] font-medium">{item.title}</span>
+                <NotesMark id={item.id} />
               </div>
             </motion.div>
             );
@@ -661,6 +664,7 @@ function ChoiceCard({ item, group, index, focused, weekHours, onPick, onToNext }
             <Dot color={st.color} className="size-1.5" /> {item.state}
           </span>
           <span className="wi-id font-mono">#{item.id}</span>
+          <NotesMark id={item.id} />
           {running ? (
             <span className="inline-flex items-center gap-1.5 font-mono font-medium text-accent-text">
               <span className="size-1.5 animate-pulse rounded-full bg-current" />
@@ -772,6 +776,7 @@ function ReadyHero({ next, groupFor, weekTotal, onStart, onRemove }) {
                 {/* Same icon size as the title above, so the icons and the text line up. */}
                 {groupFor(item) && <ItemLink item={groupFor(item)} iconSize={10} />}
                 <CopyId id={item.id} />
+                <NotesMark id={item.id} excerpt />
                 <span className="inline-flex items-center gap-1.5">
                   <Dot color={stateInfo(types, item).color} className="size-1.5" /> {item.state}
                 </span>
@@ -849,13 +854,14 @@ const dragProps = (id, from = 'focus') => ({
 function ItemMeta({ item, group }) {
   const { types } = useApp();
   return (
-    <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-ink-3">
+    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-ink-3">
       {/* Same icon size as the title link above it (10), so the icons and the text line up. */}
       {group && <ItemLink item={group} iconSize={10} className="hover:text-ink" />}
       <span className="inline-flex items-center gap-1.5">
         <Dot color={stateInfo(types, item).color} className="size-1.5" /> {item.state}
       </span>
       <CopyId id={item.id} className="text-[11px]" />
+      <NotesMark id={item.id} excerpt />
     </div>
   );
 }
@@ -880,6 +886,7 @@ function CardRow({ item, children }) {
         <ItemLink item={item} iconSize={9} lines={2} className="text-[13px] leading-snug text-ink" />
         {children}
       </div>
+      <NotesMark id={item.id} className="mt-1 text-accent-text" />
       {lane && (
         <Tip content={lane === 'now' ? 'In Now' : 'In Up next'}>
           <span className="mt-0.5 shrink-0 text-accent-text">{lane === 'now' ? <Pin size={12} /> : <Hourglass size={12} />}</span>

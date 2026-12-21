@@ -11,7 +11,7 @@ import { TREE_TOPS, childrenMap, inScope, isDone, isFiltering, isMine, readyToCl
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
 import { AppContext, Button, Chip, Empty, IconButton, Skeleton, Tip, escapeUsed } from './components/ui.jsx';
 import { TopBar } from './components/TopBar.jsx';
-import { FeedButton, useFeedWatcher } from './components/Feed.jsx';
+import { FeedButton, useFeedWatcher, useReminderWatcher } from './components/Feed.jsx';
 import { SprintHeader, SprintHeaderSkeleton, SprintLine } from './components/SprintHeader.jsx';
 import { TreeFilterBar } from './components/TreeHeader.jsx';
 import { SprintToolbar, SprintTree } from './components/SprintTree.jsx';
@@ -1385,6 +1385,7 @@ export function App() {
   const [feedOpen, setFeedOpen] = useState(false);
   // A notification for one item opens that item; for several, the list under the bell.
   const feed = useFeedWatcher({ config, team, onNotificationClick: (id) => (id ? openItem(id) : setFeedOpen(true)) });
+  useReminderWatcher();
   // Rows tagged NEW: work added to the sprint, until its bell entry is dismissed or 2 workdays pass. The clock
   // re-checks every 10 minutes so tags drop off in an open tab.
   const newClock = useNow(true, 10 * 60 * 1000);

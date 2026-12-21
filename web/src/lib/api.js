@@ -563,25 +563,25 @@ export function useSaveFocus() {
   });
 }
 
-/** Saved branches and the work log per item (lib/worklog.js). Claude writes them from its sessions, so this polls. */
+/** Saved branches, the work log and your notes per item (lib/worklog.js). Claude writes them from its sessions, so this polls. */
 export const useWorklog = (enabled = true) => {
   const { dev } = useCan();
   return useQuery({ queryKey: ['worklog'], queryFn: () => api('/api/worklog'), refetchInterval: 20000, enabled: enabled && dev });
 };
 
-const NO_WORK = { branches: [], log: [] };
-/** One item's saved branches and log (newest first). */
+const NO_WORK = { branches: [], log: [], notes: '', remindAt: null };
+/** One item's saved branches, log (newest first) and notes. */
 export function useItemWork(id) {
   const rec = useWorklog().data?.items?.[id];
   return rec ? { ...NO_WORK, ...rec, log: [...(rec.log || [])].sort((a, b) => b.start.localeCompare(a.start)) } : NO_WORK;
 }
 
-/** Changes to an item's branches and log. Each resolves to the item's record, or rejects after showing what failed. */
+/** Changes to an item's branches, log and notes. Each resolves to the item's record, or rejects after showing what failed. */
 export function useWorklogActions() {
   const qc = useQueryClient();
   const send = (method, path, body) => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const put = (rec) => {
-    qc.setQueryData(['worklog'], (d) => ({ items: { ...d?.items, [rec.id]: { title: rec.title, type: rec.type, branches: rec.branches, log: rec.log } } }));
+    qc.setQueryData(['worklog'], (d) => ({ items: { ...d?.items, [rec.id]: { title: rec.title, type: rec.type, branches: rec.branches, log: rec.log, notes: rec.notes, notesAt: rec.notesAt, remindAt: rec.remindAt } } }));
     return rec;
   };
   const fail = (what) => (e) => {
@@ -589,6 +589,8 @@ export function useWorklogActions() {
     throw e;
   };
   return {
+    setReminder: (item, at) => send('PUT', `/api/worklog/${item.id}/reminder`, { at, title: item.title, type: item.type }).then(put, fail('set the reminder')),
+    setNotes: (item, notes) => send('PUT', `/api/worklog/${item.id}/notes`, { notes, title: item.title, type: item.type }).then(put, fail('save your notes')),
     setBranches: (item, branches) => send('PUT', `/api/worklog/${item.id}/branches`, { branches, title: item.title, type: item.type }).then(put, fail('save the branches')),
     addEntry: (item, entry) => send('POST', `/api/worklog/${item.id}/log`, { ...entry, title: item.title, type: item.type }).then(put, fail('add to the log')),
     restoreEntry: (item, entry) => send('POST', `/api/worklog/${item.id}/log`, { entry, title: item.title, type: item.type }).then(put, fail('put the entry back')),

@@ -8,6 +8,7 @@ import { api, useCan, useSaveConfig, useTextureActions, useTextures } from '../l
 import { SCHEMES, TEXTURES } from '../lib/theme.js';
 import { cx, displayName, load, NAME_STYLES, save } from '../lib/util.js';
 import { Avatar, Button, IconButton, Truncate, useApp } from './ui.jsx';
+import { TimeField } from './DateTime.jsx';
 import { Picker } from './Picker.jsx';
 import { BranchSettings } from './BranchSettings.jsx';
 import { AutomationSettings, BoardSettings, WorkflowSettings } from './WorkflowSettings.jsx';
@@ -68,6 +69,7 @@ const SEARCH = [
   { tab: 'notifications', label: 'Check for updates', words: 'feed interval minutes check every' },
   { tab: 'notifications', label: 'Feed and Notify', find: 'Feed shows updates', words: 'bell feed comments mentions assigned' },
   { tab: 'notifications', label: 'Browser notifications', words: 'alerts popup' },
+  { tab: 'notifications', label: 'Reminder times', words: 'remind reminder notes morning later today next week presets' },
   { tab: 'connection', label: 'Personal access token', words: 'pat token' },
   { tab: 'connection', label: 'Token scopes', words: 'permissions scope' },
   { tab: 'connection', label: 'Organization and project', words: 'org project' },
@@ -479,13 +481,7 @@ function TimeSettings({ config }) {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <span className="w-[160px] text-ink-2">Also at the end of the day</span>
-        <input
-          type="time"
-          value={eod}
-          onChange={(e) => setEod(e.target.value)}
-          onBlur={() => eod !== (config.timerEndOfDay ?? '') && saveConfig.mutate({ timerEndOfDay: eod })}
-          className="h-8 rounded-lg border border-line-strong bg-panel px-2 font-mono outline-none focus:border-accent-text"
-        />
+        <TimeField value={eod} onChange={(v) => (setEod(v), saveConfig.mutate({ timerEndOfDay: v }))} aria-label="End of the day" className="w-[140px]" />
         {eod && (
           <button type="button" onClick={() => (setEod(''), saveConfig.mutate({ timerEndOfDay: '' }))} className="text-[12px] text-ink-3 hover:text-ink hover:underline">
             Turn off

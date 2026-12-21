@@ -29,6 +29,7 @@ import { record } from '../lib/undo.js';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerCheckIn } from './TimerCheckIn.jsx';
 import { Button, IconButton, ItemLink, Tip, Truncate, useApp } from './ui.jsx';
+import { TimeField } from './DateTime.jsx';
 import { useChangeState } from '../lib/api.js';
 import { startFor } from '../lib/workflow.js';
 import { automatedState } from '../lib/automations.js';
@@ -379,13 +380,7 @@ function StartEditor({ base, verb, suffix, note, heading = 'When did you start?'
         ))}
       </div>
       <div className="mt-2 flex items-center gap-2">
-        <input
-          type="time"
-          value={hhmm(draft)}
-          onChange={(e) => e.target.value && setDraft(lastAt(e.target.value))}
-          aria-label="Start time"
-          className="h-8 rounded-lg border border-line-strong bg-panel px-2 font-mono text-[13px] outline-none focus:border-accent-text"
-        />
+        <TimeField value={hhmm(draft)} onChange={(v) => v && setDraft(lastAt(v))} step={5} aria-label="Start time" className="w-[120px]" />
         <span className="text-[12px] text-ink-3 tabular-nums">
           {yesterday && 'yesterday · '}
           {fmtDur(now - draft)} {suffix}

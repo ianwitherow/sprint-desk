@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useCan, useDebounced, useFind } from '../lib/api.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Command, defaultFilter } from 'cmdk';
@@ -95,6 +95,22 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
     .filter((m) => !inList.has(m.id))
     .sort((a, b) => (b.changedDate || '').localeCompare(a.changedDate || ''))
     .slice(0, 12);
+  // cmdk keeps its highlighted row when results arrive and re-sorts around it, which can leave the list scrolled to
+  // the middle. Each new search, and each new set of server matches, starts again from the top result instead.
+  const [selected, setSelected] = useState('');
+  const listRef = useRef(null);
+  const othersKey = others.map((o) => o.id).join(',');
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      const list = listRef.current;
+      if (!list) return;
+      list.scrollTop = 0;
+      const first = list.querySelector('[cmdk-item]:not([aria-disabled="true"])');
+      if (first) setSelected(first.getAttribute('data-value'));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, search, othersKey]);
   const favSet = new Set((favorites || []).map((f) => f.toLowerCase()));
   const sortedRepos = [...(repos || [])].sort((a, b) => favSet.has(b.name.toLowerCase()) - favSet.has(a.name.toLowerCase()));
 
@@ -109,7 +125,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           {/* cmdk only re-scores an item when its value changes, so server matches would be filtered against stale
               keywords as you type; they skip its filter and keep the server's order. */}
-          <Command loop filter={(value, search, keywords) => (value.startsWith('other-') ? 1 : defaultFilter(value, search, keywords))}>
+          <Command loop value={selected} onValueChange={setSelected} filter={(value, search, keywords) => (value.startsWith('other-') ? 1 : defaultFilter(value, search, keywords))}>
             <div className="flex items-center gap-3 border-b border-line px-4">
               <Search size={17} className="text-ink-3" />
               <Command.Input
@@ -120,7 +136,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
               />
               <kbd>Esc</kbd>
             </div>
-            <Command.List className="max-h-[min(520px,62vh)] overflow-y-auto overscroll-contain p-2">
+            <Command.List ref={listRef} className="max-h-[min(520px,62vh)] overflow-y-auto overscroll-contain p-2">
               <Command.Empty>Nothing found.</Command.Empty>
               {idMatch && (
                 <Command.Group heading="Go to">

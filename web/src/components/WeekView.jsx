@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Command, defaultFilter } from 'cmdk';
 import { Check, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Pencil, Pin, Plus, Tag, Trash2, X } from 'lucide-react';
@@ -231,6 +231,22 @@ export function LabelName({ rowKey, label, className }) {
 const RANK = { doing: 0, todo: 1, done: 2, removed: 3 };
 // Recent labels the picker lists before you type.
 const LABELS_SHOWN = 8;
+
+/**
+ * The row you just added flashes once it shows up, and scrolls into view, so it stands out among the suggested rows.
+ * Returns the key that is flashing and a setter to call with the added row's key.
+ */
+export function useRowFlash(keys) {
+  const [flash, setFlash] = useState(null);
+  const shown = !!flash && keys.includes(flash);
+  useEffect(() => {
+    if (!shown) return;
+    document.querySelector(`[data-row-key="${CSS.escape(flash)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const t = setTimeout(() => setFlash(null), 2400);
+    return () => clearTimeout(t);
+  }, [shown, flash]);
+  return [shown ? flash : null, setFlash];
+}
 
 /**
  * Picker for adding a row to the week: your sprint items first (pinned, then in progress, then to do), labels
@@ -500,6 +516,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   const addRow = useAddRow();
   const removeRow = useRemoveRow();
   const dismiss = useDismissSuggestion();
+  const [flashKey, flashRow] = useRowFlash((q.data?.rows || []).map((r) => r.key));
   const [weekend, setWeekend] = useState(() => load('showWeekend', false));
   const [mode, setMode] = useState(() => load('weekMode', 'grid'));
   const rows = q.data?.rows || [];
@@ -557,7 +574,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
             const title = live?.title || rowTitle(r);
             return (
               <ItemContextMenu key={r.key} item={id ? live || { id, title, type } : null}>
-              <tr className={cx('group', r.ghost && 'opacity-60 focus-within:opacity-100 hover:opacity-100')}>
+              <tr data-row-key={r.key} className={cx('group', r.ghost && 'opacity-60 focus-within:opacity-100 hover:opacity-100', r.key === flashKey && 'row-flash')}>
                 <td className="paper sticky left-0 max-w-[340px] border-t border-line bg-panel py-1 pr-2">
                   <div className="flex min-w-0 items-center gap-2">
                     {isLabel ? <Tag size={13} className="ml-1 shrink-0 text-ink-3" /> : <TypeIcon type={type} size={10} />}
@@ -634,7 +651,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
           candidates={sprintItems}
           lookupItem={lookupItem}
           existingKeys={rows.map((r) => r.key)}
-          onAdd={(row) => addRow.mutate({ week, ...row }, { onError: (e) => toast.error("Couldn't add row", { description: e.message }) })}
+          onAdd={(row) => (flashRow(row.key), addRow.mutate({ week, ...row }, { onError: (e) => toast.error("Couldn't add row", { description: e.message }) }))}
         />
       </div>
     </div>

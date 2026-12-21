@@ -10,7 +10,7 @@ import { CopyLastWeek, EntryLog } from './EntryLog.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerButton } from './Time.jsx';
 import { Button, CopyId, IconButton, ItemLink, Tip, Truncate, useApp } from './ui.jsx';
-import { AddRow, Cell, LabelName, PastWeeks, relativeWeeks, sprintForWeek } from './WeekView.jsx';
+import { AddRow, Cell, LabelName, PastWeeks, relativeWeeks, sprintForWeek, useRowFlash } from './WeekView.jsx';
 import { SprintLink } from './SprintHeader.jsx';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
@@ -362,6 +362,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
   const removeRow = useRemoveRow();
   const dismiss = useDismissSuggestion();
   const rows = q.data?.rows || [];
+  const [flashKey, flashRow] = useRowFlash(rows.map((r) => r.key));
   const isThisWeek = week === weekOf();
   const todaySlot = isThisWeek ? slotOf() : null;
   const sprint = sprintForWeek(iterations, week);
@@ -505,7 +506,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                 const item = id ? live || { id, title: m.title || rowTitle(r), type: m.type } : null;
                 const group = m.group || (live ? groupNodeOf(live, byId) : null);
                 const row = (
-                  <div className={cx('group grid items-center border-b border-line px-3 last:border-b-0', r.ghost ? 'bg-panel/60' : '')} style={{ gridTemplateColumns: cols }}>
+                  <div data-row-key={r.key} className={cx('group grid items-center border-b border-line px-3 last:border-b-0', r.ghost ? 'bg-panel/60' : '', r.key === flashKey && 'reveal-flash')} style={{ gridTemplateColumns: cols }}>
                     <div className="min-w-0 py-2 pr-3">
                       {isLabel ? (
                         <div className="flex items-center gap-1.5 text-[13.5px] font-medium text-ink">
@@ -602,7 +603,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
               candidates={sprintItems}
               lookupItem={lookupItem}
               existingKeys={allRows.map((r) => r.key)}
-              onAdd={(row) => addRow.mutate({ week, ...row }, { onError: (e) => toast.error("Couldn't add row", { description: e.message }) })}
+              onAdd={(row) => (flashRow(row.key), addRow.mutate({ week, ...row }, { onError: (e) => toast.error("Couldn't add row", { description: e.message }) }))}
               trigger={
                 <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-dashed border-line-strong px-3 text-[12.5px] font-medium text-ink-2 hover:border-ink hover:text-ink">
                   <Plus size={14} /> Add a row

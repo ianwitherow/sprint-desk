@@ -320,6 +320,14 @@ kbd {
 .reveal-flash {
   animation: reveal-flash 2.4s ease-out 1;
 }
+/* The same flash for a table row: on its cells, so it shows over the sticky first cell's own background. */
+@keyframes row-flash {
+  0%, 45% { background-color: var(--accent-soft); }
+  100% { background-color: transparent; }
+}
+.row-flash > td {
+  animation: row-flash 2.4s ease-out 1;
+}
 
 @keyframes live-breathe {
   0%, 100% { opacity: 1; }

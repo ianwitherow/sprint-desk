@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { LayoutGroup, MotionConfig, motion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
 import { toast } from 'sonner';
-import { ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, ClockPlus, Columns2, Columns3, Eye, EyeOff, History, Hourglass, Pause, Pin, Play, Square, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, ClockPlus, Columns2, Columns3, Eye, EyeOff, History, Hourglass, Pause, Pin, PinOff, Play, Square, X } from 'lucide-react';
 import { useCan, useChangeState, useFeed, usePushes, useWorklog } from '../lib/api.js';
 import { STREAM_KIND, StreamChips, UpdateRow, WorkRow, useStreamKinds, workStream } from './Activity.jsx';
 import { kindOf } from './Feed.jsx';
@@ -200,11 +200,13 @@ function useFitTitle(title) {
 }
 
 /**
- * The state with its next step beside it: "Set to Active" for an item that's still New, else "Mark done" (or "Move
- * to Resolved"). The state itself opens the column menu.
+ * The state with its next step beside it: "Set to Active" for an item that's still New, "Unpin" for one that's
+ * already done, else "Mark done" (or "Move to Resolved"). The state itself opens the column menu.
  */
 function StateStep({ item, startAs, onDone }) {
-  const { types, config, readOnly } = useApp();
+  const { types, config, readOnly, unpin } = useApp();
+  // Already finished (closed elsewhere, or by hand): marking it done again would change nothing in Azure DevOps.
+  const finished = isDone(types, item);
   const changeState = useChangeState();
   const label = finishLabel(config, types, item.type);
   const [open, setOpen] = useState(false);
@@ -244,6 +246,12 @@ function StateStep({ item, startAs, onDone }) {
         <button type="button" onClick={() => changeState(item, startAs)} className="inline-flex items-center gap-1 bg-accent-soft pr-2.5 pl-2 font-semibold text-accent-text transition-[filter] hover:brightness-95">
           <ArrowRight size={12} /> Set to {startAs}
         </button>
+      ) : finished ? (
+        <Tip content={`Already ${item.state}: takes it off Now`}>
+          <button type="button" onClick={() => unpin(item.id, { notice: true })} className="inline-flex items-center gap-1.5 pr-2.5 pl-2 font-semibold transition-colors hover:bg-hero-ink/[0.07]">
+            <PinOff size={13} /> Unpin
+          </button>
+        </Tip>
       ) : (
         <button type="button" onClick={() => onDone(null)} className="inline-flex items-center gap-1.5 pr-2.5 pl-2 font-semibold transition-colors hover:bg-hero-ink/[0.07]">
           <Check size={13} /> {label}

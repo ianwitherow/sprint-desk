@@ -336,7 +336,8 @@ kbd {
 .live-dot { animation: live-breathe 3.6s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  /* One run, or endless ones (the skeleton pulse, the Live dot, spinners) cycle every 0.01ms and strobe. */
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 
 /* Frosted buttons on the Now card: the card's decorative ring shows through, softened. */

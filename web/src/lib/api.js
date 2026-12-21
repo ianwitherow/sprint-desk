@@ -88,13 +88,19 @@ export const useRepos = (enabled) => {
 };
 
 export const usePushes = (repo, favKey, top = 60) => {
-  const { pushes } = useCan();
-  return useQuery({
-    queryKey: ['pushes', repo, repo === FAVORITE_REPOS ? favKey : null, ...(top === 60 ? [] : [top])],
+  const { known, pushes } = useCan();
+  const qc = useQueryClient();
+  const key = ['pushes', repo, repo === FAVORITE_REPOS ? favKey : null];
+  const q = useQuery({
+    queryKey: [...key, ...(top === 60 ? [] : [top])],
     queryFn: () => api(`/api/pushes?repo=${enc(repo)}&top=${top}`),
     enabled: !!repo && pushes,
     refetchInterval: 2 * MIN,
+    // A longer list starts from the usual 60 when they're loaded, so it grows at the end instead of redrawing.
+    placeholderData: top === 60 ? undefined : () => qc.getQueryData(key),
   });
+  // Waiting on the scope check is still loading, so feeds show skeletons rather than flashing "nothing here" first.
+  return known || !repo || q.data ? q : { ...q, isLoading: true, isPending: true };
 };
 
 export const useWorkItem = (id) =>

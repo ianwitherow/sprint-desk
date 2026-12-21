@@ -39,10 +39,11 @@ export function useStreamKinds() {
 
 export function StreamChips({ shown, onToggle, counts, className }) {
   // No Pushes chip without the Code scope (there would never be any), and no Work log without developer features.
-  const { pushes, dev } = useCan();
+  // The chip stays while the scope check is still out, so the row doesn't shift when it comes back.
+  const { known, pushes, dev } = useCan();
   return (
     <div role="group" aria-label="Show" className={cx('flex flex-wrap gap-1.5', className)}>
-      {STREAM_FILTERS.filter(([k]) => (k !== 'push' || pushes) && (k !== 'work' || dev)).map(([k, label, Icon]) => (
+      {STREAM_FILTERS.filter(([k]) => (k !== 'push' || pushes || !known) && (k !== 'work' || dev)).map(([k, label, Icon]) => (
         <button
           key={k}
           type="button"
@@ -340,7 +341,8 @@ export function ActivityView({ repo, lookup }) {
 
   const refresh = () => ['pushes', 'feed', 'worklog'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const repoInfo = pushesQ.data?.repo;
-  const loading = pushesQ.isLoading && shown.push && !inRange.length;
+  // Pushes sort in among everything else, so the list waits for them rather than redrawing when they land.
+  const loading = pushesQ.isLoading && shown.push;
 
   return (
     <div className="mx-auto w-full max-w-[860px] px-6 pt-6 pb-16">

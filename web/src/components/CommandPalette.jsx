@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCan, useDebounced, useFind } from '../lib/api.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Command, defaultFilter } from 'cmdk';
@@ -8,6 +8,48 @@ import { cx, fmtDate, nameFormatter, timeAgo } from '../lib/util.js';
 import { dragItem } from '../lib/drag.js';
 import { StateDot, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
+
+// The most of the view's own items the list shows at once.
+const SHOWN = 50;
+
+// Server matches (whole words in a title or description) rank below what's spelled out in the view's own items and
+// above their fuzzy matches, so they lead when the view only has near misses.
+const OTHER_SCORE = 0.6;
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * How well a work item matches the search, 0 to 1, for ranking: its id, then the title starting with the search, the
+ * search as whole words in the title, anywhere in the title, every word of it somewhere (word starts first), and last
+ * cmdk's fuzzy match (letters in order), which still finds things but ranks below anything spelled out.
+ */
+// Recent activity counts too: a match's score is scaled from RECENT_FLOOR (long untouched) up to 1 (changed today),
+// halving every RECENT_HALF_LIFE days, so a recent near match can pass an old exact one but never a fuzzy one.
+const RECENT_FLOOR = 0.88;
+const RECENT_HALF_LIFE = 14;
+const recency = (iso) => {
+  const days = iso ? (Date.now() - Date.parse(iso)) / 86400000 : Infinity;
+  return RECENT_FLOOR + (1 - RECENT_FLOOR) * 0.5 ** (Math.max(0, days) / RECENT_HALF_LIFE);
+};
+
+function itemScore(search, [id, title = '', ...rest], changed) {
+  const tier = matchTier(search, [id, title, ...rest]);
+  return tier === 1 ? 1 : tier * recency(changed);
+}
+
+function matchTier(search, [id, title = '', ...rest]) {
+  const q = search.trim().toLowerCase().replace(/^#(?=\d)/, '');
+  if (!q) return 1;
+  const t = title.toLowerCase();
+  if (id === q) return 1;
+  if (t.startsWith(q)) return 0.97;
+  if (new RegExp(`\\b${escapeRe(q)}\\b`).test(t)) return 0.94;
+  if (/^\d+$/.test(q) && id.startsWith(q)) return 0.92;
+  if (t.includes(q)) return 0.9;
+  const words = q.split(/\s+/);
+  const all = [t, ...rest.map((x) => x.toLowerCase())].join(' ');
+  if (words.every((w) => new RegExp(`\\b${escapeRe(w)}`).test(all))) return 0.8;
+  if (words.every((w) => all.includes(w))) return 0.7;
+  return 0.5 * defaultFilter(id, search, [title, ...rest]);
+}
 
 function Item({ value, keywords, onSelect, children, ...rest }) {
   return (
@@ -76,7 +118,22 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
   const idMatch = search.trim().match(idLength > 1 ? new RegExp(`^#?(\\d{${Math.max(2, idLength - 1)},${idLength + 1}})$`) : /^#?(\d{4,7})$/);
   // Project-wide matches appear under sprint items, for work outside the sprint.
   const q = useDebounced(search.trim(), 250);
-  const { team, me, sprintPeople } = useApp();
+  const { me, sprintPeople } = useApp();
+  // The view's own items, best matches first and only the first SHOWN: rendering every item (hundreds in Everything)
+  // made the palette take seconds to open.
+  const keywordsOf = (i) => [String(i.id), i.title, i.assignedTo?.displayName || '', i.type];
+  const shown = useMemo(() => {
+    const s = search.trim();
+    if (!open) return [];
+    if (!s) return items.slice(0, SHOWN).map((i) => [i, 1]);
+    return items
+      .map((i) => [i, itemScore(s, keywordsOf(i), i.changedDate)])
+      .filter(([, score]) => score > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, SHOWN);
+  }, [open, items, search]);
+  // When the view only has near misses (fuzzy), the matches from elsewhere lead.
+  const bestHere = shown[0]?.[1] ?? 0;
   const byId = new Map(items.map((i) => [i.id, i]));
   const chainOf = (i) => {
     const chain = [];
@@ -87,7 +144,8 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
   const who = (i) => (
     <span className="w-[84px] shrink-0 truncate text-[11.5px] text-ink-3 max-md:hidden">{i.assignedTo?.displayName ? firstName(i.assignedTo.displayName) : ''}</span>
   );
-  const remote = useFind(open && !idMatch ? q : '', team);
+  // Every team's work, not just this one's: what you're after may sit in another team's area.
+  const remote = useFind(open && !idMatch ? q : '', '*');
   const { pushes: code } = useCan();
   const inList = new Set(items.map((i) => i.id));
   // Project matches come already matched by the server (title or description) and sorted newest-changed first.
@@ -114,6 +172,56 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
   const favSet = new Set((favorites || []).map((f) => f.toLowerCase()));
   const sortedRepos = [...(repos || [])].sort((a, b) => favSet.has(b.name.toLowerCase()) - favSet.has(a.name.toLowerCase()));
 
+  const othersFirst = !!search.trim() && others.length > 0 && bestHere < OTHER_SCORE;
+  const changedOf = new Map([...items.map((i) => [`item-${i.id}`, i.changedDate]), ...others.map((i) => [`other-${i.id}`, i.changedDate])]);
+  const hereGroup = (
+    <Command.Group key="here" heading="Sprint items">
+      {shown.map(([i]) => (
+        <WorkItem
+          key={i.id}
+          item={i}
+          chain={chainOf(i)}
+          value={`item-${i.id}`}
+          keywords={keywordsOf(i)}
+          onSelect={run(() => onOpenItem(i.id))}
+          onDragOut={close}
+        >
+          <TypeIcon type={i.type} size={11} tip={false} />
+          <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3 max-md:w-auto">{i.id}</span>
+          <span className={cx('min-w-0 flex-1 truncate', !i.inSprint && 'text-ink-3')}>{i.title}</span>
+          {who(i)}
+          <StateLabel item={i} className="w-[120px] shrink-0 max-md:hidden" />
+          <span className="flex md:hidden">
+            <StateDot item={i} />
+          </span>
+        </WorkItem>
+      ))}
+    </Command.Group>
+  );
+  const elsewhereGroup = others.length > 0 && (
+    <Command.Group key="elsewhere" heading="Elsewhere">
+      {others.map((i) => (
+        <WorkItem
+          key={i.id}
+          item={i}
+          chain={i.path || []}
+          value={`other-${i.id}`}
+          keywords={[String(i.id), i.title, search]}
+          onSelect={run(() => onOpenItem(i.id))}
+          onDragOut={close}
+        >
+          <TypeIcon type={i.type} size={11} tip={false} />
+          <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3 max-md:w-auto">{i.id}</span>
+          <span className="min-w-0 flex-1 truncate">{i.title}</span>
+          {who(i)}
+          <span className="w-[150px] shrink-0 truncate text-right text-[11.5px] text-ink-3 max-md:hidden">
+            {(i.areaPath || '').split('\\').pop()} · {i.inBacklog || !(i.iterationPath || '').includes('\\') ? 'Backlog' : (i.iterationPath || '').split('\\').pop()}
+          </span>
+        </WorkItem>
+      ))}
+    </Command.Group>
+  );
+
   return (
     <Dialog.Root open={open} onOpenChange={(o) => (onOpenChange(o), o || setSearch(''))}>
       <Dialog.Portal>
@@ -125,7 +233,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           {/* cmdk only re-scores an item when its value changes, so server matches would be filtered against stale
               keywords as you type; they skip its filter and keep the server's order. */}
-          <Command loop value={selected} onValueChange={setSelected} filter={(value, search, keywords) => (value.startsWith('other-') ? 1 : defaultFilter(value, search, keywords))}>
+          <Command loop value={selected} onValueChange={setSelected} filter={(value, search, keywords) => (value.startsWith('other-') ? OTHER_SCORE * recency(changedOf.get(value)) : value.startsWith('item-') ? itemScore(search, keywords, changedOf.get(value)) : defaultFilter(value, search, keywords))}>
             <div className="flex items-center gap-3 border-b border-line px-4">
               <Search size={17} className="text-ink-3" />
               <Command.Input
@@ -146,51 +254,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                   </Item>
                 </Command.Group>
               )}
-              <Command.Group heading="Sprint items">
-                {items.map((i) => (
-                  <WorkItem
-                    key={i.id}
-                    item={i}
-                    chain={chainOf(i)}
-                    value={`item-${i.id}`}
-                    keywords={[String(i.id), i.title, i.assignedTo?.displayName || '', i.type]}
-                    onSelect={run(() => onOpenItem(i.id))}
-                    onDragOut={close}
-                  >
-                    <TypeIcon type={i.type} size={11} tip={false} />
-                    <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3 max-md:w-auto">{i.id}</span>
-                    <span className={cx('min-w-0 flex-1 truncate', !i.inSprint && 'text-ink-3')}>{i.title}</span>
-                    {who(i)}
-                    <StateLabel item={i} className="w-[120px] shrink-0 max-md:hidden" />
-                    <span className="flex md:hidden">
-                      <StateDot item={i} />
-                    </span>
-                  </WorkItem>
-                ))}
-              </Command.Group>
-              {others.length > 0 && (
-                <Command.Group heading="Outside this sprint">
-                  {others.map((i) => (
-                    <WorkItem
-                      key={i.id}
-                      item={i}
-                      chain={i.path || []}
-                      value={`other-${i.id}`}
-                      keywords={[String(i.id), i.title, search]}
-                      onSelect={run(() => onOpenItem(i.id))}
-                      onDragOut={close}
-                    >
-                      <TypeIcon type={i.type} size={11} tip={false} />
-                      <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-3 max-md:w-auto">{i.id}</span>
-                      <span className="min-w-0 flex-1 truncate">{i.title}</span>
-                      {who(i)}
-                      <span className="w-[150px] shrink-0 truncate text-right text-[11.5px] text-ink-3 max-md:hidden">
-                        {timeAgo(i.changedDate)} · {(i.iterationPath || '').split('\\').pop()}
-                      </span>
-                    </WorkItem>
-                  ))}
-                </Command.Group>
-              )}
+              {othersFirst ? [elsewhereGroup, hereGroup] : [hereGroup, elsewhereGroup]}
               <Command.Group heading="Actions">
                 {actions.map((a) => (
                   <Item key={a.id} value={`action-${a.id}`} keywords={[a.label]} onSelect={run(a.run)}>

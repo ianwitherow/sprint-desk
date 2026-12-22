@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { useStable } from '../lib/stable.js';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, Pause, Pencil, Play, Square, Timer as TimerIcon, X } from 'lucide-react';
@@ -212,24 +213,26 @@ export function TimerProvider({ enabled, titleFor, lookupItem, switchTargets = [
     if (wasDue) snooze.mutate();
   };
 
-  const value = {
-    due,
-    timer,
-    titleFor,
-    paused,
-    isRunning: (key) => timer?.key === key,
-    isPaused: (key) => paused?.key === key,
-    startTimer,
-    stopTimer: () => endTimer(false),
-    pauseTimer: () => endTimer(true),
-    setStart,
-    toggle: (key, meta) => (timer?.key === key ? endTimer(false) : startTimer(key, meta)),
-    removeTimer: (key) =>
-      remove.mutate(key, {
-        onSuccess: (r) => reportStopped(r.stopped),
-        onError: (e) => toast.error("Couldn't remove the timer", { description: e.message }),
-      }),
+  // Every timer button reads this, so it only changes when the timers do; the actions keep their identity.
+  const toggle = (key, meta) => (timer?.key === key ? endTimer(false) : startTimer(key, meta));
+  const removeTimer = (key) =>
+    remove.mutate(key, {
+      onSuccess: (r) => reportStopped(r.stopped),
+      onError: (e) => toast.error("Couldn't remove the timer", { description: e.message }),
+    });
+  const actions = {
+    titleFor: useStable(titleFor),
+    startTimer: useStable(startTimer),
+    stopTimer: useStable(() => endTimer(false)),
+    pauseTimer: useStable(() => endTimer(true)),
+    setStart: useStable(setStart),
+    toggle: useStable(toggle),
+    removeTimer: useStable(removeTimer),
   };
+  const value = useMemo(
+    () => ({ due, timer, paused, isRunning: (key) => timer?.key === key, isPaused: (key) => paused?.key === key, ...actions }),
+    [due, timer, paused],
+  );
 
   return (
     <TimerCtx.Provider value={value}>

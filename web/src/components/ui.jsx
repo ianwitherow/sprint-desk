@@ -1,6 +1,6 @@
-import { createContext, forwardRef, useContext, useRef, useState } from 'react';
+import { cloneElement, createContext, forwardRef, useContext, useEffect, useId, useRef, useState } from 'react';
 import { dragItem } from '../lib/drag.js';
-import * as RTooltip from '@radix-ui/react-tooltip';
+import { TipBubble, dropTip, refreshTip, tipHandlers, useTipOpen } from './Tooltip.jsx';
 import { CalendarDays, Check, ChevronRight, Inbox } from 'lucide-react';
 import { toast } from 'sonner';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
@@ -75,8 +75,6 @@ export function CopyId({ id, className }) {
   );
 }
 
-const TIP_CLASS = 'z-[90] max-w-xs whitespace-pre-line [overflow-wrap:anywhere] rounded-lg border border-line-strong bg-raised px-2.5 py-1.5 text-[12px] text-ink shadow-xl shadow-black/20';
-
 /** True when an element's text is cut off by an ellipsis or a line clamp. */
 function isClipped(el) {
   const cs = getComputedStyle(el);
@@ -85,17 +83,6 @@ function isClipped(el) {
 }
 
 const TEXT_DELAY = 500;
-// Tooltips open on focus only when it comes from the keyboard (Tab). Popups and menus move focus by themselves as they
-// open and close (to their first button, or back to the one that opened them), and that shouldn't pop a tooltip.
-const keyboardFocusOnly = (e) => {
-  let keyboard = true;
-  try {
-    keyboard = e.target.matches(':focus-visible');
-  } catch {
-    // An older browser without :focus-visible keeps the usual behavior.
-  }
-  if (!keyboard) e.preventDefault();
-};
 const ICON_DELAY = 1000;
 const CLAMP = { 2: 'line-clamp-2', 3: 'line-clamp-3' };
 const LINK_TEXT = 'min-w-0 decoration-1 underline-offset-2 group-hover/link:underline';
@@ -105,56 +92,39 @@ const LINK_TEXT = 'min-w-0 decoration-1 underline-offset-2 group-hover/link:unde
  * resting on it for 500ms shows the full text in the usual tooltip. `tip` overrides the tooltip text.
  */
 export const Truncate = forwardRef(function Truncate({ as: Tag = 'span', lines, tip, className, children, ...props }, ref) {
-  const [text, setText] = useState(null);
-  const own = useRef(null);
-  const setRef = (node) => {
-    own.current = node;
-    if (typeof ref === 'function') ref(node);
-    else if (ref) ref.current = node;
-  };
+  const id = useId();
+  const tipRef = useRef(tip);
+  tipRef.current = tip;
+  const open = useTipOpen(id);
+  useEffect(() => () => dropTip(id), [id]);
+  const handlers = tipHandlers(props, { id, delay: TEXT_DELAY, get: (el) => (isClipped(el) ? (tipRef.current ?? el.textContent.trim()) : null) });
   return (
-    <RTooltip.Root delayDuration={TEXT_DELAY} open={text != null} onOpenChange={(o) => setText(o && own.current && isClipped(own.current) ? (tip ?? own.current.textContent.trim()) : null)}>
-      <RTooltip.Trigger asChild onFocus={keyboardFocusOnly}>
-        <Tag ref={setRef} className={cx(CLAMP[lines] || 'truncate', className)} {...props}>
-          {children}
-        </Tag>
-      </RTooltip.Trigger>
-      <RTooltip.Portal>
-        <RTooltip.Content side="top" sideOffset={6} className={TIP_CLASS} onEscapeKeyDown={tipEscape}>
-          {text}
-        </RTooltip.Content>
-      </RTooltip.Portal>
-    </RTooltip.Root>
+    <>
+      <Tag ref={ref} className={cx(CLAMP[lines] || 'truncate', className)} {...props} {...handlers}>
+        {children}
+      </Tag>
+      {open && <TipBubble />}
+    </>
   );
 });
 
-// Radix marks an Escape that closed something as handled, tooltips included. Tooltips tag theirs, so the app's own
-// Escape (closing the card) can tell a closed tooltip, which shouldn't stop it, from a closed menu, which should.
-const tipEscape = (e) => {
-  e.tooltipOnly = true;
-};
 /** Whether an open menu, popover or dialog already used this Escape. */
-export const escapeUsed = (e) => e.defaultPrevented && !e.tooltipOnly;
+export const escapeUsed = (e) => e.defaultPrevented;
 
 /** Tooltip. Text tooltips wait 500ms; `icon` (for icon-only buttons and links) waits 1000ms. */
 export function Tip({ content, children, side = 'top', icon = false, delay = icon ? ICON_DELAY : TEXT_DELAY }) {
+  const id = useId();
+  const latest = useRef(content);
+  latest.current = content;
+  const open = useTipOpen(id);
+  useEffect(() => refreshTip(id));
+  useEffect(() => () => dropTip(id), [id]);
   if (!content) return children;
   return (
-    <RTooltip.Root delayDuration={delay}>
-      <RTooltip.Trigger asChild onFocus={keyboardFocusOnly}>
-        {children}
-      </RTooltip.Trigger>
-      <RTooltip.Portal>
-        <RTooltip.Content
-          side={side}
-          sideOffset={6}
-          className={TIP_CLASS}
-          onEscapeKeyDown={tipEscape}
-        >
-          {content}
-        </RTooltip.Content>
-      </RTooltip.Portal>
-    </RTooltip.Root>
+    <>
+      {cloneElement(children, tipHandlers(children.props, { id, side, delay, get: () => latest.current }))}
+      {open && <TipBubble />}
+    </>
   );
 }
 

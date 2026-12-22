@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Check, ChevronRight, CircleCheck, ChevronsDownUp, ChevronsUpDown, ExternalLink, GitBranch, ListTree, Paperclip, Pin, PinOff, RefreshCw, Search, X } from 'lucide-react';
 import { dragItem } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
@@ -17,6 +17,7 @@ import { AddChild } from './AddChild.jsx';
 import { TREE_COLUMNS, TreeColumnsMenu, TreeTopMenu } from './TreeHeader.jsx';
 import { treeHover } from './SprintPane.jsx';
 import { useIsMobile } from '../lib/media.js';
+import { useStable } from '../lib/stable.js';
 
 const INDENT = 22;
 // A phone's rows step in less per level, so deep items keep room for their titles.
@@ -308,6 +309,16 @@ function RowCheck({ item, checked, onCheck }) {
   );
 }
 
+// Rows are rebuilt on every filter or fold, so a row counts as unchanged when what it draws from is: the same item at
+// the same place. index only sets the entrance animation of the first rows.
+const sameRow = (a, b) => a === b || (a.item === b.item && a.depth === b.depth && a.hasKids === b.hasKids && a.open === b.open && a.dim === b.dim);
+function rowPropsEqual(prev, next) {
+  for (const k in next) {
+    if (k === 'row' ? !sameRow(prev.row, next.row) : k === 'index' ? prev.index !== next.index && Math.min(prev.index, 20) !== Math.min(next.index, 20) : prev[k] !== next[k]) return false;
+  }
+  return true;
+}
+
 const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo, adoptMark, onAdoptOver, onAdoptLeave, onAdopt, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration, ready }) {
   const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx, nameStyle } = useApp();
   const { item, depth, hasKids, open, dim } = row;
@@ -460,7 +471,7 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
     </div>
     </ItemContextMenu>
   );
-});
+}, rowPropsEqual);
 
 /**
  * A phone's tree row: the title gets the width, on up to two lines, with the id, state and marks under it and the
@@ -544,7 +555,7 @@ const MobileRow = memo(function MobileRow({ row, selected, flash, onSelect, onOp
       </div>
     </ItemContextMenu>
   );
-});
+}, rowPropsEqual);
 
 /**
  * The tree's sticky column header. With `treeTop`, the WORK ITEM column also holds expand/collapse all and where the
@@ -631,7 +642,15 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
   const group = new Set();
   const at = goal ? rows.findIndex((r) => r.item.id === goal.id) : -1;
   if (at >= 0) for (let i = at + 1; i < rows.length && rows[i].depth > rows[at].depth; i++) group.add(rows[i].item.id);
-  const leave = (id) => setAdoptOver((cur) => (cur === id ? null : cur));
+  const leave = useCallback((id) => setAdoptOver((cur) => (cur === id ? null : cur)), []);
+  // The handlers keep their identity, so a row only re-renders when something it shows changes.
+  onSelect = useStable(onSelect);
+  onOpen = useStable(onOpen);
+  onToggle = useStable(onToggle);
+  onCheck = useStable(onCheck);
+  onDragRow = useStable(onDragRow);
+  onCopyBranch = useStable(onCopyBranch);
+  const onAdopt = useStable(adopt?.drop);
   useEffect(() => {
     ref.current?.querySelector(`[data-id="${selectedId}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selectedId, hasRows, loading]);
@@ -695,7 +714,7 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
               adoptMark={!goal ? null : goal.id === row.item.id ? 'Move under this' : at < 0 && adoptOver === row.item.id ? `Move under #${goal.id}` : group.has(row.item.id) ? 'in' : null}
               onAdoptOver={setAdoptOver}
               onAdoptLeave={leave}
-              onAdopt={adopt?.drop}
+              onAdopt={onAdopt}
               checked={!!checked?.has(row.item.id)}
               inside={checkedInside?.get(row.item.id) || 0}
               onCheck={onCheck}

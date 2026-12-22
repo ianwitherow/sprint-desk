@@ -1,7 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import * as Tooltip from '@radix-ui/react-tooltip';
 import { Toaster, toast } from 'sonner';
 import { App } from './App.jsx';
 import './index.css';
@@ -69,22 +68,20 @@ document.addEventListener('click', (e) => {
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <Tooltip.Provider delayDuration={500} skipDelayDuration={150}>
-        <App />
-        <Toaster
-          position="bottom-center"
-          // Above a phone's bottom tab bar.
-          mobileOffset={{ bottom: 'calc(72px + env(safe-area-inset-bottom))' }}
-          closeButton
-          toastOptions={{
-            classNames: {
-              toast: 'glass-panel !text-ink !border-line-strong !rounded-xl !font-sans cursor-pointer',
-              closeButton: '!hidden',
-              description: '!text-ink-3 !font-mono !text-[11.5px]',
-            },
-          }}
-        />
-      </Tooltip.Provider>
+      <App />
+      <Toaster
+        position="bottom-center"
+        // Above a phone's bottom tab bar.
+        mobileOffset={{ bottom: 'calc(72px + env(safe-area-inset-bottom))' }}
+        closeButton
+        toastOptions={{
+          classNames: {
+            toast: 'glass-panel !text-ink !border-line-strong !rounded-xl !font-sans cursor-pointer',
+            closeButton: '!hidden',
+            description: '!text-ink-3 !font-mono !text-[11.5px]',
+          },
+        }}
+      />
     </QueryClientProvider>
   </StrictMode>,
 );

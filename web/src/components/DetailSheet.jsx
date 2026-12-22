@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, Eye, EyeOff, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, Eye, EyeOff, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, ListTree, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useAttach, useWorkItem } from '../lib/api.js';
 import { branchName, cx, displayName, fmtSize, load, sanitize, save, timeAgo } from '../lib/util.js';
 import { isDone } from '../lib/workitems.js';
@@ -335,6 +335,7 @@ function Body({ item, onOpen }) {
     // Only for teams that use Priority (Settings > Board); otherwise it's a default nobody chose.
     config?.usePriority && item.priority != null && ['Priority', <PriorityMenu item={item} />],
     config?.useStoryPoints && takesPoints(item) && ['Story points', <PointsMenu item={item} />],
+    item.createdDate && ['Created', <Tip content={`${new Date(item.createdDate).toLocaleString()}${item.createdBy ? ` by ${displayName(item.createdBy)}` : ''}`}><span>{timeAgo(item.createdDate)}{item.createdBy && ` · ${displayName(item.createdBy).split(' ')[0]}`}</span></Tip>],
     ['Updated', <Tip content={new Date(item.changedDate).toLocaleString()}><span>{timeAgo(item.changedDate)} · {displayName(item.changedBy).split(' ')[0]}</span></Tip>],
   ].filter(Boolean);
   const unattached = item.driveLinks.filter((l) => !l.attachments.length && l.kind !== 'folder').length;
@@ -556,6 +557,7 @@ const trailLabel = (verb, id, title) => `${verb} #${id}${title ? ` ${title.lengt
 export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) {
   const q = useWorkItem(id);
   const item = q.data;
+  const { showInTree } = useApp();
   // A phone gets the item full screen, rising from the bottom, with just the nearest parent in its header.
   const mobile = useIsMobile();
   const ancestors = mobile ? item?.ancestors.slice(-1) : item?.ancestors;
@@ -610,6 +612,11 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
                 </span>
               ))}
             </nav>
+            {showInTree && (
+              <IconButton label="View in tree" onClick={() => showInTree(id)}>
+                <ListTree size={16} />
+              </IconButton>
+            )}
             <IconButton label="Refresh" onClick={() => q.refetch()} disabled={q.isFetching}>
               <RefreshCw size={15} className={cx(q.isFetching && 'animate-spin')} />
             </IconButton>

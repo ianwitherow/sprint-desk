@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Activity, CalendarArrowRight, CalendarClock, ChevronsDownUp, CircleCheck, ChevronsUpDown, Columns3, Crosshair, EyeOff, ListTree, Moon, Paperclip, Pin, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
 import { useIsMobile } from './lib/media.js';
+import { useStable } from './lib/stable.js';
 import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems, useCan, useCarryover, useChildTypes, useFeedActions, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes } from './lib/api.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
@@ -177,7 +178,7 @@ export function App() {
     },
     [filtering],
   );
-  useEffect(() => setFilterCollapsed(new Set()), [filters]);
+  useEffect(() => setFilterCollapsed((c) => (c.size ? new Set() : c)), [filters]);
   const [selectedId, setSelectedId] = useState(hashId);
   const [drawerId, setDrawerId] = useState(hashId);
   // The row whose card you opened stays highlighted after the card closes, until a click anywhere else: blank space or
@@ -941,25 +942,29 @@ export function App() {
   const showInTree = useCallback(
     async (id) => {
       let target = iterationId;
+      let toTeam = team;
+      // Not in what's loaded: the server says which team and sprint show it, another team's when it's in their area.
       if (!byId.has(id)) {
-        let path;
         try {
-          path = (qc.getQueryData(['workitem', id]) || (await qc.fetchQuery({ queryKey: ['workitem', id], queryFn: () => api(`/api/workitem/${id}`), staleTime: 60000 })))?.iterationPath;
+          ({ team: toTeam, iteration: target } = await api(`/api/workitem/${id}/place?team=${encodeURIComponent(team)}`));
         } catch (e) {
           return void toast.error(`Couldn't find #${id}`, { description: e.message });
         }
-        const p = path?.toLowerCase();
-        target = iterations.find((i) => i.path && i.path.toLowerCase() === p)?.id || 'backlog';
+        if (!teams.some((t) => t.name === toTeam)) toTeam = team;
       }
       closeItem();
       switchView('sprint');
+      if (toTeam !== team) {
+        setTeam(toTeam);
+        saveConfig.mutate({ team: toTeam });
+      }
       setIterationId(target);
-      setReveal({ id, iterationId: target });
+      setReveal({ id, iterationId: target, team: toTeam, switched: toTeam !== team });
     },
-    [byId, iterationId, iterations, qc, closeItem, switchView],
+    [byId, iterationId, team, teams, closeItem, switchView],
   );
   useEffect(() => {
-    if (!reveal || view !== 'sprint' || iterationId !== reveal.iterationId || !sprintQ.data || (sprintQ.isFetching && !byId.has(reveal.id))) return;
+    if (!reveal || view !== 'sprint' || team !== reveal.team || iterationId !== reveal.iterationId || !sprintQ.data || (sprintQ.isFetching && !byId.has(reveal.id))) return;
     const { id } = reveal;
     setReveal(null);
     const item = byId.get(id);
@@ -983,7 +988,8 @@ export function App() {
     }
     const off = Object.keys(FILTER_NAMES).filter((k) => keep[k] !== now[k]);
     for (const k of off) setFilter(k, keep[k]);
-    const notes = off.length ? [`Turned off ${off.map((k) => FILTER_NAMES[k]).join(', ')}`] : [];
+    const notes = reveal.switched ? [`Switched to ${team}`] : [];
+    if (off.length) notes.push(`Turned off ${off.map((k) => FILTER_NAMES[k]).join(', ')}`);
     if (keep.scope !== scopeKey) (changeScope(keep.scope), notes.push("Showing everyone's work"));
     if (keep.top !== treeTop) (setTreeTop(keep.top), notes.push(`The tree starts at ${TREE_TOPS.find((t) => t.id === keep.top)?.label}`));
     if (showUnder) setRevealed((r) => new Set([...r, ...showUnder]));
@@ -1000,7 +1006,7 @@ export function App() {
     // The flash and the selection both go once it has faded, unless you've moved on from the row already.
     setTimeout(() => (setFlashId((f) => (f === id ? null : f)), setSelectedId((s) => (s === id ? null : s))), 2600);
     if (notes.length) toast(`Showing #${id}`, { description: notes.join('. ') });
-  }, [reveal, view, iterationId, sprintQ.data, sprintQ.isFetching, byId]);
+  }, [reveal, view, team, iterationId, sprintQ.data, sprintQ.isFetching, byId]);
   const toggleWeekFull = useCallback(() => {
     setWeekFull((f) => {
       save('weekFull', !f);
@@ -1466,9 +1472,24 @@ export function App() {
     [treeDragIds, byId, setParent, team],
   );
   const inTree = useCallback((id) => treeIds.current.has(id), []);
+  // The pushes list is long, so it's memoized; these keep its props the same while the tree changes beside it.
+  const stableRepo = useStable(changeRepo);
+  const stableTogglePushes = useStable(togglePushes);
+  const stableSide = useStable(changeSide);
+  const pushTitle = useMemo(() => <SideSwitch value={side} onChange={stableSide} />, [side, stableSide]);
+  // Every row reads this context, so its actions keep their identity: they depend on state that changes on every
+  // render (the focus mutation, say), and a new function each time re-rendered the whole tree.
+  const stable = {
+    pin: useStable(pin),
+    unpin: useStable(unpin),
+    markDone: useStable(markDone),
+    viewColumn: useStable(viewColumn),
+    flyTo: useStable(flyTo),
+    showInTree: useStable(showInTree),
+  };
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree, markDone, readOnly: can.readOnly, dev: can.dev }),
-    [can.readOnly, can.dev, types, me, config, team, sprintIds, focusLane, focusInherited, pin, unpin, sessionsIdx, openItem, feedNew, viewColumn, bulk, flyTo, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, showInTree, inTree, markDone],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, sessionsIdx, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree, ...stable, readOnly: can.readOnly, dev: can.dev }),
+    [can.readOnly, can.dev, types, me, config, team, sprintIds, focusLane, focusInherited, sessionsIdx, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
@@ -1895,7 +1916,7 @@ export function App() {
                 }}
               />
             ) : (
-              <PushFeed repos={reposQ.data} repo={repo} onRepo={changeRepo} config={config} onOpen={openItem} onCollapse={togglePushes} title={<SideSwitch value={side} onChange={changeSide} />} />
+              <PushFeed repos={reposQ.data} repo={repo} onRepo={stableRepo} config={config} onOpen={openItem} onCollapse={stableTogglePushes} title={pushTitle} />
             ))}
         </main>
         )}

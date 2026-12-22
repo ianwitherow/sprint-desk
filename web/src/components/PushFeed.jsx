@@ -1,4 +1,4 @@
-import { Fragment, forwardRef, useMemo, useRef, useState } from 'react';
+import { Fragment, forwardRef, memo, useMemo, useRef, useState } from 'react';
 import { CalendarDays, GitBranch, PanelRightClose, PanelRightOpen, Radio, RefreshCw, Search, X } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS, repoSet, usePushes } from '../lib/api.js';
 import { cx, dayLabel, displayName, load, save, splitRefs, timeAgo } from '../lib/util.js';
@@ -201,7 +201,7 @@ export function PushRail({ repo, config, onExpand, side = 'pushes' }) {
 }
 
 /** title: replaces the "Pushes" heading (the sidebar's switcher between Pushes and a sprint). */
-export function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse, title }) {
+export const PushFeed = memo(function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse, title }) {
   const { me } = useApp();
   const favKey = (config.favoriteRepos || []).join('|');
   const q = usePushes(repo, favKey);
@@ -321,4 +321,4 @@ export function PushFeed({ repos, repo, onRepo, config, onOpen, onCollapse, titl
       </div>
     </section>
   );
-}
+});

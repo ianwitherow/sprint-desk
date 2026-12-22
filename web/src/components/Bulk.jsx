@@ -1,4 +1,5 @@
-import { forwardRef, useCallback, useEffect, useMemo, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useStable } from '../lib/stable.js';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { motion, useReducedMotion } from 'motion/react';
@@ -266,28 +267,42 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
     }
   }, [selected]);
 
+  // The bulk actions sit in the app's context, which every row reads, so they change with the rows only while something
+  // is checked: filtering or folding the tree otherwise re-rendered every row.
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const visible = checked.size ? rows.filter((r) => r.item.inSprint).length : 0;
+  const act = {
+    moveTo: useStable(moveTo),
+    setState: useStable(setState),
+    setPriority: useStable(setPriority),
+    assign: useStable(assign),
+    copy: useStable(copy),
+    pinMany: useStable(pinMany),
+    setChecked: useStable(setChecked),
+  };
   return useMemo(
     () => ({
       ids,
       items: selected,
       count: ids.length,
       // Select all takes the rows that belong to this view, not the grey parents shown above them for context.
-      visible: rows.filter((r) => r.item.inSprint).length,
+      visible,
       has: (id) => checked.has(id),
       targets,
       dropTargets,
       states,
-      moveTo,
-      setState,
-      setPriority,
+      moveTo: act.moveTo,
+      setState: act.setState,
+      setPriority: act.setPriority,
       hasPriority: selected.some((i) => i.priority != null),
-      assign,
-      copy,
-      pinNext: () => pinMany(ids, 'next'),
-      selectAll: () => setChecked(new Set(rows.filter((r) => r.item.inSprint).map((r) => r.item.id))),
-      clear: () => setChecked(new Set()),
+      assign: act.assign,
+      copy: act.copy,
+      pinNext: () => act.pinMany(ids, 'next'),
+      selectAll: () => act.setChecked(new Set(rowsRef.current.filter((r) => r.item.inSprint).map((r) => r.item.id))),
+      clear: () => act.setChecked(new Set()),
     }),
-    [ids, rows, checked, targets, dropTargets, states, moveTo, setState, setPriority, selected, assign, copy, pinMany, setChecked],
+    [ids, visible, checked, targets, dropTargets, states, selected],
   );
 }
 

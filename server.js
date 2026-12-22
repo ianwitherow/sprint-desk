@@ -323,7 +323,7 @@ async function recentActivity(a, me, iteration, from, kinds, batch) {
         const snap = { id: item.id, type: item.type, title: item.title, state: item.state, assignedTo: item.assignedTo, path: item.path };
         const base = { itemId: item.id, item: snap, iteration: { id: iteration.id, name: iteration.name, path: iteration.path }, batch, seen: false, dismissed: null };
         const [comments, updates] = await Promise.all([
-          a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/comments?$top=50&api-version=7.1-preview.4`).catch(() => null),
+          a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/comments?$top=50&$expand=renderedText&api-version=7.1-preview.4`).catch(() => null),
           (kinds.attachment || kinds.assigned) && assigned ? a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/updates?$top=200&api-version=7.1`).catch(() => null) : null,
         ]);
         for (const cm of comments?.comments || []) {
@@ -331,7 +331,7 @@ async function recentActivity(a, me, iteration, from, kinds, batch) {
           const mention = (cm.text || "").toLowerCase().includes(me.id.toLowerCase());
           const reason = mention && kinds.mention ? "mention" : assigned && kinds.commentMine ? "assigned" : inSprint && kinds.commentSprint ? "sprint" : null;
           if (!reason) continue;
-          out.push({ ...base, id: `c:${item.id}:${cm.id}`, kind: reason === "mention" ? "mention" : "comment", reason, by: person(cm.createdBy), at: cm.createdDate, text: commentText(cm.text, me).slice(0, 600) });
+          out.push({ ...base, id: `c:${item.id}:${cm.id}`, kind: reason === "mention" ? "mention" : "comment", reason, by: person(cm.createdBy), at: cm.createdDate, text: commentText(cm.renderedText || cm.text, me).slice(0, 600) });
         }
         for (const u of updates?.value || []) {
           if (mine(u.revisedBy)) continue;
@@ -361,6 +361,59 @@ function placeError(e, org) {
     return Object.assign(new AdoError(400, `That token doesn't work for the "${org}" organization. Check that it was created there and has every scope listed.`), { code: "pat_invalid" });
   if (e.status === 404) return new AdoError(400, `No Azure DevOps organization named "${org}".`);
   return e;
+}
+
+// ---- Sprint cache
+// A sprint, the backlog or Everything takes Azure DevOps one to several seconds (Everything: about 20 requests). Each
+// answer is kept: within FRESH_MS it's reused as is; up to STALE_MS it's still answered at once while a fresh copy
+// loads for the next ask (the dashboard asks every minute). A change to work made through this server (writeGen)
+// drops them all, so an edit never shows its old value. Loading a team's sprint also loads its backlog and Everything in
+// the background, so switching to them is instant.
+const FRESH_MS = 15 * 1000;
+const STALE_MS = 10 * 60 * 1000;
+const sprintCache = new Map();
+let writeGen = 0;
+// Requests that change work items, or what a sprint answer is made from (settings, the token, the project).
+const CHANGES_WORK = /^\/api\/(workitems?|config|pat|projects|backup\/import)(\/|$)/;
+
+function loadSprint(team, sel) {
+  const key = `${team}|${sel}`;
+  const gen = writeGen;
+  const hit = sprintCache.get(key);
+  if (hit?.loading && hit.gen === gen) return hit.loading;
+  const loading = ado()
+    .sprint(team, sel)
+    .then((value) => {
+      if (writeGen === gen) sprintCache.set(key, { gen, at: Date.now(), value });
+      return value;
+    })
+    .finally(() => {
+      const cur = sprintCache.get(key);
+      if (cur?.loading === loading) cur.loading = null;
+    });
+  sprintCache.set(key, { ...(hit?.gen === gen ? hit : {}), gen, loading });
+  return loading;
+}
+
+async function sprintCached(team, sel) {
+  const key = `${team}|${sel}`;
+  const hit = sprintCache.get(key);
+  const age = hit?.value && hit.gen === writeGen ? Date.now() - hit.at : Infinity;
+  if (sel !== "backlog" && sel !== "everything") warmTeam(team);
+  if (age < FRESH_MS) return hit.value;
+  if (age < STALE_MS) {
+    if (!hit.loading) loadSprint(team, sel).catch(() => {});
+    return hit.value;
+  }
+  return loadSprint(team, sel);
+}
+
+function warmTeam(team) {
+  for (const sel of ["backlog", "everything"]) {
+    const hit = sprintCache.get(`${team}|${sel}`);
+    if (hit?.loading || (hit?.value && hit.gen === writeGen && Date.now() - hit.at < STALE_MS)) continue;
+    loadSprint(team, sel).catch(() => {});
+  }
 }
 
 const routes = [
@@ -795,21 +848,20 @@ const routes = [
   [
     "GET",
     /^\/api\/sprint$/,
-    (req, url) =>
-      ado().sprint(
-        url.searchParams.get("team"),
-        url.searchParams.get("iteration"),
-      ),
+    (req, url) => sprintCached(url.searchParams.get("team"), url.searchParams.get("iteration")),
   ],
   [
     "GET",
     /^\/api\/workitem\/(\d+)$/,
     (req, url, m) => ado().detail(Number(m[1])),
   ],
+  // Which team and sprint show the item, for "View in tree".
+  ["GET", /^\/api\/workitem\/(\d+)\/place$/, (req, url, m) => ado().placeOf(m[1], url.searchParams.get("team") || loadConfig().team)],
   [
     "GET",
     /^\/api\/find$/,
-    (req, url) => ado().findWork(url.searchParams.get("q") || "", 30, { team: url.searchParams.get("team") || loadConfig().team }),
+    // team=* searches the whole project, every team's area.
+    (req, url) => ado().findWork(url.searchParams.get("q") || "", 30, { team: url.searchParams.get("team") === "*" ? null : url.searchParams.get("team") || loadConfig().team }),
   ],
   [
     "GET",
@@ -1036,7 +1088,11 @@ const server = http.createServer(async (req, res) => {
       // A token that can only read work items: say why here, rather than with Azure DevOps' own error.
       if (method !== "GET" && /^\/api\/workitems?(\/|$)/.test(url.pathname) && cannotWrite())
         throw new AdoError(403, "Your token can't change work items. It needs the Work Items (Read & Write) scope.");
+      const changesWork = method !== "GET" && CHANGES_WORK.test(url.pathname);
+      if (changesWork) writeGen++;
       const result = await handler(req, url, m, res);
+      // Again once it's done: a load that started while the change was on its way may hold the old value.
+      if (changesWork) writeGen++;
       if (!res.headersSent) send(res, 200, result);
     } catch (e) {
       const status = e.status || 500;

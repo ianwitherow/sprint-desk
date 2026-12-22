@@ -64,8 +64,15 @@ export function limitUpcoming(iterations, upcoming, keepId) {
   return hide.size ? iterations.filter((i) => !hide.has(i.id)) : iterations;
 }
 
+// Building a date format is slow (toLocaleDateString builds one each call) and the tree formats dates on every row.
+const DATE_FORMATS = new Map();
 export function fmtDate(iso, opts = { month: 'short', day: 'numeric' }) {
-  return new Date(iso).toLocaleDateString(undefined, { ...opts, timeZone: 'UTC' });
+  const key = JSON.stringify(opts);
+  let f = DATE_FORMATS.get(key);
+  if (!f) DATE_FORMATS.set(key, (f = new Intl.DateTimeFormat(undefined, { ...opts, timeZone: 'UTC' })));
+  const d = new Date(iso);
+  // format() throws on an invalid date, where toLocaleDateString said so.
+  return Number.isNaN(d.getTime()) ? 'Invalid Date' : f.format(d);
 }
 
 export function fmtSize(n) {

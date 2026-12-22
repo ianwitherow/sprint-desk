@@ -3,7 +3,7 @@ import { AlarmClock, Check, ChevronRight, Copy, GitBranch, Lock, NotebookPen, Pe
 import { toast } from 'sonner';
 import { useItemWork, useWorklog, useWorklogActions } from '../lib/api.js';
 import { record } from '../lib/undo.js';
-import { branchName, cx, dayLabel, load, save } from '../lib/util.js';
+import { branchName, copyText, cx, dayLabel, load, save } from '../lib/util.js';
 import { Button, IconButton, SectionLabel, Tip, useApp, useCollapsed } from './ui.jsx';
 import { MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { DateField, TimeField } from './DateTime.jsx';
@@ -32,7 +32,7 @@ export function timeRange(e) {
 
 async function copy(text) {
   try {
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     toast.success('Copied branch name', { description: text });
   } catch {
     toast.error('Clipboard unavailable');

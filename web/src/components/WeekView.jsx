@@ -7,7 +7,7 @@ import {
   DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, addRowUndoable, removeRowUndoable, reorderUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useDismissSuggestion, useHideLabel, useLabels, useRemoveRow, useReorderRows, useRestoreRow, useRenameLabel, useSetCell,
   useWeek, useWeeks, weekLabel, weekOf,
 } from '../lib/time.js';
-import { cx, load, plural, save } from '../lib/util.js';
+import { copyText, cx, load, plural, save } from '../lib/util.js';
 import { opensItem } from '../lib/newTab.js';
 import { record } from '../lib/undo.js';
 import { useDebounced, useFind } from '../lib/api.js';
@@ -528,7 +528,7 @@ function Summary({ rows, iterations, week, loading }) {
   const hasLines = text.split('\n').length > (sprint ? 1 : 0);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
       toast.success('Weekly summary copied');

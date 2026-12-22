@@ -5,7 +5,7 @@ import { TipBubble, dropTip, refreshTip, tipHandlers, useTipOpen } from './Toolt
 import { CalendarDays, Check, ChevronRight, Inbox } from 'lucide-react';
 import { toast } from 'sonner';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
-import { cx, displayName, fmtDate, hue, initials, load, save } from '../lib/util.js';
+import { copyText, cx, displayName, fmtDate, hue, initials, load, save } from '../lib/util.js';
 import { isDone, isMine, stateInfo, typeColor, typeIcon } from '../lib/workitems.js';
 
 export const AppContext = createContext(null);
@@ -62,7 +62,7 @@ export function CopyId({ id, className }) {
   const copy = async (e) => {
     e.stopPropagation();
     try {
-      await navigator.clipboard.writeText(`#${id}`);
+      await copyText(`#${id}`);
       toast.success(`Copied #${id}`);
     } catch {
       toast.error('Clipboard unavailable');

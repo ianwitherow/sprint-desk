@@ -8,7 +8,7 @@ import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
 import { fmtHours, itemKey, useNow, useWeek, useWeekTotals, weekOf } from './lib/time.js';
-import { branchName, cx, displayName, limitUpcoming, load, nameFormatter, save, sprintRels, workdaysAfter } from './lib/util.js';
+import { branchName, copyText, cx, displayName, limitUpcoming, load, nameFormatter, save, sprintRels, workdaysAfter } from './lib/util.js';
 import { TREE_TOPS, childrenMap, inScope, isDone, isFiltering, isMine, readyToClose, sprintStats, visibleRows } from './lib/workitems.js';
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
 import { AppContext, Button, Chip, Empty, IconButton, Skeleton, Tip, escapeUsed } from './components/ui.jsx';
@@ -465,7 +465,7 @@ export function App() {
       for (let p = byId.get(item.parentId); p; p = byId.get(p.parentId)) ancestors.unshift(p);
       const name = branchName(config, { ...item, ancestors: item.ancestors || (ancestors.length ? ancestors : item.path) });
       try {
-        await navigator.clipboard.writeText(name);
+        await copyText(name);
         toast.success('Copied branch name', { description: name });
       } catch {
         toast.error('Clipboard unavailable');

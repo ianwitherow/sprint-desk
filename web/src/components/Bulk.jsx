@@ -7,7 +7,7 @@ import { CalendarArrowRight, CalendarCheck, CalendarDays, Check, Copy, Hourglass
 import { toast } from 'sonner';
 import { api, offerClose, offerCloseKids } from '../lib/api.js';
 import { record } from '../lib/undo.js';
-import { cx, fmtDate, sprintRels } from '../lib/util.js';
+import { copyText, cx, fmtDate, sprintRels } from '../lib/util.js';
 import { priorityLabel } from '../lib/priority.js';
 import { childrenMap, isDone, stateInfo } from '../lib/workitems.js';
 import { quickStates, workflowColumns } from '../lib/workflow.js';
@@ -260,7 +260,7 @@ export function useBulk({ team, items, byId, checked, setChecked, rows, iteratio
   const copy = useCallback(async () => {
     const text = selected.map((i) => `#${i.id} ${i.title}`).join('\n');
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       toast.success(`Copied ${plural(selected.length, 'item')}`);
     } catch {
       toast.error('Clipboard unavailable');

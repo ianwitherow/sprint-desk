@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { useChangeState, useIterations, useSetAssignee, useSetIteration } from '../lib/api.js';
 import { itemKey, useAddRow, useCopyRows, useWeek, weekOf } from '../lib/time.js';
-import { branchName, cx, displayName } from '../lib/util.js';
+import { branchName, copyText, cx, displayName } from '../lib/util.js';
 import { openInNewTab } from '../lib/newTab.js';
 import { stateInfo } from '../lib/workitems.js';
 import { menuStates, parkState, startState } from '../lib/workflow.js';
@@ -189,7 +189,7 @@ function PointsSub({ current, onPick }) {
 
 async function copy(text, label) {
   try {
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     toast.success(`Copied ${label}`, { description: text });
   } catch {
     toast.error('Clipboard unavailable');

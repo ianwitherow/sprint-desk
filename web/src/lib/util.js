@@ -244,6 +244,34 @@ export function sprintUrl(config, team, iterationPath) {
   return `https://dev.azure.com/${encodeURIComponent(config.org)}/${encodeURIComponent(config.project)}/_sprints/taskboard/${encodeURIComponent(team)}/${path}`;
 }
 
+/**
+ * Puts text on the clipboard, with html alongside for apps that paste rich text. The Clipboard API is only there on
+ * https and localhost, so on a plain http address (sprintdesk.local, a LAN IP) this falls back to the browser's older
+ * copy command, which works anywhere as long as it runs from a click or key press.
+ */
+export async function copyText(text, html) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      if (html && 'ClipboardItem' in window) {
+        const blob = (s, type) => new Blob([s], { type });
+        await navigator.clipboard.write([new ClipboardItem({ 'text/html': blob(html, 'text/html'), 'text/plain': blob(text, 'text/plain') })]);
+      } else await navigator.clipboard.writeText(text);
+      return;
+    } catch {}
+  }
+  const put = (e) => {
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', text);
+    if (html) e.clipboardData.setData('text/html', html);
+  };
+  document.addEventListener('copy', put, true);
+  try {
+    if (!document.execCommand('copy')) throw new Error('The browser blocked copying');
+  } finally {
+    document.removeEventListener('copy', put, true);
+  }
+}
+
 export function cx(...args) {
   return args.filter(Boolean).join(' ');
 }

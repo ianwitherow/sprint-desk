@@ -7,7 +7,7 @@ import { Check, Copy, FilePlus2, Link2, Plus, Rocket, Trash2, X } from 'lucide-r
 import { toast } from 'sonner';
 import { api } from '../lib/api.js';
 import { record } from '../lib/undo.js';
-import { cx, load, save } from '../lib/util.js';
+import { copyText, cx, load, save } from '../lib/util.js';
 import { Button, IconButton, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { DateField } from './DateTime.jsx';
 
@@ -355,12 +355,7 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
 
   const copy = async () => {
     try {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          'text/html': new Blob([toHtml(segments)], { type: 'text/html' }),
-          'text/plain': new Blob([toPlain(segments)], { type: 'text/plain' }),
-        }),
-      ]);
+      await copyText(toPlain(segments), toHtml(segments));
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
       toast.success('Copied with links', { description: 'Paste into the roadmap doc.' });

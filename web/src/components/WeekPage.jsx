@@ -3,7 +3,7 @@ import { Check, ChevronLeft, ChevronRight, Copy, Plus, Tag, Trash2 } from 'lucid
 import { toast } from 'sonner';
 import { usePushes } from '../lib/api.js';
 import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quarter, addRowUndoable, removeRowUndoable, reorderUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useDismissSuggestion, useEntries, useRemoveRow, useReorderRows, useRestoreRow, useSetCell, useWeek, weekLabel, weekOf } from '../lib/time.js';
-import { cx, load, save, timeAgo } from '../lib/util.js';
+import { copyText, cx, load, save, timeAgo } from '../lib/util.js';
 import { groupNodeOf } from '../lib/workitems.js';
 import { hashColor } from './SprintBoard.jsx';
 import { CopyLastWeek, EntryLog } from './EntryLog.jsx';
@@ -215,17 +215,15 @@ function SummaryCard({ rows, sprint, week, loading }) {
   const base = config?.org ? `https://dev.azure.com/${encodeURIComponent(config.org)}/${encodeURIComponent(config.project)}/_workitems/edit/` : '';
   const copy = async () => {
     try {
-      if (linked && 'ClipboardItem' in window) {
-        // Rich text for Google Docs: each #id links to its work item; plain text goes along for other apps.
-        const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        const html = text
+      // Rich text for Google Docs: each #id links to its work item; plain text goes along for other apps.
+      const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const html =
+        linked &&
+        text
           .split('\n')
           .map((line) => esc(line).replace(/#(\d{3,7})\b/g, (m, id) => `<a href="${base}${id}">${m}</a>`).replace(/^ {2}/, '&nbsp;&nbsp;'))
           .join('<br>');
-        await navigator.clipboard.write([
-          new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) }),
-        ]);
-      } else await navigator.clipboard.writeText(text);
+      await copyText(text, html || undefined);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
       toast.success('Summary copied');

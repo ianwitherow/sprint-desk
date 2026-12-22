@@ -331,7 +331,7 @@ async function recentActivity(a, me, iteration, from, kinds, batch) {
           const mention = (cm.text || "").toLowerCase().includes(me.id.toLowerCase());
           const reason = mention && kinds.mention ? "mention" : assigned && kinds.commentMine ? "assigned" : inSprint && kinds.commentSprint ? "sprint" : null;
           if (!reason) continue;
-          out.push({ ...base, id: `c:${item.id}:${cm.id}`, kind: reason === "mention" ? "mention" : "comment", reason, by: person(cm.createdBy), at: cm.createdDate, text: commentText(cm.renderedText || cm.text, me).slice(0, 600) });
+          out.push({ ...base, id: `c:${item.id}:${cm.id}`, kind: reason === "mention" ? "mention" : "comment", reason, by: person(cm.createdBy), at: cm.createdDate, text: commentText(a.commentHtml(cm), me).slice(0, 600) });
         }
         for (const u of updates?.value || []) {
           if (mine(u.revisedBy)) continue;

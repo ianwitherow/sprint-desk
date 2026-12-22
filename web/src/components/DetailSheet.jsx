@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, Eye, EyeOff, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, ListTree, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useAttach, useWorkItem } from '../lib/api.js';
-import { branchName, cx, displayName, fmtSize, load, sanitize, save, timeAgo } from '../lib/util.js';
+import { branchName, copyText, cx, displayName, fmtSize, load, sanitize, save, timeAgo } from '../lib/util.js';
 import { openInNewTab, opensItem } from '../lib/newTab.js';
 import { isDone } from '../lib/workitems.js';
 import { Avatar, Button, CopyId, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -315,7 +315,7 @@ function Body({ item, onOpen }) {
   const [laneOpen, setLaneOpen] = useState(false);
   const copy = async (text, label) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       toast.success(`Copied ${label}`, { description: text });
     } catch {
       toast.error('Clipboard unavailable');

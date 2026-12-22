@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, ChevronRight, Copy, GitBranch, MoreHorizontal, SquareTerminal, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api.js';
-import { cx, timeAgo } from '../lib/util.js';
+import { copyText, cx, timeAgo } from '../lib/util.js';
 import { record } from '../lib/undo.js';
 import { SectionLabel, Tip, Truncate, useCollapsed } from './ui.jsx';
 
@@ -36,7 +36,7 @@ const newTabCmd = (s, itemId) =>
 
 async function copy(text, label) {
   try {
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     toast.success(`Copied ${label}`, { description: text });
   } catch {
     toast.error('Clipboard unavailable');

@@ -575,7 +575,7 @@ export const useWorklog = (enabled = true) => {
   return useQuery({ queryKey: ['worklog'], queryFn: () => api('/api/worklog'), refetchInterval: 20000, enabled: enabled && dev });
 };
 
-const NO_WORK = { branches: [], log: [], notes: '', remindAt: null };
+const NO_WORK = { branches: [], log: [], notes: '', notesDone: null, remindAt: null };
 /** One item's saved branches, log (newest first) and notes. */
 export function useItemWork(id) {
   const rec = useWorklog().data?.items?.[id];
@@ -587,7 +587,7 @@ export function useWorklogActions() {
   const qc = useQueryClient();
   const send = (method, path, body) => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const put = (rec) => {
-    qc.setQueryData(['worklog'], (d) => ({ items: { ...d?.items, [rec.id]: { title: rec.title, type: rec.type, branches: rec.branches, log: rec.log, notes: rec.notes, notesAt: rec.notesAt, remindAt: rec.remindAt } } }));
+    qc.setQueryData(['worklog'], (d) => ({ items: { ...d?.items, [rec.id]: { title: rec.title, type: rec.type, branches: rec.branches, log: rec.log, notes: rec.notes, notesAt: rec.notesAt, notesDone: rec.notesDone, remindAt: rec.remindAt } } }));
     return rec;
   };
   const fail = (what) => (e) => {
@@ -596,6 +596,7 @@ export function useWorklogActions() {
   };
   return {
     setReminder: (item, at) => send('PUT', `/api/worklog/${item.id}/reminder`, { at, title: item.title, type: item.type }).then(put, fail('set the reminder')),
+    setNotesDone: (item, done) => send('PUT', `/api/worklog/${item.id}/notes-done`, { done, title: item.title, type: item.type }).then(put, fail(done ? 'mark your notes done' : 'reopen your notes')),
     setNotes: (item, notes) => send('PUT', `/api/worklog/${item.id}/notes`, { notes, title: item.title, type: item.type }).then(put, fail('save your notes')),
     setBranches: (item, branches) => send('PUT', `/api/worklog/${item.id}/branches`, { branches, title: item.title, type: item.type }).then(put, fail('save the branches')),
     addEntry: (item, entry) => send('POST', `/api/worklog/${item.id}/log`, { ...entry, title: item.title, type: item.type }).then(put, fail('add to the log')),

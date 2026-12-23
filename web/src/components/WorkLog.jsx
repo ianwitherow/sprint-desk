@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlarmClock, ChevronRight, Copy, GitBranch, Lock, NotebookPen, Pencil, Plus, Sparkles, StickyNote, X } from 'lucide-react';
+import { AlarmClock, Check, ChevronRight, Copy, GitBranch, Lock, NotebookPen, Pencil, Plus, RotateCcw, Sparkles, StickyNote, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useItemWork, useWorklogActions } from '../lib/api.js';
 import { record } from '../lib/undo.js';
@@ -391,12 +391,29 @@ function NotesForm({ draft, setDraft, commit, className, hint = 'text-ink-3' }) 
 /**
  * Your own notes on an item, at the top of its card: kept in Sprint Desk with its branches and log, never written to
  * Azure DevOps. With none, a quiet link to start them, unless `quiet` (ItemWork's row of links offers it, and sets
- * `adding`). Click the text (without selecting any) or the pencil to edit.
+ * `adding`). Click the text (without selecting any) or the pencil to edit. Notes marked done stay behind a quiet link
+ * until asked for, muted, and leave the item's rows and the Now card.
  */
 function ItemNotes({ item, adding, onAdding, quiet }) {
   const { notes, draft, setDraft, editing, commit } = useNotesDraft(item);
+  const { notesDone, remindAt } = useItemWork(item.id);
+  const actions = useWorklogActions();
   const [shut, toggle] = useCollapsed('notes');
-  const folded = shut && !editing;
+  const [showDone, setShowDone] = useState(false);
+  const done = !!notesDone && !!notes;
+  const folded = !done && shut && !editing;
+  const markDone = (to) => {
+    const reminder = remindAt;
+    if (to) setShowDone(false);
+    actions.setNotesDone(item, to).then(
+      () =>
+        record(to ? 'Marked notes done' : 'Reopened notes', {
+          undo: () => actions.setNotesDone(item, !to).then(() => to && reminder && Date.parse(reminder) > Date.now() && actions.setReminder(item, reminder)),
+          redo: () => actions.setNotesDone(item, to),
+        }),
+      () => {},
+    );
+  };
   useEffect(() => {
     if (!adding) return;
     setDraft(notes);
@@ -409,29 +426,50 @@ function ItemNotes({ item, adding, onAdding, quiet }) {
         <StickyNote size={13} /> Add notes
       </button>
     );
+  if (done && !showDone && !editing)
+    return (
+      <Tip content={`Marked done ${new Date(notesDone).toLocaleString()}`}>
+        <button type="button" onClick={() => setShowDone(true)} className="mt-6 inline-flex items-center gap-1.5 text-[12px] text-ink-3 hover:text-ink">
+          <StickyNote size={13} /> Done notes
+          <ChevronRight size={12} />
+        </button>
+      </Tip>
+    );
   return (
     <section className="mt-8">
       <SectionLabel
         className={folded ? '' : 'mb-3'}
         collapsed={folded}
-        onToggle={toggle}
+        onToggle={done ? () => setShowDone(false) : toggle}
         right={
           <span className="inline-flex items-center gap-3 text-[11.5px] text-ink-3">
-            {notes && !editing && <ReminderButton item={item} />}
+            {notes && !editing && !done && <ReminderButton item={item} />}
             <Tip content="Kept in Sprint Desk only, never saved to Azure DevOps">
               <span className="inline-flex items-center gap-1">
                 <Lock size={11} /> Only you
               </span>
             </Tip>
             {!editing && (
-              <IconButton label="Edit notes" onClick={() => setDraft(notes)} className="size-6">
-                <Pencil size={12} />
-              </IconButton>
+              <span className="inline-flex items-center">
+                {done ? (
+                  <IconButton label="Reopen notes" onClick={() => markDone(false)} className="size-6">
+                    <RotateCcw size={12} />
+                  </IconButton>
+                ) : (
+                  <IconButton label="Mark done: kept here for history, hidden from rows and Now" onClick={() => markDone(true)} className="size-6">
+                    <Check size={13} />
+                  </IconButton>
+                )}
+                <IconButton label="Edit notes" onClick={() => setDraft(notes)} className="size-6">
+                  <Pencil size={12} />
+                </IconButton>
+              </span>
             )}
           </span>
         }
       >
         <StickyNote size={12} /> Notes
+        {done && <span className="rounded-full bg-sunken px-1.5 py-px text-[10px] tracking-normal normal-case text-ink-3">Done</span>}
       </SectionLabel>
       {folded ? (
         <button type="button" onClick={toggle} className="mt-1 block w-full truncate text-left text-[12.5px] text-ink-2 hover:text-ink">
@@ -442,7 +480,10 @@ function ItemNotes({ item, adding, onAdding, quiet }) {
       ) : (
         <div
           onClick={() => !window.getSelection()?.toString() && setDraft(notes)}
-          className="cursor-text rounded-xl border border-line bg-raised/60 px-4 py-3 text-[13.5px] leading-relaxed whitespace-pre-wrap text-ink"
+          className={cx(
+            'cursor-text rounded-xl border px-4 py-3 text-[13.5px] leading-relaxed whitespace-pre-wrap',
+            done ? 'border-dashed border-line text-ink-2' : 'border-line bg-raised/60 text-ink',
+          )}
         >
           {notes}
         </div>
@@ -459,9 +500,9 @@ const LONG_NOTES = (notes) => notes.split('\n').length > 3 || notes.length > 280
  */
 export function NowNotes({ item }) {
   const { notes, draft, setDraft, editing, commit } = useNotesDraft(item);
-  const { remindAt } = useItemWork(item.id);
+  const { remindAt, notesDone } = useItemWork(item.id);
   const [open, setOpen] = useState(false);
-  if (!notes && !editing) return null;
+  if ((!notes || notesDone) && !editing) return null;
   if (editing)
     return (
       <div className="relative mt-4">
@@ -515,8 +556,8 @@ export function NowNotes({ item }) {
  * follows the icon and takes whatever width the row has left (moving to its own line when that's too little).
  */
 export function NotesMark({ id, excerpt = false, className = 'text-accent-text' }) {
-  const { notes, remindAt } = useItemWork(id);
-  if (!notes) return null;
+  const { notes, notesDone, remindAt } = useItemWork(id);
+  if (!notes || notesDone) return null;
   const first = notes.split('\n').find((l) => l.trim())?.trim() || '';
   return (
     <Tip

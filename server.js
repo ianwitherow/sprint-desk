@@ -7,7 +7,7 @@ import { capabilities, cannotWrite, rememberScopes } from "./lib/capabilities.js
 import { loadFocus, saveFocus } from "./lib/focus.js";
 import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
-import { editEntry, loadWorklog, logWork, removeEntry, restoreEntry, setBranches, setNotes, setReminder, takeDueReminders } from "./lib/worklog.js";
+import { editEntry, loadWorklog, logWork, removeEntry, restoreEntry, setBranches, setNotes, setNotesDone, setReminder, takeDueReminders } from "./lib/worklog.js";
 import { forgetSession, listSessions, pingSession } from "./lib/sessions.js";
 import { activitySince, addReminders, feedView, knownIds, lastChecked, markSeen, recordCheck, setDismissed } from "./lib/feed.js";
 import { decodeEntities } from "./lib/links.js";
@@ -823,6 +823,10 @@ const routes = [
   ["PUT", /^\/api\/worklog\/(\d+)\/notes$/, async (req, url, m) => {
     const b = await json(req);
     return setNotes(m[1], b.notes, { title: b.title, type: b.type });
+  }],
+  ["PUT", /^\/api\/worklog\/(\d+)\/notes-done$/, async (req, url, m) => {
+    const b = await json(req);
+    return setNotesDone(m[1], !!b.done, { title: b.title, type: b.type });
   }],
   ["POST", /^\/api\/worklog\/(\d+)\/log$/, async (req, url, m) => {
     const b = await json(req);

@@ -647,11 +647,6 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
                 </span>
               ))}
             </nav>
-            {showInTree && (
-              <IconButton label="View in tree" onClick={() => showInTree(id)}>
-                <ListTree size={16} />
-              </IconButton>
-            )}
             <IconButton label="Refresh" onClick={() => q.refetch()} disabled={q.isFetching}>
               <RefreshCw size={15} className={cx(q.isFetching && 'animate-spin')} />
             </IconButton>
@@ -668,6 +663,12 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
                   <MoreHorizontal size={16} />
                 </IconButton>
               </ItemContextMenu>
+            )}
+            {/* Item actions above (refresh, the menu), then where to see it: the tree, full screen, a tab of its own. */}
+            {showInTree && (
+              <IconButton label="View in tree (Shift+T)" onClick={() => showInTree(id)}>
+                <ListTree size={16} />
+              </IconButton>
             )}
             {!mobile && (
               <>

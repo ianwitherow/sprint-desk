@@ -74,7 +74,7 @@ Keep the server running for the API, then `npm run dev` serves the UI with hot r
 
 The server binds to 127.0.0.1 only and rejects requests whose Host or Origin isn't localhost, since it holds your token. Everything personal stays in this folder and is gitignored: `.env`, `config.json` (team, repo and branch settings), `focus.json`, `timesheet.json`, `feed.json`, `notes.json`, `worklog.json` and `sessions/`.
 
-Shortcuts (on a Mac, Cmd stands in for Ctrl and Option for Alt, and the hints in the app say so): `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next (`Shift+N` adds all checked rows), `x` check a row, `Shift+↑`/`Shift+↓` check a range, `Ctrl+A` check every row (once one is checked), `t` timer, `w` My week, `a` Activity, `Del` delete (asks first; the checked rows if any), `Ctrl+Z` undo the last action that offered Undo, `Esc` close (or clear the checked rows).
+Shortcuts (on a Mac, Cmd stands in for Ctrl and Option for Alt, and the hints in the app say so): `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next (`Shift+N` adds all checked rows), `x` check a row, `Shift+↑`/`Shift+↓` check a range, `Ctrl+A` check every row (once one is checked), `t` timer, `Shift+T` view the open card (or the Board's selected card) in the tree, `w` My week, `a` Activity, `Del` delete (asks first; the checked rows if any), `Ctrl+Z` undo the last action that offered Undo, `Esc` close (or clear the checked rows).
 
 ## Sprint view
 

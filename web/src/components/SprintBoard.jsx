@@ -67,6 +67,9 @@ export function buildCards(items, { mode, types, scope, filters }) {
   return cards;
 }
 
+// The card's small move buttons, both the same 24px.
+const MOVE = 'inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-md text-[11.5px] font-medium text-ink-3 transition-colors hover:bg-hover hover:text-ink';
+
 function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
   const { item } = card;
   const { focusLane, focusInherited, types, readOnly } = useApp();
@@ -89,19 +92,15 @@ function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
       {...opensItem(item.id)}
       onClick={() => onOpen(item.id)}
       // A very faint wash of the type's color, so stories, tasks and bugs read apart at a glance.
-      style={{ background: `color-mix(in srgb, ${typeColor(types, item.type)} 4%, var(--raised))` }}
+      style={{ '--card-bg': `color-mix(in srgb, ${typeColor(types, item.type)} 4%, var(--raised))`, background: 'var(--card-bg)' }}
       className={cx(
-        'group/card shadow-card cursor-pointer rounded-xl border bg-raised p-3 transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-lg',
+        'group/card shadow-card @container cursor-pointer rounded-xl border bg-raised px-3 py-2.5 transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-lg',
         inNow ? 'border-accent-text/70 ring-1 ring-accent-text/40' : 'border-line',
       )}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <CopyId id={item.id} className="text-[11px] text-ink-3" />
-        <NewMark id={item.id} />
-      </div>
       {/* The type icon leads the title, as on tree rows and item links, centred on its first line. Hovering the title
           shows where the item sits (its parents, top first), as the Sprint pane's list does. */}
-      <div className="mt-1.5 flex gap-1.5 text-[13.5px] leading-snug">
+      <div className="flex gap-1.5 text-[13.5px] leading-snug">
         <span className="flex h-[1lh] shrink-0 items-center">
           <TypeIcon type={item.type} size={10} />
         </span>
@@ -115,9 +114,15 @@ function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
           </Truncate>
         )}
       </div>
-      {/* Only there when it has something to say (empty:hidden), so a plain card doesn't carry an empty row. */}
-      <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 empty:hidden">
-        {item.state !== columns[col].states[0] && <StateLabel item={item} className="text-[11.5px]" />}
+      {/* One line under the title: the id, the state when the column doesn't say it, the marks, then on the right the
+          moves to the next and previous columns (on hover, always on touch) and whose it is. */}
+      <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+        {/* The id and state share a text baseline (the state's dot centred on its line, not sitting on it). */}
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <CopyId id={item.id} className="top-0! text-[11.5px] text-ink-3" />
+          {item.state !== columns[col].states[0] && <StateLabel item={item} className="items-baseline text-[11.5px] [&>span:first-child]:self-center" />}
+        </span>
+        <NewMark id={item.id} />
         <PriorityMark item={item} />
         <PointsMark item={item} />
         <NotesMark id={item.id} />
@@ -141,35 +146,37 @@ function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
             <Paperclip size={11} /> {drive.done}/{drive.total}
           </span>
         )}
-        {showOwner && <span className="ml-auto">{item.assignedTo ? <Avatar person={item.assignedTo} size={20} /> : <span className="text-[11px] text-ink-3">Unassigned</span>}</span>}
+        <span className="relative ml-auto flex shrink-0 items-center gap-1">
+          {/* Moving changes the state, which a read-only token can't. With a mouse the buttons float over the row beside
+              the avatar on hover, taking no room of their own, so nothing moves or wraps; on touch they sit in the row.
+              A wide card names the next column. */}
+          {!readOnly && (prev || next) && (
+            <span className="pointer-events-none absolute top-1/2 right-full mr-1 flex -translate-y-1/2 items-center rounded-md bg-(--card-bg) opacity-0 shadow-[-10px_0_8px_-2px_var(--card-bg)] transition-opacity group-focus-within/card:pointer-events-auto group-focus-within/card:opacity-100 group-hover/card:pointer-events-auto group-hover/card:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none">
+              {prev && (
+                <Tip content={`Back to ${prev.name}`} icon>
+                  <button type="button" aria-label={`Back to ${prev.name}`} onClick={stop(() => onMove(item, col - 1))} className={MOVE}>
+                    <ArrowLeft size={13} />
+                  </button>
+                </Tip>
+              )}
+              {next && (
+                <Tip content={`Move to ${next.name}`} icon>
+                  <button
+                    type="button"
+                    aria-label={`Move to ${next.name}`}
+                    onClick={stop(() => onMove(item, col + 1))}
+                    className={cx(MOVE, 'max-w-[140px] @min-[400px]:px-1.5')}
+                  >
+                    <span className="hidden min-w-0 truncate @min-[400px]:block">{next.name}</span>
+                    <ArrowRight size={13} className="shrink-0" />
+                  </button>
+                </Tip>
+              )}
+            </span>
+          )}
+          {showOwner && (item.assignedTo ? <Avatar person={item.assignedTo} size={20} /> : <span className="text-[11px] text-ink-3">Unassigned</span>)}
+        </span>
       </div>
-      {/* Pinning is by drag or the right-click menu; the row only moves the card between columns, so a read-only
-          token (which can't change the state) has none. */}
-      {!readOnly && (
-      <div className="mt-2.5 flex items-center gap-1.5 border-t border-line pt-2.5">
-        {prev && (
-          <Tip content={`Back to ${prev.name}`} icon>
-            <button
-              type="button"
-              aria-label={`Back to ${prev.name}`}
-              onClick={stop(() => onMove(item, col - 1))}
-              className="flex size-8 items-center justify-center rounded-lg border border-line text-ink-3 transition-colors hover:border-line-strong hover:text-ink"
-            >
-              <ArrowLeft size={15} />
-            </button>
-          </Tip>
-        )}
-        {next && (
-          <button
-            type="button"
-            onClick={stop(() => onMove(item, col + 1))}
-            className="inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-raised px-3 text-[12.5px] font-medium text-ink transition-colors hover:border-ink-3"
-          >
-            <Truncate className="min-w-0">{next.name}</Truncate> <ArrowRight size={14} className="shrink-0" />
-          </button>
-        )}
-      </div>
-      )}
     </div>
     </ItemContextMenu>
   );

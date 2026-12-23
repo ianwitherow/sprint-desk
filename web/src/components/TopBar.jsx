@@ -7,7 +7,8 @@ import { IconButton, Tip, Truncate } from './ui.jsx';
 import { Picker } from './Picker.jsx';
 import { MOD_KEY, shortcut } from '../lib/keys.js';
 
-export function Brand({ onClick, compact }) {
+/** The mark and wordmark. `narrow`: the wordmark goes when the window is narrow, leaving the mark (the top bar). */
+export function Brand({ onClick, compact, narrow }) {
   const Tag = onClick ? 'button' : 'div';
   return (
     <Tag
@@ -22,7 +23,7 @@ export function Brand({ onClick, compact }) {
           <circle cx="18.5" cy="16.5" r="2.2" fill="var(--accent)" stroke="none" />
         </svg>
       </span>
-      {!compact && <span className="font-display text-[19px] font-semibold italic tracking-[-0.01em] text-ink">Sprint Desk</span>}
+      {!compact && <span className={cx('font-display text-[19px] font-semibold italic tracking-[-0.01em] whitespace-nowrap text-ink', narrow && 'max-xl:hidden')}>Sprint Desk</span>}
     </Tag>
   );
 }
@@ -136,7 +137,7 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
 
   return (
     <header className="relative z-10 flex min-w-0 flex-nowrap items-center gap-3 border-b border-line/70 bg-panel/60 px-5 py-2.5 backdrop-blur-md">
-      <Brand onClick={onHome} />
+      <Brand onClick={onHome} narrow />
       <div className="mx-1 h-6 w-px bg-line" />
       {teamPicker}
       <span className="-mx-1.5 text-ink-3/60">/</span>

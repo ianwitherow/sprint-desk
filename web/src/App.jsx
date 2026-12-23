@@ -1368,6 +1368,11 @@ export function App() {
         case 'f':
           if (drawerId) setFull((f) => !f);
           break;
+        case 'T':
+          // Shift+T (t is the timer): the open card's item in the tree, or the selected one from the Board.
+          if (drawerId) showInTree(drawerId);
+          else if (sel && view !== 'sprint') showInTree(sel.id);
+          break;
         case 'n':
           if (sel) togglePin(sel.id, 'now');
           break;
@@ -1392,7 +1397,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull, checked, check, extendCheck, bulk, can.readOnly, can.dev]);
+  }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull, checked, check, extendCheck, bulk, can.readOnly, can.dev, showInTree]);
 
   // From a column count (Focus tiles, header legends): the Tree filters to that column's items; the Board opens
   // unfiltered, since its columns already sort the items by status and the others are useful context.

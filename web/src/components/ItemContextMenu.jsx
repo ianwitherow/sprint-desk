@@ -382,7 +382,7 @@ function MenuBody({ item, app, origin }) {
         </Item>
       )}
       {app.showInTree && !(app.view === 'sprint' && app.inTree?.(item.id)) && (
-        <Item icon={ListTree} onSelect={() => app.showInTree(item.id)}>
+        <Item icon={ListTree} hint="T" onSelect={() => app.showInTree(item.id)}>
           View in tree
         </Item>
       )}

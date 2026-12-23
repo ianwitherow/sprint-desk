@@ -6,10 +6,10 @@ import { Tip, Truncate, useApp } from './ui.jsx';
 
 // Pull requests linked to work items: a mark on rows and Board cards, and a list on the item's card.
 export const PR_STATUS = {
-  open: { label: 'Open', icon: GitPullRequest, text: 'text-ok', soft: 'bg-ok-soft' },
-  draft: { label: 'Draft', icon: GitPullRequestDraft, text: 'text-ink-3', soft: 'bg-sunken' },
-  merged: { label: 'Merged', icon: GitMerge, text: 'text-info', soft: 'bg-sunken' },
-  abandoned: { label: 'Abandoned', icon: GitPullRequestClosed, text: 'text-ink-3', soft: 'bg-sunken' },
+  open: { label: 'Open', icon: GitPullRequest, text: 'text-ok' },
+  draft: { label: 'Draft', icon: GitPullRequestDraft, text: 'text-ink-3' },
+  merged: { label: 'Merged', icon: GitMerge, text: 'text-info' },
+  abandoned: { label: 'Abandoned', icon: GitPullRequestClosed, text: 'text-ink-3' },
 };
 /** "today", "yesterday", "on Monday", "on Dec 15", to follow "Merged" or "Deployed". */
 const onDay = (iso) => {
@@ -54,11 +54,13 @@ export function PrList({ ids }) {
         const st = PR_STATUS[p.status];
         const Icon = st?.icon || GitPullRequest;
         return (
-          <li key={p.id} className="flex min-w-0 items-baseline gap-2.5 text-[13px]">
-            <span className={cx('inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-px text-[11px] font-medium', st ? [st.soft, st.text] : 'bg-sunken text-ink-3')}>
-              <Icon size={11} className="self-center" />
-              {st?.label || (q.isLoading ? 'Loading' : 'Unknown')}
-            </span>
+          <li key={p.id} className="flex min-w-0 gap-2 text-[13px] leading-snug">
+            {/* The state leads the title as an icon, centred on its first line, so every title starts at the same place. */}
+            <Tip content={st?.label || (q.isLoading ? 'Loading' : 'Unknown')}>
+              <span className={cx('flex h-[1lh] shrink-0 items-center', st?.text || 'text-ink-3')}>
+                <Icon size={14} />
+              </span>
+            </Tip>
             <div className="min-w-0 flex-1">
               {p.title ? (
                 <Truncate as="a" href={p.url} target="_blank" rel="noopener noreferrer" lines={2} className="font-medium text-ink hover:underline">
@@ -69,11 +71,11 @@ export function PrList({ ids }) {
               )}
               {p.repo && (
                 <div className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[11.5px] text-ink-3">
+                  <span className={cx('shrink-0 font-medium', st?.text)}>{p.closed ? `${st?.label || 'Closed'} ${onDay(p.closed)}` : p.status === 'draft' ? `Draft, opened ${onDay(p.created)}` : `Opened ${onDay(p.created)}`}</span>
                   <span className="shrink-0 font-mono">PR {p.id}</span>
                   <span className="shrink-0">{p.repo}</span>
                   <Truncate className="min-w-0">into {p.target}</Truncate>
                   {p.author && !isMine(me, p.author) && <span className="shrink-0">by {displayName(p.author.displayName)}</span>}
-                  <span className="shrink-0">{p.closed ? `${st?.label || 'Closed'} ${onDay(p.closed)}` : `Opened ${onDay(p.created)}`}</span>
                 </div>
               )}
               {p.envs && (

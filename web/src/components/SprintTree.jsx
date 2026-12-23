@@ -5,6 +5,7 @@ import { PriorityMark } from './Priority.jsx';
 import { PointsMark } from './Points.jsx';
 import { ReadyMark } from './ReadyMark.jsx';
 import { SessionBadge } from './Sessions.jsx';
+import { PrBadge } from './PullRequests.jsx';
 import { cx, displayName, fmtDate } from '../lib/util.js';
 import { TREE_TOPS, isDone, isMine } from '../lib/workitems.js';
 import { Segmented } from './BranchSettings.jsx';
@@ -191,9 +192,11 @@ function AwayList({ items, total, where, onOpen }) {
           type="button"
           {...opensItem(i.id)}
           onClick={(e) => (e.stopPropagation(), onOpen(i.id))}
-          className="flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left hover:bg-hover"
+          className="flex w-full min-w-0 items-baseline gap-1.5 rounded-md px-1.5 py-0.5 text-left hover:bg-hover"
         >
-          <TypeIcon type={i.type} size={9} tip={false} />
+          <span className="flex h-[1lh] shrink-0 items-center self-start">
+            <TypeIcon type={i.type} size={9} tip={false} />
+          </span>
           <span className="shrink-0 font-mono text-[10.5px] text-ink-3 tabular-nums">{i.id}</span>
           <span className="min-w-0 flex-1 truncate">{i.title}</span>
           <span className="shrink-0 text-[11px] text-ink-3">{where ? `${i.inBacklog ? 'Backlog' : i.iterationPath.split('\\').pop()} · ${i.state}` : i.state}</span>
@@ -437,6 +440,7 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
           </Tip>
         )}
         <ParentWhere item={item} iteration={iteration} />
+        <PrBadge item={item} />
         <SessionBadge entries={sessionsIdx?.get(item.id)} />
         <span className={cx('ml-auto hidden shrink-0 items-center gap-0.5 pr-2.5 pl-2 group-hover:flex has-[[data-state=open]]:flex', selected && 'flex')}>
           <AddChild parent={item} iteration={iteration} />
@@ -549,6 +553,7 @@ const MobileRow = memo(function MobileRow({ row, selected, flash, onSelect, onOp
             <ReadyMark item={item} ready={ready} />
             <NotesMark id={item.id} />
             <ParentWhere item={item} iteration={iteration} />
+            <PrBadge item={item} />
             <SessionBadge entries={sessionsIdx?.get(item.id)} />
           </div>
         </div>

@@ -15,6 +15,7 @@ import { buildCards } from './SprintBoard.jsx';
 import { Lineage, PaneRow, planRows } from './SprintPane.jsx';
 import { ByMenu } from './TreeHeader.jsx';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
+import { dragIdOf } from '../lib/drag.js';
 import { CommitMessage, RefText } from './PushFeed.jsx';
 import { SprintLink } from './SprintHeader.jsx';
 import { LogHoursForm, StartFromEditor, StartedAt, useTimerControl, useTodayTotal } from './Time.jsx';
@@ -447,6 +448,8 @@ const MORPH = { type: 'spring', stiffness: 380, damping: 34 };
 // Swapping two cards is the whole show, so it runs slower with a slight settle.
 const SWAP = { type: 'spring', stiffness: 170, damping: 22, mass: 1.1 };
 const PEEK = 12;
+// Up next shows this many until "Show all" (remembered).
+const NEXT_SHORT = 5;
 // How far the next card slides out from under the main one while the stack is hovered.
 const REVEAL = 34;
 // Each card behind sits this far right of the one in front, so the pile trends down and to the right.
@@ -456,9 +459,9 @@ const SHIFT = 10;
  * The focused Now item, with the other Now items as cards stacked behind it. Hovering the stack slides the next card
  * out far enough to read its title. With one other item, clicking it swaps the two and its split button (or V) lays both
  * out side by side without committing; with more, clicking spreads every Now item into a grid in the same space and the
- * one picked grows back into the main card.
+ * one picked grows back into the main card. Dragging a card in that grid reorders Now; first place is the focus.
  */
-function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext, added }) {
+function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext, onReorder, added }) {
   const [choosing, setChoosing] = useState(false);
   // An item just added to the back of the pile slides its card out for a moment, to show where it went.
   const [announce, setAnnounce] = useState(null);
@@ -518,6 +521,49 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
   };
   const swap = () => swapTo(rest[0].id);
 
+  // Reordering in the chooser: where the dragged card would land (before an id, or null for the end), and whether the
+  // cards run across (a row) or down (one column on a narrow screen), which says where the marker goes.
+  const [slot, setSlot] = useState(null);
+  const slotAt = (e) => {
+    const cards = [...e.currentTarget.querySelectorAll('[data-now-id]')];
+    const boxes = cards.map((c) => c.getBoundingClientRect());
+    const across = boxes.length < 2 || Math.abs(boxes[0].top - boxes[1].top) < 4;
+    const at = boxes.findIndex((b) => (across ? e.clientX < b.left + b.width / 2 : e.clientY < b.top + b.height / 2));
+    return { before: at < 0 ? null : Number(cards[at].dataset.nowId), across };
+  };
+  // Dropping a card next to where it already is changes nothing, so it shows no marker.
+  const moves = (id, before) => {
+    const from = items.findIndex((i) => i.id === id);
+    const to = before == null ? items.length : items.findIndex((i) => i.id === before);
+    return from >= 0 && to !== from && to !== from + 1;
+  };
+  const dragOver = (e) => {
+    if (!isDragFrom(e, 'now')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const s = slotAt(e);
+    setSlot(moves(dragIdOf(e), s.before) ? s : null);
+  };
+  const drop = (e) => {
+    if (!isDragFrom(e, 'now')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = readDrag(e)?.id;
+    const { before } = slotAt(e);
+    setSlot(null);
+    if (id && moves(id, before)) onReorder(id, before);
+  };
+  const marker = (edge) => (
+    <span
+      aria-hidden
+      className={cx(
+        'pointer-events-none absolute z-10 rounded-full bg-accent',
+        slot.across ? 'inset-y-3 w-0.5' : 'inset-x-3 h-0.5',
+        slot.across ? (edge === 'start' ? '-left-[7px]' : '-right-[7px]') : edge === 'start' ? '-top-[7px]' : '-bottom-[7px]',
+      )}
+    />
+  );
+
   return (
     <MotionConfig transition={swapping ? SWAP : MORPH}>
     <LayoutGroup id="now-stack">
@@ -526,15 +572,25 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
           <div className="mb-3 flex items-center gap-3 px-1">
             <span className="font-display text-[20px] font-medium text-ink">Which one has your focus?</span>
             <span className="text-[12px] text-ink-3">
-              Click a card or press {items.map((_, i) => i + 1).join(', ')}, or drag one to Next
+              Click a card or press {items.map((_, i) => i + 1).join(', ')}. Drag to reorder, or to Next
             </span>
             <button type="button" onClick={() => setChoosing(false)} aria-label="Close" className="ml-auto flex size-8 items-center justify-center rounded-lg text-ink-3 hover:bg-hover hover:text-ink">
               <X size={16} />
             </button>
           </div>
-          <div className={cx('grid gap-3', items.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
+          <div
+            onDragOver={dragOver}
+            onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setSlot(null)}
+            onDrop={drop}
+            onDragEnd={() => setSlot(null)}
+            className={cx('grid gap-3', items.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}
+          >
             {items.map((item, i) => (
-              <ChoiceCard key={item.id} item={item} group={groupFor(item)} index={i} focused={item.id === primary.id} weekHours={weekTotals.get(itemKey(item.id)) || 0} onPick={() => pick(item.id)} onToNext={() => onToNext(item.id)} />
+              <div key={item.id} data-now-id={item.id} className="relative">
+                {slot?.before === item.id && marker('start')}
+                {slot && slot.before === null && i === items.length - 1 && marker('end')}
+                <ChoiceCard item={item} group={groupFor(item)} index={i} focused={item.id === primary.id} weekHours={weekTotals.get(itemKey(item.id)) || 0} onPick={() => pick(item.id)} onToNext={() => onToNext(item.id)} />
+              </div>
             ))}
           </div>
         </section>
@@ -637,7 +693,7 @@ function ChoiceCard({ item, group, index, focused, weekHours, onPick, onToNext }
       onClick={onPick}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onPick())}
       className={cx(
-        'group/choice relative flex min-h-[176px] cursor-pointer flex-col overflow-hidden border bg-hero text-left text-hero-ink shadow-card outline-none transition-[translate,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-xl focus-visible:ring-2 focus-visible:ring-accent',
+        'group/choice relative flex h-full min-h-[176px] cursor-pointer flex-col overflow-hidden border bg-hero text-left text-hero-ink shadow-card outline-none transition-[translate,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-xl focus-visible:ring-2 focus-visible:ring-accent',
         focused ? 'border-accent-text/60' : 'border-accent-text/25',
       )}
     >
@@ -1239,7 +1295,11 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
     return out.length ? out : item.path || [];
   };
 
+  const [nextAll, setNextAll] = useState(() => load('focusNextAll', false));
   const upNext = useMemo(() => focus.next.map((e) => lookupItem(e.id).item).filter(Boolean), [focus, lookupItem]);
+  const nextShown = nextAll ? upNext : upNext.slice(0, NEXT_SHORT);
+  // Dropped below the last row shown, a reordered item lands before the first one hidden, not after all of them.
+  const nextTail = upNext[nextShown.length]?.id ?? null;
 
   // Where the item being dragged came from (now, next, focus, tree, board), or null when nothing is dragged.
   const [dragging, setDragging] = useState(null);
@@ -1266,7 +1326,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
     const box = row.getBoundingClientRect();
     if (e.clientY < box.top + box.height / 2) return Number(row.dataset.nextId);
     const after = row.nextElementSibling?.matches?.('[data-next-id]') ? row.nextElementSibling : row.parentElement?.nextElementSibling?.querySelector?.('[data-next-id]');
-    return after ? Number(after.dataset.nextId) : null;
+    return after ? Number(after.dataset.nextId) : nextTail;
   };
   // Which feature cards are expanded, remembered between visits.
   const [openGroups, setOpenGroupsState] = useState(() => new Set(load('focusOpenGroups', [])));
@@ -1349,6 +1409,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
             onChoose={onFocus}
             added={nowAdded}
             onToNext={(id) => pin(id, 'next', focus.next[0]?.id ?? null)}
+            onReorder={(id, before) => pin(id, 'now', before)}
             renderCard={(item, reveal, stack) => (
               <NowCard item={item} stack={stack} path={pathOf(item)} weekHours={weekTotals.get(itemKey(item.id)) || 0} onDone={(colIdx) => onDone(item, colIdx)} onShowLog={onShowLog} reveal={reveal} />
             )}
@@ -1368,7 +1429,15 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
           </section>
         ) : (nowItem || !upNext.length) && (
           <section>
-            <h2 className="mb-3 font-display text-[24px] font-medium text-ink max-md:text-[21px]">Next</h2>
+            <div className="mb-3 flex items-baseline gap-2 whitespace-nowrap">
+              <h2 className="truncate font-display text-[24px] font-medium text-ink max-md:text-[21px]">Next</h2>
+              {upNext.length > NEXT_SHORT && (
+                <button type="button" aria-expanded={nextAll} onClick={() => setNextAll((v) => (save('focusNextAll', !v), !v))} className="ml-auto inline-flex items-baseline gap-1 text-[12.5px] font-medium text-ink-3 hover:text-ink">
+                  {nextAll ? <ChevronsDownUp size={14} className="self-center" /> : <ChevronsUpDown size={14} className="self-center" />}
+                  {nextAll ? `Show ${NEXT_SHORT}` : `Show all ${upNext.length}`}
+                </button>
+              )}
+            </div>
             <DropZone onDrop={(id) => pin(id, 'next')} accept={(e) => !isDragFrom(e, 'next')} active={!!dragging && dragging !== 'next'} hint="Drop here to add to Next" label="Drop to add to Next" radius="rounded-2xl">
             {upNext.length ? (
               <ol
@@ -1390,11 +1459,11 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
                   if (d && before !== d.id) pin(d.id, 'next', before);
                 }}
               >
-                {upNext.map((item, i) => (
+                {nextShown.map((item, i) => (
                   <ItemContextMenu key={item.id} item={item}>
                   <li {...dragProps(item.id, 'next')} data-next-id={item.id} className="relative flex cursor-grab items-center gap-4 px-5 py-3.5 active:cursor-grabbing max-md:gap-3 max-md:px-3.5">
                     {reorderBefore === item.id && <span className="absolute -top-px right-3 left-3 h-0.5 rounded-full bg-accent" />}
-                    {reorderBefore === null && i === upNext.length - 1 && <span className="absolute right-3 -bottom-px left-3 h-0.5 rounded-full bg-accent" />}
+                    {reorderBefore === nextTail && i === nextShown.length - 1 && <span className="absolute right-3 -bottom-px left-3 h-0.5 rounded-full bg-accent" />}
                     <span className="w-6 shrink-0 text-center font-display text-[26px] text-accent-text italic max-md:w-4 max-md:text-[22px]">{i + 1}</span>
                     <div className="min-w-0 flex-1">
                       <ItemLink item={item} lines={mobile ? 2 : undefined} className="text-[14.5px] font-medium text-ink" />

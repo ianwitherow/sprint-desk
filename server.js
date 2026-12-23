@@ -9,7 +9,8 @@ import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
 import { editEntry, loadWorklog, logWork, removeEntry, restoreEntry, setBranches, setNotes, setNotesDone, setReminder, takeDueReminders } from "./lib/worklog.js";
 import { forgetSession, listSessions, pingSession, restoreSession } from "./lib/sessions.js";
-import { activitySince, addReminders, feedView, knownIds, lastChecked, markSeen, recordCheck, setDismissed } from "./lib/feed.js";
+import { activitySince, addEvents, addReminders, feedView, knownIds, lastChecked, markSeen, recordCheck, setDismissed } from "./lib/feed.js";
+import { checkPullRequests, reachedEnvs } from "./lib/prwatch.js";
 import { decodeEntities } from "./lib/links.js";
 import { TEXTURES_DIR, addTexture, extractUrl, listTextures, nameFromFile, removeTexture, restoreTexture } from "./lib/textures.js";
 import { Ado, AdoError } from "./lib/ado.js";
@@ -170,6 +171,7 @@ const checkInFrom = (from) => timesheet.checkInFrom(from, loadConfig());
 
 // Sprint checks run one at a time, so several open tabs asking together share one look at Azure DevOps.
 let feedChain = Promise.resolve();
+let prChain = Promise.resolve();
 function checkSprint(team, force) {
   const run = feedChain.then(() => runSprintCheck(team, force));
   feedChain = run.catch(() => {});
@@ -607,6 +609,35 @@ const routes = [
       return checkSprint(typeof team === "string" ? team : "", !!force);
     },
   ],
+  // Your pull requests: merged, then each environment they reach (lib/prwatch.js). Tabs ask every minute; it looks
+  // every few, and right away when forced (Check now).
+  [
+    "POST",
+    /^\/api\/feed\/prs$/,
+    async (req) => {
+      const { force } = await json(req).catch(() => ({}));
+      if (loadConfig().devFeatures === false) return { skipped: true, events: [], feed: feedView() };
+      const run = prChain.then(() => checkPullRequests(ado(), { force: !!force }));
+      prChain = run.catch(() => {});
+      const { skipped, events } = await run;
+      const fresh = new Set(addEvents(events).map((e) => e.id));
+      const feed = feedView();
+      return { skipped, events: feed.events.filter((e) => (e.ids || [e.id]).some((id) => fresh.has(id))), feed };
+    },
+  ],
+  // What linked pull requests are (open, merged...), for the marks on rows and the card's list, with the environments
+  // yours have reached.
+  [
+    "GET",
+    /^\/api\/prs$/,
+    async (req, url) => {
+      const ids = (url.searchParams.get("ids") || "").split(",").map(Number).filter((n) => n > 0);
+      const prs = ids.length ? await ado().prStatuses(ids) : {};
+      const envs = reachedEnvs();
+      for (const pr of Object.values(prs)) if (envs[pr.id]) pr.envs = envs[pr.id];
+      return prs;
+    },
+  ],
   ["POST", /^\/api\/feed\/seen$/, () => markSeen()],
   [
     "POST",
@@ -870,7 +901,14 @@ const routes = [
   [
     "GET",
     /^\/api\/workitem\/(\d+)$/,
-    (req, url, m) => ado().detail(Number(m[1])),
+    (req, url, m) =>
+      ado()
+        .detail(Number(m[1]))
+        .catch((e) => {
+          // Deleted in Azure DevOps since the sprints were cached: drop them, so it's gone from the next load.
+          if (e.status === 404) writeGen++;
+          throw e;
+        }),
   ],
   // Which team and sprint show the item, for "View in tree".
   ["GET", /^\/api\/workitem\/(\d+)\/place$/, (req, url, m) => ado().placeOf(m[1], url.searchParams.get("team") || loadConfig().team)],
@@ -890,6 +928,16 @@ const routes = [
   ],
   ["GET", /^\/api\/repos$/, () => ado().reposWithActivity()],
   ["GET", /^\/api\/types$/, () => ado().workItemTypes()],
+  // Reads the process again after changes in Azure DevOps (Settings > Azure DevOps). Under /api/config, so the cached
+  // sprint answers, which carry state categories, are dropped as well.
+  [
+    "POST",
+    /^\/api\/config\/reload$/,
+    async () => {
+      await ado().reloadProcess();
+      return { ok: true };
+    },
+  ],
   [
     "GET",
     /^\/api\/pushes$/,

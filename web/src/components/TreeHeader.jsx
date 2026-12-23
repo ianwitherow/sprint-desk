@@ -324,6 +324,7 @@ export function useTreeColumns() {
  * columns in `hidden` don't apply to this view and aren't offered.
  */
 export function TreeColumnsMenu({ value, onChange, open, onOpenChange, hints = {}, hidden = [] }) {
+  const { dev, showSessions, setShowSessions } = useApp();
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Trigger asChild>
@@ -339,6 +340,15 @@ export function TreeColumnsMenu({ value, onChange, open, onOpenChange, hints = {
               {c.label}
             </MenuRow>
           ))}
+          {dev && (
+            <>
+              <div className={cx(SECTION, 'mt-1 border-t border-line pt-2')}>Show</div>
+              {/* On rows and on cards. Off for sharing your screen, say. */}
+              <MenuRow on={showSessions} onClick={() => setShowSessions(!showSessions)}>
+                Claude sessions
+              </MenuRow>
+            </>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

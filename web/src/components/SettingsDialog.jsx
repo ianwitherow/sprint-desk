@@ -74,6 +74,7 @@ const SEARCH = [
   { tab: 'connection', label: 'Personal access token', words: 'pat token' },
   { tab: 'connection', label: 'Token scopes', words: 'permissions scope' },
   { tab: 'connection', label: 'Organization and project', words: 'org project' },
+  { tab: 'connection', label: 'Types and states', words: 'reload refresh process work item types states fields new state missing' },
   { tab: 'extras', label: 'Developer features', words: 'developer code branches work log pushes repos' },
   { tab: 'extras', label: 'Production release notes', words: 'release rocket' },
   { tab: 'extras', label: 'Project name in notes', words: 'release' },
@@ -586,6 +587,36 @@ function TextureAdder({ onAdded }) {
 const OPTIONAL_SCOPES = new Set(['code', 'release', 'wiki']);
 
 /** What the app needs from the token vs what it can actually do, checked live. */
+/** Reads types, states and fields from Azure DevOps again, for changes made there since (a new state on a type). */
+function ReloadProcess() {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const reload = async () => {
+    setBusy(true);
+    try {
+      await api('/api/config/reload', { method: 'POST' });
+      // State colors and meanings, filters and what can go under what are all built from these, so everything reloads.
+      qc.invalidateQueries();
+      toast.success('Reloaded from Azure DevOps');
+    } catch (e) {
+      toast.error("Couldn't reload from Azure DevOps", { description: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-6 flex items-center gap-2">
+      <div className="flex min-w-0 items-baseline gap-2">
+        <span className="text-[12.5px] font-medium text-ink">Types and states</span>
+        <span className="text-[12px] text-ink-3">reload after changing them in Azure DevOps</span>
+      </div>
+      <Button size="sm" variant="ghost" className="ml-auto" onClick={reload} disabled={busy}>
+        <RefreshCw size={13} className={busy ? 'animate-spin' : ''} /> Reload
+      </Button>
+    </div>
+  );
+}
+
 function TokenScopes() {
   const qc = useQueryClient();
   // Each check also updates what the app shows (useCan), so adding a scope brings its features back.
@@ -1026,6 +1057,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
           <TokenScopes />
           <h4 className="mt-6 mb-2 text-[13px] font-semibold text-ink">Organization and project</h4>
           <ConnectionSettings config={config} onDirty={setDirty} />
+          <ReloadProcess />
                 </>
               )}
             </div>

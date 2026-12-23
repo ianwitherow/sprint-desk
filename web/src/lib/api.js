@@ -103,8 +103,33 @@ export const usePushes = (repo, favKey, top = 60) => {
   return known || !repo || q.data ? q : { ...q, isLoading: true, isPending: true };
 };
 
-export const useWorkItem = (id) =>
-  useQuery({ queryKey: ['workitem', id], queryFn: () => api(`/api/workitem/${id}`), enabled: !!id, staleTime: MIN, refetchOnWindowFocus: true });
+/** What linked pull requests are (open, draft, merged, abandoned), by id: one request for all of them. */
+export const usePrStatus = (ids) => {
+  const { code } = useCan();
+  const key = [...new Set(ids || [])].sort((a, b) => a - b).join(',');
+  return useQuery({ queryKey: ['prs', key], queryFn: () => api(`/api/prs?ids=${key}`), enabled: !!key && code, staleTime: MIN, refetchInterval: 2 * MIN, placeholderData: keepPreviousData });
+};
+
+export const useWorkItem = (id) => {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: ['workitem', id],
+    queryFn: () =>
+      api(`/api/workitem/${id}`).catch((e) => {
+        // Deleted in Azure DevOps since the lists loaded: out of them now, and they load again (the server has
+        // dropped its copies), rather than showing it until their next refresh.
+        if (e.status === 404) {
+          dropItems(qc, [Number(id)]);
+          for (const key of ['sprint', 'items', 'carryover']) qc.invalidateQueries({ queryKey: [key] });
+        }
+        throw e;
+      }),
+    enabled: !!id,
+    staleTime: MIN,
+    refetchOnWindowFocus: true,
+    retry: (n, e) => e?.status !== 404 && e?.status !== 401 && e?.code !== 'scope_missing' && n < 1,
+  });
+};
 
 export function useSaveConfig() {
   const qc = useQueryClient();
@@ -323,16 +348,21 @@ function refreshItems(qc) {
   for (const key of ['sprint', 'items', 'carryover', 'workitem']) qc.invalidateQueries({ queryKey: [key] });
 }
 
-/**
- * Deletes items into Azure DevOps' Recycle Bin, taking them out of the loaded lists straight away. Resolves with the
- * ids deleted and the first error, if any failed.
- */
-export async function deleteItems(qc, ids) {
+/** Takes items out of the loaded lists: sprints, search results and cards' children. */
+function dropItems(qc, ids) {
   const gone = new Set(ids);
   const keep = (i) => !gone.has(i.id);
   qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old?.items ? { ...old, items: old.items.filter(keep) } : old));
   qc.setQueriesData({ queryKey: ['items'] }, (old) => (Array.isArray(old) ? old.filter(keep) : old));
   qc.setQueriesData({ queryKey: ['workitem'] }, (old) => (old?.children ? { ...old, children: old.children.filter(keep) } : old));
+}
+
+/**
+ * Deletes items into Azure DevOps' Recycle Bin, taking them out of the loaded lists straight away. Resolves with the
+ * ids deleted and the first error, if any failed.
+ */
+export async function deleteItems(qc, ids) {
+  dropItems(qc, ids);
   const results = await Promise.allSettled(ids.map((id) => api(`/api/workitem/${id}`, { method: 'DELETE' })));
   refreshItems(qc);
   return { done: ids.filter((_, i) => results[i].status === 'fulfilled'), error: results.find((r) => r.status === 'rejected')?.reason };
@@ -624,6 +654,11 @@ export function useFeedActions() {
     mutationFn: ({ team, force }) => post('/api/feed/check', { team, force }),
     onSuccess: (r) => qc.setQueryData(['feed'], r.feed),
   });
+  // Your pull requests, merged and deployed (lib/prwatch.js).
+  const prs = useMutation({
+    mutationFn: ({ force } = {}) => post('/api/feed/prs', { force }),
+    onSuccess: (r) => qc.setQueryData(['feed'], r.feed),
+  });
   const seen = useMutation({ mutationFn: () => post('/api/feed/seen'), onSuccess: settle });
   const dismiss = useMutation({
     mutationFn: ({ ids, undo }) => post('/api/feed/dismiss', { ids, undo }),
@@ -634,5 +669,5 @@ export function useFeedActions() {
     },
     onSuccess: settle,
   });
-  return { check, seen, dismiss };
+  return { check, prs, seen, dismiss };
 }

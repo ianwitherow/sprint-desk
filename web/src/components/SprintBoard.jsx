@@ -15,6 +15,7 @@ import { isNiceToHave } from '../lib/priority.js';
 import { NewMark } from './Feed.jsx';
 import { Avatar, CopyId, IconButton, Skeleton, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { NotesMark } from './WorkLog.jsx';
+import { PrBadge } from './PullRequests.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { Lineage } from './SprintPane.jsx';
 
@@ -120,6 +121,7 @@ function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
         <PriorityMark item={item} />
         <PointsMark item={item} />
         <NotesMark id={item.id} />
+        <PrBadge item={item} />
         {ready ? (
           <ReadyMark item={item} ready={ready} />
         ) : (

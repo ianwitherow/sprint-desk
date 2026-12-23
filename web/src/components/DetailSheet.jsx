@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, Eye, EyeOff, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, ListTree, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
@@ -15,6 +15,7 @@ import { PriorityMenu } from './Priority.jsx';
 import { PointsMenu, takesPoints } from './Points.jsx';
 import { StateAction, StateMenu } from './StateMenu.jsx';
 import { SessionsSection } from './Sessions.jsx';
+import { PrList } from './PullRequests.jsx';
 import { ItemWork } from './WorkLog.jsx';
 import { LogHours, TimerButton } from './Time.jsx';
 import { fmtHM, fmtHours, itemKey, useWeekTotals } from '../lib/time.js';
@@ -473,6 +474,12 @@ function Body({ item, onOpen }) {
       {/* Notes, branches and the work log are developer features (Settings > Extras). */}
       {dev && <ItemWork item={item} />}
 
+      {dev && item.prIds?.length > 0 && (
+        <Section title="Pull requests" count={item.prIds.length}>
+          <PrList ids={item.prIds} />
+        </Section>
+      )}
+
       <SessionsSection entries={sessionsIdx?.get(item.id)} itemId={item.id} />
 
       {item.driveLinks.length > 0 && (
@@ -578,6 +585,13 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
   const q = useWorkItem(id);
   const item = q.data;
   const { showInTree } = useApp();
+  // Deleted in Azure DevOps while it was open: it's already out of the lists (useWorkItem), so the card goes too.
+  const gone = q.isError && q.error?.status === 404 && !!item;
+  useEffect(() => {
+    if (!gone) return;
+    toast(`#${id} was deleted in Azure DevOps`, { description: item.title });
+    onClose();
+  }, [gone]);
   // A phone gets the item full screen, rising from the bottom, with just the nearest parent in its header.
   const mobile = useIsMobile();
   const ancestors = mobile ? item?.ancestors.slice(-1) : item?.ancestors;

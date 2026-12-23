@@ -107,6 +107,8 @@ Settings → Board sets the columns, in order, and each column's states in prefe
 
 **Parked** (Settings → Workflow, none by default) picks the states that pause work rather than end it, such as Hold or Blocked. A process can file those under Removed, which would make held work look finished; parked states count as in progress everywhere instead (the backlog, the sprint's counts, Hide done, Now, Claude's summaries), and the item panel's **Resume** moves a parked item back to its started state. **Park** (the P button beside the state, and the right-click menu) moves open work to its type's parked state, picked under *Park moves work to*.
 
+Types and states come from Azure DevOps and are kept for 10 minutes. After changing the process there (a new state on a type, say), Settings → Azure DevOps → **Reload** picks it up at once.
+
 The item panel's State field has the next step beside the state: **Start** for work not started, **Mark done** for work in progress (green once everything under it is done, when it also replaces Start; hidden while anything under it is still open). Finishing a parent with work still open under it asks whether to close that too, as one step with Undo.
 
 **Use Priority** (Settings → Board, off by default) is for teams that set Priority on their work: 1 urgent, 2 normal, 3 can wait, 4 nice to have. With it on, open items at priority 3 or 4 get a small P3 / P4 marker on tree rows, board cards and the sprint pane (1 and 2 stay unmarked, so the marker means "this can wait"); the tree and board toolbar gets **Hide nice-to-haves**, which hides priority 4 items and the work under them and is remembered separately for the tree, the board and the backlog (also in the command palette); and Priority can be changed from the item panel and the right-click menu, for one item or every checked row, with Undo. With it off, Sprint Desk shows nothing about Priority, and Claude's work item summaries leave it out.
@@ -148,7 +150,7 @@ Settings → Branch names controls the name Sprint Desk copies and suggests to C
 
 A private tray above the sprint tree. Drag rows into **Now** or **Next**, or select a row and press `n` (Now) / `Shift+N` (Next); the item panel has a "Work on this" toggle too. Pinning a parent covers its whole family: rows under it show a rail on the left and can't be pinned separately, and children you had pinned fold into the parent. Now rows show family progress, hours this week, a timer and state; click a row to expand its children. Drag to reorder, drop a row on the tree to unpin. Stored in `focus.json` (gitignored), never in Azure DevOps.
 
-**Several things in Now:** Now holds up to three items, and the first one is your focus. On Focus it's the big card and the others stack behind it; click the stack to swap them (with two), or to see them all side by side and pick one (or press 1-3). A running clock moves to the item you pick. Starting something from Up next makes it the focus and keeps the previous one in Now; if that makes four, the last one moves to the top of Up next (with Undo).
+**Several things in Now:** Now holds up to three items, and the first one is your focus. On Focus it's the big card and the others stack behind it; click the stack to swap them (with two), or to see them all side by side and pick one (or press 1-3). Drag them there to reorder; whichever ends up first is the focus. A running clock moves to the item you pick. Starting something from Up next makes it the focus and keeps the previous one in Now; if that makes four, the last one moves to the top of Up next (with Undo).
 
 **Adding work from outside the sprint:** "+ Add" in the tray header searches sprint items first, then the whole project (each result has Now and Up next buttons; Enter adds to Now, Shift+Enter to Up next). Ctrl+K also lists project-wide matches under "Outside this sprint". Desk items outside the sprint show a ⊘ marker; the tree stays sprint-only.
 
@@ -194,7 +196,7 @@ Each Claude Code session's `ado` MCP knows its session id, project folder and Wi
 - **Find tab** makes the session's Windows Terminal tab ring and show a progress ring for 8 seconds.
 - **Resume** copies `cd '<dir>' && claude --resume <id>`; the menu also copies a `wt.exe` command that resumes in a new tab, or forgets the session.
 
-Sessions started before this existed register once their MCP restarts (new session, or `/mcp` reconnect).
+Sessions started before this existed register once their MCP restarts (new session, or `/mcp` reconnect). To hide them while sharing your screen, turn off **Claude sessions** under Show in the Tree's Columns menu; it hides them on rows and cards, in this browser only.
 
 ## Updates (notifications)
 
@@ -204,6 +206,7 @@ Sprint Desk collects what others do that concerns you into Focus's "On the team"
 - **Comments that mention you**, on any item (Azure DevOps keeps 30 days of these).
 - **Comments on items assigned to you**, and optionally on every item in the sprint (off by default).
 - **Attachments** added to items assigned to you.
+- **Your pull requests** (developer features, Code scope): when you open one (or Claude opens one for you), when it's merged, then the first time a classic release pipeline deploys its merge commit to each environment, even after the branch it went into is merged on. Environments are named from the pipelines: the stage ("Dev", "UAT", "Prod"), with a word many pipeline names share before it ("Acme Dev" from `..._Acme_Dev`). A merged pull request is followed for 90 days or until it reaches production. Deployments need the Release (Read) scope; these checks run every 5 minutes, and show in "On the team" and Activity under their own **Pull requests** chip, with each linked work item. Rows and Board cards mark items with a linked pull request (green when open), and the item's card lists them with where yours have been deployed.
 
 Your own comments and attachments are ignored. Updates stay under the bell until you dismiss them (with Undo / Ctrl+Z); dismissing leaves them in "On the team", which has toggles for pushes, sprint changes, comments and files. Choose what to watch, and what to be notified about, in Settings → Notifications (Feed and Notify columns).
 

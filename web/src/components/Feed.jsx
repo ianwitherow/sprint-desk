@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlarmClock, AtSign, Bell, BellOff, CircleCheck, ListMinus, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, UserCheck, X } from 'lucide-react';
+import { AlarmClock, AtSign, Bell, BellOff, CircleCheck, GitMerge, GitPullRequest, GitPullRequestCreate, ListMinus, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, Rocket, UserCheck, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
-import { api, attachmentUrl, useFeed, useFeedActions, useSaveConfig, useWorklog } from '../lib/api.js';
+import { api, attachmentUrl, useCan, useFeed, useFeedActions, useSaveConfig, useWorklog } from '../lib/api.js';
 import { attachmentFile, previewClick } from './Preview.jsx';
 import { TAB_ID, announceNew, askOnFirstClick, commentsOf, extrasOf, filesOf, idsOf, insecureHint, joinAnd, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
 import { cx, dayLabel, displayName } from '../lib/util.js';
@@ -26,9 +26,17 @@ const isOn = (settings, k, which) => (OFF_BY_DEFAULT[which].has(k) ? settings?.[
 function settingKeys(e) {
   if (e.parts) return [...new Set(e.parts.flatMap(settingKeys))];
   if (!e.kind || e.kind === 'added' || e.kind === 'removed') return e.forMe ? ['added', 'assigned'] : ['added'];
-  if (e.kind === 'assigned' || e.kind === 'mention' || e.kind === 'attachment' || e.kind === 'reminder') return [e.kind];
+  if (['assigned', 'mention', 'attachment', 'reminder', 'prCreated', 'prMerged', 'prDeployed'].includes(e.kind)) return [e.kind];
   return [e.reason === 'assigned' ? 'commentMine' : 'commentSprint'];
 }
+
+// How often tabs look at your pull requests (the server looks at most this often too).
+const PR_EVERY = 5 * 60000;
+/** Whether your pull requests are followed: developer features on, a token that can read code, and checks on. */
+export const usePrWatch = (config) => {
+  const can = useCan();
+  return !!config?.notifySprintAdds && can.dev && can.code;
+};
 
 /** Whether an event pops up a notification: some row it falls under has both Feed and Notify on. */
 const alerts = (e, config) => settingKeys(e).some((k) => isOn(config?.notifyKinds, k, 'feed') && isOn(config?.notifyAlerts, k, 'notify'));
@@ -41,9 +49,12 @@ export function useFeedWatcher({ config, team, onNotificationClick }) {
   const enabled = !!config?.notifySprintAdds;
   const myTeam = config?.team || team;
   const every = (config?.notifyMinutes || 30) * 60000;
+  const watchPrs = usePrWatch(config);
+  const { prs } = useFeedActions();
   const latest = useRef();
-  latest.current = { feed: feedQ.data, me: config?.me, config, onNotificationClick, check };
+  latest.current = { feed: feedQ.data, me: config?.me, config, onNotificationClick, check, prs };
   const attempted = useRef(0);
+  const prsAttempted = useRef(0);
 
   useEffect(trackTab, []);
   useEffect(() => (enabled ? askOnFirstClick() : undefined), [enabled]);
@@ -79,6 +90,24 @@ export function useFeedWatcher({ config, team, onNotificationClick }) {
       document.removeEventListener('visibilitychange', tick);
     };
   }, [enabled, myTeam, every, loaded]);
+
+  // Your pull requests have their own, shorter round, so a merge shows up within minutes.
+  useEffect(() => {
+    if (!watchPrs || !loaded) return;
+    const tick = () => {
+      const { prs } = latest.current;
+      if (prs.isPending || Date.now() - prsAttempted.current < PR_EVERY) return;
+      prsAttempted.current = Date.now();
+      prs.mutate({}, { onSuccess: (r) => r.events?.length && announceNew(r.events, false) });
+    };
+    tick();
+    const id = setInterval(tick, 60000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [watchPrs, loaded]);
 
   return feedQ.data;
 }
@@ -127,10 +156,12 @@ export function useReminderWatcher() {
 
 /** Runs a check right away. From Settings in another tab, the notification shows in the tab you used before it. */
 export function useCheckNow() {
-  const { check } = useFeedActions();
+  const { check, prs } = useFeedActions();
   const { config, team } = useApp();
+  const watchPrs = usePrWatch(config);
   const [result, setResult] = useState(null);
-  const run = () =>
+  const run = () => {
+    if (watchPrs) prs.mutate({ force: true }, { onSuccess: (r) => r.events.length && announceNew(r.events, true) });
     check.mutate(
       { team: config.team || team, force: true },
       {
@@ -147,7 +178,8 @@ export function useCheckNow() {
         onError: (e) => setResult(`Couldn't check: ${e.message}`),
       },
     );
-  return { run, pending: check.isPending, result };
+  };
+  return { run, pending: check.isPending || prs.isPending, result };
 }
 
 export const KIND = {
@@ -158,7 +190,11 @@ export const KIND = {
   comment: { icon: MessageSquare, verb: () => 'commented' },
   attachment: { icon: Paperclip, verb: () => 'attached a file' },
   reminder: { icon: AlarmClock, verb: () => 'reminder' },
+  prCreated: { icon: GitPullRequestCreate, verb: () => 'opened a pull request' },
+  prMerged: { icon: GitMerge, verb: () => 'merged your pull request' },
+  prDeployed: { icon: Rocket, verb: () => 'deployed' },
 };
+export const PR_KINDS = new Set(['prCreated', 'prMerged', 'prDeployed']);
 export const kindOf = (e) => e.kind || 'added';
 const REASON = { assigned: 'on your item', sprint: 'in the sprint' };
 const SPRINT_KINDS = new Set(['added', 'removed']);
@@ -177,7 +213,10 @@ function groupEvents(events) {
   for (const e of [...events].sort((a, b) => b.at.localeCompare(a.at))) {
     const kind = kindOf(e);
     const near = (x) => x.batch === e.batch || Date.parse(x.at) - Date.parse(e.at) <= GROUP_MS;
-    const g = SPRINT_KINDS.has(kind) && groups.find((x) => x.kind === kind && x.by.id === e.by.id && !!x.events[0].assignedYou === !!e.assignedYou && near(x.events[0]));
+    const g =
+      (SPRINT_KINDS.has(kind) && groups.find((x) => x.kind === kind && x.by.id === e.by.id && !!x.events[0].assignedYou === !!e.assignedYou && near(x.events[0]))) ||
+      // A release can carry several of your pull requests: one group per environment.
+      (PR_KINDS.has(kind) && groups.find((x) => x.kind === kind && x.events[0].env === e.env && near(x.events[0])));
     g ? g.events.push(e) : groups.push({ key: e.id, kind, by: e.by, events: [e] });
   }
   return groups;
@@ -280,6 +319,70 @@ function FeedRow({ event, lookup, onDismiss }) {
           {lane ? <PinOff size={14} /> : <Pin size={14} />}
         </IconButton>
         <IconButton label="Dismiss" onClick={() => onDismiss([event])} className="size-7">
+          <X size={14} />
+        </IconButton>
+      </div>
+    </li>
+  );
+}
+
+/** What a group of pull request updates says: "Pull request merged", "3 pull requests deployed to UAT". */
+export function prHeadline(kind, events) {
+  const n = events.length;
+  if (kind === 'prCreated') return n === 1 ? 'Pull request opened' : `${n} pull requests opened`;
+  if (kind === 'prMerged') return n === 1 ? 'Pull request merged' : `${n} pull requests merged`;
+  return n === 1 ? `Deployed to ${events[0].env}` : `${n} pull requests deployed to ${events[0].env}`;
+}
+
+/** Where a pull request update came from: the pull request, its repo, and where it went (into a branch, or by which pipelines). */
+export function PrMeta({ event: e, className }) {
+  const { me } = useApp();
+  const pipes = e.pipelines || [];
+  return (
+    <div className={cx('flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[11.5px] text-ink-3', className)}>
+      <span className="shrink-0 font-mono">PR {e.pr.id}</span>
+      <span className="shrink-0">{e.pr.repo}</span>
+      {e.kind !== 'prDeployed' ? (
+        <>
+          <Truncate className="min-w-0">into {e.pr.target}</Truncate>
+          {e.draft && <span className="shrink-0">draft</span>}
+          {e.by && !e.mine && !isMine(me, e.by) && <span className="shrink-0">by {displayName(e.by.displayName)}</span>}
+        </>
+      ) : (
+        pipes.length > 0 && (
+          <Tip content={pipes.length > 1 ? pipes.join(', ') : null}>
+            <a href={e.release?.url} target="_blank" rel="noopener noreferrer" className="flex min-w-0 hover:text-ink hover:underline">
+              <span className="truncate">{pipes[0]}</span>
+              {pipes.length > 1 && <span className="shrink-0">&nbsp;+{pipes.length - 1}</span>}
+            </a>
+          </Tip>
+        )
+      )}
+    </div>
+  );
+}
+
+/** A pull request update in the bell: its title (opens it in Azure DevOps), where it went, and its work items. */
+function PrRow({ event: e, lookup, onDismiss }) {
+  const items = (e.items || []).map((i) => lookup(i.id) || i);
+  return (
+    <li className="group/row flex gap-2 py-2.5">
+      <div className="min-w-0 flex-1">
+        <a href={e.pr.url} target="_blank" rel="noopener noreferrer" className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-snug font-medium text-ink hover:underline">
+          <span className="flex h-[1lh] shrink-0 items-center self-start">
+            <GitPullRequest size={13} className="text-ink-3" />
+          </span>
+          <Truncate lines={2} className="min-w-0">
+            {e.pr.title}
+          </Truncate>
+        </a>
+        <PrMeta event={e} className="mt-1 pl-[19px]" />
+        {items.map((item) => (
+          <ItemLink key={item.id} item={item} iconSize={9} className="mt-1 ml-[19px] max-w-[300px] text-[11.5px] text-ink-3 hover:text-ink" />
+        ))}
+      </div>
+      <div className="flex shrink-0 items-start gap-0.5">
+        <IconButton label="Dismiss" onClick={() => onDismiss([e])} className="size-7">
           <X size={14} />
         </IconButton>
       </div>
@@ -393,6 +496,13 @@ export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
                         </span>
                         <span className="text-[12.5px] font-medium text-ink">Reminder</span>
                       </>
+                    ) : PR_KINDS.has(g.kind) ? (
+                      <>
+                        <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-ok-soft text-ok">
+                          {g.kind === 'prCreated' ? <GitPullRequestCreate size={13} /> : g.kind === 'prMerged' ? <GitMerge size={13} /> : <Rocket size={13} />}
+                        </span>
+                        <Truncate className="min-w-0 text-[12.5px] font-medium text-ink">{prHeadline(g.kind, g.events)}</Truncate>
+                      </>
                     ) : (
                       <>
                         <Avatar person={g.by} size={22} ring={false} />
@@ -415,9 +525,9 @@ export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
                     )}
                   </div>
                   <ul className="mt-0.5 divide-y divide-line/60">
-                    {g.events.map((e) => (
-                      <FeedRow key={e.id} event={e} lookup={lookup} onDismiss={dismissEvents} />
-                    ))}
+                    {g.events.map((e) =>
+                      PR_KINDS.has(e.kind) ? <PrRow key={e.id} event={e} lookup={lookup} onDismiss={dismissEvents} /> : <FeedRow key={e.id} event={e} lookup={lookup} onDismiss={dismissEvents} />,
+                    )}
                   </ul>
                 </section>
               ))
@@ -467,10 +577,14 @@ const KIND_OPTIONS = [
   ['attachment', 'Attachments added to items assigned to you'],
   ['added', 'Anything added to or taken out of the sprint', 'Everyone on the team, any item'],
   ['commentSprint', 'Comments on other items in the sprint'],
+  ['prCreated', 'Pull requests you open', 'Including ones Claude opens for you', 'code'],
+  ['prMerged', 'Your pull requests merged', null, 'code'],
+  ['prDeployed', 'Your merged changes deployed', 'Each environment a release pipeline first puts them on', 'release'],
 ];
 
 export function FeedSettings() {
   const { config, team } = useApp();
+  const can = useCan();
   const qc = useQueryClient();
   const saveConfig = useSaveConfig();
   const checkNow = useCheckNow();
@@ -499,7 +613,7 @@ export function FeedSettings() {
             <span role="columnheader" className="pb-1.5 text-center">Feed</span>
             <span role="columnheader" className="pb-1.5 text-center">Notify</span>
           </div>
-          {KIND_OPTIONS.map(([k, label, detail]) => (
+          {KIND_OPTIONS.filter(([, , , needs]) => !needs || (can.dev && can.code && (needs !== 'release' || can.release))).map(([k, label, detail]) => (
             <div key={k} role="row" className="contents">
               <span role="cell" className="border-t border-line py-2 pr-2">
                 <span className="text-ink-2">{label}</span>

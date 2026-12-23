@@ -145,6 +145,9 @@ function describe(e, me) {
 }
 
 function describeLead(e, me) {
+  if (e.kind === 'prCreated') return [`Pull request opened into ${e.pr.target}`, `${e.pr.title}\nPR ${e.pr.id} in ${e.pr.repo}${e.draft ? ' (draft)' : ''}`];
+  if (e.kind === 'prMerged') return [`Merged into ${e.pr.target}`, `${e.pr.title}\nPR ${e.pr.id} in ${e.pr.repo}`];
+  if (e.kind === 'prDeployed') return [`Deployed to ${e.env}`, `${e.pr.title}\nPR ${e.pr.id} in ${e.pr.repo}`];
   const who = e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName);
   const { item } = e;
   const comments = commentsOf(e);
@@ -164,6 +167,12 @@ function describeLead(e, me) {
   return [`${who} added ${article(item.type)} ${item.type} to ${e.iteration.name}`, `#${item.id} ${item.title}\n${meta.filter(Boolean).join(' · ')}`];
 }
 
+/** The first two titles of a notification's events (a work item's, or a pull request's), and how many more. */
+function titlesOf(events) {
+  const titles = [...new Set(events.map((e) => e.pr?.title || e.item?.title).filter(Boolean))];
+  return `${titles.slice(0, 2).join(', ')}${titles.length > 2 ? `, +${titles.length - 2} more` : ''}`;
+}
+
 /** One notification for a check's new events. It stays up until dismissed; clicking brings this tab forward. */
 export function notifyEvents(events, me, onClick) {
   if (permission() !== 'granted' || !events.length) return;
@@ -171,6 +180,13 @@ export function notifyEvents(events, me, onClick) {
   let body;
   if (events.length === 1) {
     [title, body] = describe(events[0], me);
+  } else if (events.every((e) => e.kind === 'prDeployed' && e.env === events[0].env)) {
+    // One release carrying several of your pull requests.
+    title = `${events.length} pull requests deployed to ${events[0].env}`;
+    body = titlesOf(events);
+  } else if (events.every((e) => e.kind === 'prMerged' || e.kind === 'prCreated') && new Set(events.map((e) => e.kind)).size === 1) {
+    title = `${events.length} pull requests ${events[0].kind === 'prMerged' ? 'merged' : 'opened'}`;
+    body = titlesOf(events);
   } else {
     const count = (k) => events.filter((e) => (e.assignedYou ? 'assigned' : e.kind || 'added') === k).length;
     const parts = [
@@ -181,14 +197,17 @@ export function notifyEvents(events, me, onClick) {
       [count('attachment'), 'attachment', 'attachments'],
       [count('added'), 'item added', 'items added'],
       [count('removed'), 'item taken out', 'items taken out'],
+      [count('prCreated'), 'pull request opened', 'pull requests opened'],
+      [count('prMerged'), 'pull request merged', 'pull requests merged'],
+      [count('prDeployed'), 'deployment', 'deployments'],
     ].filter(([n]) => n);
     title =
       parts.length === 1 && count('added')
         ? `${events.length} items added to ${events[0].iteration.name}`
         : `${events.length} updates: ${parts.map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ')}`;
-    const people = [...new Set(events.map((e) => (e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName))))];
-    const titles = [...new Set(events.map((e) => e.item.title))];
-    body = `From ${people.slice(0, 3).join(', ')}${people.length > 3 ? ` and ${people.length - 3} more` : ''}\n${titles.slice(0, 2).join(', ')}${titles.length > 2 ? `, +${titles.length - 2} more` : ''}`;
+    // Deployments have no one behind them.
+    const people = [...new Set(events.filter((e) => e.by).map((e) => (e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName))))];
+    body = `${people.length ? `From ${people.slice(0, 3).join(', ')}${people.length > 3 ? ` and ${people.length - 3} more` : ''}\n` : ''}${titlesOf(events)}`;
   }
   const n = new Notification(title, { body, tag: 'sprint-desk-feed', renotify: true, requireInteraction: true });
   n.onclick = () => {

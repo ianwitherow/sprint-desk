@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, ChevronDown, GitBranch, GitCommitHorizontal, MessageSquare, NotebookPen, Paperclip, RefreshCw, Search, Sparkles, X } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, MessageSquare, NotebookPen, Paperclip, RefreshCw, Rocket, Search, Sparkles, X } from 'lucide-react';
 import { attachmentUrl, useCan, useFeed, usePushes, useWorklog } from '../lib/api.js';
 import { commentsOf, filesOf } from '../lib/notify.js';
 import { cx, dayLabel, displayName, load, save, timeAgo } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
-import { CommentText, KIND, kindOf, whoName } from './Feed.jsx';
+import { CommentText, KIND, PrMeta, kindOf, prHeadline, whoName } from './Feed.jsx';
 import { attachmentFile, previewClick } from './Preview.jsx';
 import { Push, groupPushes } from './PushFeed.jsx';
 import { NoteText, timeRange } from './WorkLog.jsx';
@@ -18,13 +18,14 @@ import { ItemHierarchy } from './SprintPane.jsx';
 
 export const STREAM_FILTERS = [
   ['push', 'Pushes', GitCommitHorizontal],
+  ['pr', 'Pull requests', GitPullRequest],
   ['added', 'Sprint', ArrowLeftRight],
   ['comment', 'Comments', MessageSquare],
   ['attachment', 'Files', Paperclip],
   ['work', 'Work log', NotebookPen],
 ];
-const STREAM_ON = { push: true, added: true, comment: true, attachment: true, work: true };
-export const STREAM_KIND = { added: 'added', removed: 'added', mention: 'comment', comment: 'comment', attachment: 'attachment' };
+const STREAM_ON = { push: true, pr: true, added: true, comment: true, attachment: true, work: true };
+export const STREAM_KIND = { added: 'added', removed: 'added', mention: 'comment', comment: 'comment', attachment: 'attachment', prCreated: 'pr', prMerged: 'pr', prDeployed: 'pr' };
 
 /** Which kinds show, shared by the card and the page (and kept between visits). */
 export function useStreamKinds() {
@@ -39,12 +40,13 @@ export function useStreamKinds() {
 }
 
 export function StreamChips({ shown, onToggle, counts, className }) {
-  // No Pushes chip without the Code scope (there would never be any), and no Work log without developer features.
+  // No Pushes or Pull requests chip without the Code scope (there would never be any), and no Work log without developer
+  // features.
   // The chip stays while the scope check is still out, so the row doesn't shift when it comes back.
   const { known, pushes, dev } = useCan();
   return (
     <div role="group" aria-label="Show" className={cx('flex flex-wrap gap-1.5', className)}>
-      {STREAM_FILTERS.filter(([k]) => (k !== 'push' || pushes || !known) && (k !== 'work' || dev)).map(([k, label, Icon]) => (
+      {STREAM_FILTERS.filter(([k]) => ((k !== 'push' && k !== 'pr') || pushes || !known) && (k !== 'work' || dev)).map(([k, label, Icon]) => (
         <button
           key={k}
           type="button"
@@ -94,8 +96,52 @@ function When({ at, full }) {
   );
 }
 
+/** One of your pull requests opened, merged (by whoever completed it), or deployed to an environment. */
+function PrUpdateRow({ event: e, full }) {
+  const { me } = useApp();
+  const merged = e.kind === 'prMerged';
+  // Opened and merged have someone behind them; deployments don't.
+  const who = e.kind !== 'prDeployed' && e.by;
+  const Icon = e.kind === 'prCreated' ? GitPullRequestCreate : merged ? GitMerge : Rocket;
+  return (
+    <li className="flex gap-3 py-3">
+      {who ? (
+        <Avatar person={e.by} size={30} ring={false} />
+      ) : (
+        <span className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-ok-soft text-ok">
+          <Icon size={15} />
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <Truncate className="text-[13px] font-medium text-ink">{who ? whoName(e, me) : prHeadline(e.kind, [e])}</Truncate>
+          <When at={e.at} full={full} />
+        </div>
+        <div className="flex min-w-0 items-baseline gap-1.5 text-[12.5px]">
+          <span className="flex h-[1lh] shrink-0 items-center self-start">
+            <GitPullRequest size={13} className="text-ink-3" />
+          </span>
+          <span className="shrink-0 text-ink-3">{who ? (merged ? 'Merged' : 'Opened') : 'Your pull request'}</span>
+          <Truncate as="a" href={e.pr.url} target="_blank" rel="noopener noreferrer" className="min-w-0 text-ink-2 hover:text-ink hover:underline">
+            {e.pr.title}
+          </Truncate>
+        </div>
+        <PrMeta event={e} />
+        {(e.items || []).map((item) => (
+          <ItemLink key={item.id} item={item} iconSize={9} className="max-w-full text-[11.5px] text-ink-3 hover:text-ink" />
+        ))}
+      </div>
+    </li>
+  );
+}
+
 /** A sprint change, comment or attachment from the bell's feed, with whatever squashed into it. */
 export function UpdateRow({ event: e, full = false }) {
+  if (e.pr) return <PrUpdateRow event={e} full={full} />;
+  return <ItemUpdateRow event={e} full={full} />;
+}
+
+function ItemUpdateRow({ event: e, full }) {
   const { me } = useApp();
   const kind = kindOf(e);
   const Icon = KIND[kind].icon;
@@ -243,7 +289,7 @@ function useRows({ repo, lookup, shown }) {
         key: `u:${e.id}`,
         e,
         who: { key: pkey(e.by), name: e.mine || isMine(me, e.by) ? 'You' : displayName(e.by?.displayName), person: e.by },
-        text: [e.by?.displayName, e.item?.title, e.item?.id, ...commentsOf(e).map((c) => c.text), ...filesOf(e).map((f) => f.name)].join(' '),
+        text: [e.by?.displayName, e.item?.title, e.item?.id, e.pr?.title, e.pr && `PR ${e.pr.id}`, e.pr?.repo, e.env, ...commentsOf(e).map((c) => c.text), ...filesOf(e).map((f) => f.name)].join(' '),
       });
     }
     for (const r of workStream(worklog, lookup)) {

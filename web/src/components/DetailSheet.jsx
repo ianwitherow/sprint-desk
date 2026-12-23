@@ -581,6 +581,8 @@ function Body({ item, onOpen }) {
 /** "Back to #12 Title", for the card's Back and Forward. */
 const trailLabel = (verb, id, title) => `${verb} #${id}${title ? ` ${title.length > 60 ? `${title.slice(0, 60)}...` : title}` : ''}`;
 
+const SHEET_SPRING = { type: 'spring', stiffness: 420, damping: 38 };
+
 export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) {
   const q = useWorkItem(id);
   const item = q.data;
@@ -595,28 +597,31 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
   // A phone gets the item full screen, rising from the bottom, with just the nearest parent in its header.
   const mobile = useIsMobile();
   const ancestors = mobile ? item?.ancestors.slice(-1) : item?.ancestors;
+  // Full screen and back: the panel's box grows or shrinks (a layout animation, which scales it), while what's inside
+  // (the header's two ends, the item) only slides to its new place at its new size, so nothing is stretched or shows the
+  // full-screen margins squeezed into the card. Corners and shadow ease with it.
+  const whole = full || mobile;
+  const frame = { borderRadius: whole ? 0 : 16, boxShadow: `0 24px 80px -12px rgba(0,0,0,${whole ? 0 : 0.45})` };
   return (
     <AnimatePresence>
       {id && (
         <motion.aside
           key="sheet"
-          initial={mobile ? { y: 40, opacity: 0 } : { x: 40, opacity: 0 }}
-          animate={mobile ? { y: 0, opacity: 1 } : { x: 0, opacity: 1 }}
+          initial={mobile ? { y: 40, opacity: 0, ...frame } : { x: 40, opacity: 0, ...frame }}
+          animate={mobile ? { y: 0, opacity: 1, ...frame } : { x: 0, opacity: 1, ...frame }}
           exit={mobile ? { y: 40, opacity: 0 } : { x: 40, opacity: 0 }}
-          transition={{ type: 'spring', stiffness: 420, damping: 38 }}
+          transition={SHEET_SPRING}
           aria-label="Work item details"
           layout
           className={cx(
             'paper fixed z-40 flex flex-col overflow-hidden border-line-strong bg-panel',
-            full || mobile
-              ? 'inset-0 rounded-none border-0 pt-[env(safe-area-inset-top)]'
-              : 'top-[64px] right-3 bottom-3 w-[min(760px,calc(100vw-24px))] rounded-2xl border shadow-[0_24px_80px_-12px_rgba(0,0,0,0.45)]',
+            whole ? 'inset-0 border-0 pt-[env(safe-area-inset-top)]' : 'top-[64px] right-3 bottom-3 w-[min(760px,calc(100vw-24px))] border',
           )}
         >
           <div className="flex items-center gap-2 border-b border-line bg-panel/95 px-4 py-2.5 backdrop-blur max-md:gap-1 max-md:pr-2 max-md:pl-3">
             {/* Only once you've opened more than one item from here. */}
             {trail && (
-              <span className="-ml-1.5 flex shrink-0 items-center">
+              <motion.span layout="position" transition={SHEET_SPRING} className="-ml-1.5 flex shrink-0 items-center">
                 <IconButton label={trail.back ? trailLabel('Back to', trail.back, trail.titleOf(trail.back)) : 'Back'} onClick={() => trail.go(-1)} disabled={!trail.back} className="disabled:pointer-events-none disabled:opacity-35">
                   <ArrowLeft size={15} />
                 </IconButton>
@@ -624,9 +629,9 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
                   <ArrowRight size={15} />
                 </IconButton>
                 <span className="mx-1 h-5 w-px bg-line" />
-              </span>
+              </motion.span>
             )}
-            <nav aria-label="Parents" className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[12.5px]">
+            <motion.nav layout="position" transition={SHEET_SPRING} aria-label="Parents" className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[12.5px]">
               {ancestors?.map((a, i) => (
                 <span key={a.id} className="flex min-w-0 items-center gap-1">
                   {i > 0 && <ChevronRight size={13} className="shrink-0 text-ink-3" />}
@@ -646,7 +651,8 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
                   </ItemContextMenu>
                 </span>
               ))}
-            </nav>
+            </motion.nav>
+            <motion.span layout="position" transition={SHEET_SPRING} className="flex shrink-0 items-center gap-2 max-md:gap-1">
             <IconButton label="Refresh" onClick={() => q.refetch()} disabled={q.isFetching}>
               <RefreshCw size={15} className={cx(q.isFetching && 'animate-spin')} />
             </IconButton>
@@ -684,8 +690,9 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
             <IconButton label="Close (Esc)" onClick={onClose} className="max-md:size-10">
               <X size={mobile ? 20 : 17} />
             </IconButton>
+            </motion.span>
           </div>
-          <div className={cx('paper-scroll min-h-0 flex-1 overflow-y-auto pt-6 pb-16 max-md:px-4 max-md:pt-5 max-md:pb-[calc(48px+env(safe-area-inset-bottom))]', full ? 'px-[max(28px,calc((100vw-960px)/2))]' : 'px-7')}>
+          <motion.div layoutScroll className={cx('paper-scroll min-h-0 flex-1 overflow-y-auto pt-6 pb-16 max-md:px-4 max-md:pt-5 max-md:pb-[calc(48px+env(safe-area-inset-bottom))]', full ? 'px-[max(28px,calc((100vw-960px)/2))]' : 'px-7')}>
             {q.isLoading ? (
               <div className="space-y-4">
                 <Skeleton className="h-4 w-32" />
@@ -696,11 +703,11 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
             ) : q.isError ? (
               <Empty title={`Couldn't load #${id}`}>{q.error.message}</Empty>
             ) : (
-              <motion.div key={item.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
+              <motion.div key={item.id} layout="position" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, layout: SHEET_SPRING }}>
                 <Body item={item} onOpen={onOpen} />
               </motion.div>
             )}
-          </div>
+          </motion.div>
         </motion.aside>
       )}
     </AnimatePresence>

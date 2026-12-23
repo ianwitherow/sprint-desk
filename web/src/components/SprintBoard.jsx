@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { useSetState } from '../lib/api.js';
 import { cx, load, save } from '../lib/util.js';
+import { opensItem } from '../lib/newTab.js';
 import { childrenMap, groupKey, groupNodeOf, inScope, isDone, isParked, readyToClose, typeColor } from '../lib/workitems.js';
 import { columnColor, columnIndex, targetState, workflowColumns } from '../lib/workflow.js';
 import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
@@ -84,6 +85,7 @@ function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
     <div
       draggable
       onDragStart={(e) => dragItem(e, item.id, 'board')}
+      {...opensItem(item.id)}
       onClick={() => onOpen(item.id)}
       // A very faint wash of the type's color, so stories, tasks and bugs read apart at a glance.
       style={{ background: `color-mix(in srgb, ${typeColor(types, item.type)} 4%, var(--raised))` }}

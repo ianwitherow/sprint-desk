@@ -4,6 +4,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { ArrowUpDown, CalendarCheck, CalendarDays, Check, ChevronRight, GitBranch, List, ListTree, PanelRightClose, RefreshCw } from 'lucide-react';
 import { useSprint } from '../lib/api.js';
 import { cx, displayName, fmtDate, load, save } from '../lib/util.js';
+import { opensItem } from '../lib/newTab.js';
 import { isDone, readyToClose, sprintStats, stateInfo, visibleRows } from '../lib/workitems.js';
 import { columnColor, columnIndex, workflowColumns } from '../lib/workflow.js';
 import { isDragFrom, readDrag } from './FocusTray.jsx';
@@ -126,7 +127,7 @@ function GroupHeading({ group, sort, folded, onFold, onOpen }) {
       </button>
       {group.item ? (
         <ItemContextMenu item={group.item}>
-          <button type="button" onClick={() => onOpen(group.item.id)} className="flex min-w-0 items-center gap-1.5 rounded-md hover:text-ink hover:underline">
+          <button type="button" {...opensItem(group.item.id)} onClick={() => onOpen(group.item.id)} className="flex min-w-0 items-center gap-1.5 rounded-md hover:text-ink hover:underline">
             {label}
           </button>
         </ItemContextMenu>
@@ -245,6 +246,7 @@ export function Lineage({ item, byId, onOpen }) {
           key={i.id}
           type="button"
           // The tooltip is portaled, but React still bubbles its clicks to the row underneath; stop here.
+          {...opensItem(i.id)}
           onClick={(e) => (e.stopPropagation(), onOpen(i.id))}
           // On the baseline, with the icon centred on the first line: the item's own title wraps (its full title, for a
           // row or card that cuts it off); the parents above it truncate.
@@ -295,6 +297,7 @@ export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onTogg
         aria-expanded={hasKids ? open : undefined}
         draggable={item.inSprint}
         onDragStart={(e) => onDragRow(e, item)}
+        {...opensItem(item.id)}
         onClick={() => onOpen(item.id)}
         data-lit={lit || undefined}
         className={cx('flex h-8 cursor-pointer items-center gap-1.5 rounded-md pr-2 transition-colors duration-300', lit ? 'bg-accent-soft/60' : 'hover:bg-sunken')}

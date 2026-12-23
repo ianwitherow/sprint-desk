@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, Eye, EyeOff, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, ListTree, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useAttach, useWorkItem } from '../lib/api.js';
 import { branchName, cx, displayName, fmtSize, load, sanitize, save, timeAgo } from '../lib/util.js';
+import { openInNewTab, opensItem } from '../lib/newTab.js';
 import { isDone } from '../lib/workitems.js';
 import { Avatar, Button, CopyId, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { attachmentFile, fileIcon, imageFile, openPreview, previewClick } from './Preview.jsx';
@@ -506,7 +507,7 @@ function Body({ item, onOpen }) {
             {shownKids.map((c) => (
               <ItemContextMenu key={c.id} item={c}>
               <li className="grid grid-cols-[minmax(0,1fr)_150px_24px] items-center gap-3 bg-raised pr-3 text-[13px] hover:bg-hover">
-                <button type="button" onClick={() => onOpen(c.id)} className="grid min-w-0 grid-cols-[22px_64px_minmax(0,1fr)] items-center gap-3 py-2 pl-3 text-left">
+                <button type="button" {...opensItem(c.id)} onClick={() => onOpen(c.id)} className="grid min-w-0 grid-cols-[22px_64px_minmax(0,1fr)] items-center gap-3 py-2 pl-3 text-left">
                   <TypeIcon type={c.type} size={11} />
                   <span className="wi-id font-mono text-[11.5px] text-ink-2">{c.id}</span>
                   <Truncate className="">{c.title}</Truncate>
@@ -602,6 +603,7 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
                       type="button"
                       draggable
                       onDragStart={(e) => dragItem(e, a.id, 'link')}
+                      {...opensItem(a.id)}
                       onClick={() => onOpen(a.id)}
                       className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ink-2 hover:bg-hover hover:text-ink"
                     >
@@ -639,7 +641,7 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
                 <IconButton label={full ? 'Exit full screen (f)' : 'Full screen (f)'} onClick={onToggleFull}>
                   {full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
                 </IconButton>
-                <IconButton label="Open in a new tab" onClick={() => window.open(`/?full#item=${id}`, '_blank', 'noopener')}>
+                <IconButton label="Open in a new tab" onClick={() => openInNewTab(id)}>
                   <SquareArrowOutUpRight size={15} />
                 </IconButton>
                 <span className="mx-1 h-5 w-px bg-line" />

@@ -5,6 +5,7 @@ import { Command, defaultFilter } from 'cmdk';
 import { ArrowUpRight, CalendarDays, FolderGit2, Hash, Layers, Search, SlidersHorizontal, Star } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS } from '../lib/api.js';
 import { cx, fmtDate, nameFormatter, timeAgo } from '../lib/util.js';
+import { opensItem } from '../lib/newTab.js';
 import { dragItem } from '../lib/drag.js';
 import { StateDot, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
@@ -96,7 +97,7 @@ function Where({ item, chain }) {
 function WorkItem({ item, chain, value, keywords, onSelect, onDragOut, children }) {
   return (
     <ItemContextMenu item={item}>
-      <Item value={value} keywords={keywords} onSelect={onSelect} draggable onDragStart={(e) => (dragItem(e, item.id, 'link'), setTimeout(onDragOut, 0))}>
+      <Item value={value} keywords={keywords} onSelect={onSelect} {...opensItem(item.id)} draggable onDragStart={(e) => (dragItem(e, item.id, 'link'), setTimeout(onDragOut, 0))}>
         <Tip content={<Where item={item} chain={chain} />} side="right">
           <span className="flex min-w-0 flex-1 items-center gap-3">{children}</span>
         </Tip>
@@ -248,7 +249,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
               <Command.Empty>Nothing found.</Command.Empty>
               {idMatch && (
                 <Command.Group heading="Go to">
-                  <Item value={`goto-${idMatch[1]}`} keywords={[search]} onSelect={run(() => onOpenItem(Number(idMatch[1])))}>
+                  <Item value={`goto-${idMatch[1]}`} keywords={[search]} {...opensItem(Number(idMatch[1]))} onSelect={run(() => onOpenItem(Number(idMatch[1])))}>
                     <ArrowUpRight size={15} className="text-accent-text" />
                     Open work item <span className="wi-id font-mono">#{idMatch[1]}</span>
                   </Item>

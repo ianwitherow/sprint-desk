@@ -8,6 +8,7 @@ import { STREAM_KIND, StreamChips, UpdateRow, WorkRow, useStreamKinds, workStrea
 import { kindOf } from './Feed.jsx';
 import { fmtElapsed, fmtHM, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
 import { cx, displayName, firstName, fmtDate, load, save, timeAgo } from '../lib/util.js';
+import { opensItem } from '../lib/newTab.js';
 import { isDone, readyToClose, stateInfo } from '../lib/workitems.js';
 import { columnColor, columnIndex, finishLabel, finishState, startFor, targetState, workflowColumns } from '../lib/workflow.js';
 import { buildCards } from './SprintBoard.jsx';
@@ -935,7 +936,7 @@ function StateBars({ cards }) {
             </span>
           }
         >
-          <button type="button" {...dragProps(c.item.id)} aria-label={`#${c.item.id} ${c.item.title}, ${c.item.state}`} onClick={() => openItem?.(c.item.id)} className="h-1.5 w-8 rounded-full" style={{ background: stateInfo(types, c.item).color }} />
+          <button type="button" {...dragProps(c.item.id)} {...opensItem(c.item.id)} aria-label={`#${c.item.id} ${c.item.title}, ${c.item.state}`} onClick={() => openItem?.(c.item.id)} className="h-1.5 w-8 rounded-full" style={{ background: stateInfo(types, c.item).color }} />
         </Tip>
       ))}
     </div>

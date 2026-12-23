@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowUpToLine, CircleSlash, Crosshair, Hourglass, X } from 'lucide-react';
 import { fmtHM, fmtHours, itemKey } from '../lib/time.js';
 import { cx } from '../lib/util.js';
+import { opensItem } from '../lib/newTab.js';
 import { IconButton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerButton } from './Time.jsx';
@@ -59,6 +60,7 @@ function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine, lane = 'next'
       <div
         draggable
         onDragStart={(e) => dragItem(e, entry.id, lane)}
+        {...opensItem(entry.id)}
         onClick={(e) => !e.target.closest('button') && onOpen(entry.id)}
         className={cx(
           'group flex h-7 max-w-[260px] cursor-pointer items-center gap-1.5 rounded-full border bg-raised pr-1 pl-1.5 text-[12px]',

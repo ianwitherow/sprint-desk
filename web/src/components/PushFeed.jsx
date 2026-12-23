@@ -2,6 +2,7 @@ import { Fragment, forwardRef, memo, useMemo, useRef, useState } from 'react';
 import { CalendarDays, GitBranch, PanelRightClose, PanelRightOpen, Radio, RefreshCw, Search, X } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS, repoSet, usePushes } from '../lib/api.js';
 import { cx, dayLabel, displayName, load, save, splitRefs, timeAgo } from '../lib/util.js';
+import { opensItem } from '../lib/newTab.js';
 import { isMine } from '../lib/workitems.js';
 import { Avatar, Chip, Empty, IconButton, Skeleton, Tip, Truncate, useApp } from './ui.jsx';
 import { RepoPicker } from './RepoPicker.jsx';
@@ -36,6 +37,7 @@ export function RefText({ text, onOpen }) {
       <button
         key={i}
         type="button"
+        {...opensItem(part.id)}
         onClick={() => onOpen(part.id)}
         className={cx('font-semibold text-accent-text hover:underline', sprintIds.has(part.id) && 'rounded bg-accent-soft px-1')}
       >

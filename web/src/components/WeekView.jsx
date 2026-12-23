@@ -8,6 +8,7 @@ import {
   useWeek, useWeeks, weekLabel, weekOf,
 } from '../lib/time.js';
 import { cx, load, save } from '../lib/util.js';
+import { opensItem } from '../lib/newTab.js';
 import { record } from '../lib/undo.js';
 import { useDebounced, useFind } from '../lib/api.js';
 import { isMine, stateInfo } from '../lib/workitems.js';
@@ -585,6 +586,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
                       <Truncate
                         as="button"
                         type="button"
+                        {...opensItem(id)}
                         onClick={() => id && onOpen(id)}
                         className={cx('min-w-0 text-left text-[13px] text-ink', id && 'hover:underline')}
                       >

@@ -18,6 +18,7 @@ import { TREE_COLUMNS, TreeColumnsMenu, TreeTopMenu } from './TreeHeader.jsx';
 import { treeHover } from './SprintPane.jsx';
 import { useIsMobile } from '../lib/media.js';
 import { useStable } from '../lib/stable.js';
+import { opensItem } from '../lib/newTab.js';
 
 const INDENT = 22;
 // A phone's rows step in less per level, so deep items keep room for their titles.
@@ -189,6 +190,7 @@ function AwayList({ items, total, where, onOpen }) {
         <button
           key={i.id}
           type="button"
+          {...opensItem(i.id)}
           onClick={(e) => (e.stopPropagation(), onOpen(i.id))}
           className="flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left hover:bg-hover"
         >
@@ -335,6 +337,7 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
       aria-expanded={hasKids ? open : undefined}
       aria-selected={selected || checked}
       data-id={item.id}
+      {...opensItem(item.id, { ctrl: !onCheck })}
       draggable
       onMouseEnter={() => treeHover.enter(item.id)}
       onMouseLeave={treeHover.leave}
@@ -492,6 +495,7 @@ const MobileRow = memo(function MobileRow({ row, selected, flash, onSelect, onOp
         aria-expanded={hasKids ? open : undefined}
         aria-selected={selected}
         data-id={item.id}
+        {...opensItem(item.id)}
         onClick={(e) => {
           if (e.target.closest('a,button')) return;
           onSelect(item.id);

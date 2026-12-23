@@ -5,6 +5,9 @@ import { Toaster, toast } from 'sonner';
 import { App } from './App.jsx';
 import './index.css';
 import { redoAction, undoAction } from './lib/undo.js';
+import { installNewTabLinks } from './lib/newTab.js';
+
+installNewTabLinks();
 
 // Ctrl+Z (Cmd+Z) undoes the newest action and Ctrl+Shift+Z or Ctrl+Y redoes, unless focus is in a text field.
 document.addEventListener('keydown', (e) => {

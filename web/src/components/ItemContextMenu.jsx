@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
 import * as CM from '@radix-ui/react-context-menu';
-import { CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Flag, Gauge, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Square, SquareParking, Tag, Trash2, User, X } from 'lucide-react';
+import { CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Flag, Gauge, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Square, SquareArrowOutUpRight, SquareParking, Tag, Trash2, User, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { useChangeState, useIterations, useSetAssignee, useSetIteration } from '../lib/api.js';
 import { itemKey, useAddRow, useCopyRows, useWeek, weekOf } from '../lib/time.js';
 import { branchName, cx, displayName } from '../lib/util.js';
+import { openInNewTab } from '../lib/newTab.js';
 import { stateInfo } from '../lib/workitems.js';
 import { menuStates, parkState, startState } from '../lib/workflow.js';
 import { useTimerControl } from './Time.jsx';
@@ -371,6 +372,9 @@ function MenuBody({ item, app, origin }) {
       </CM.Label>
       <Item icon={PanelRight} onSelect={() => openItem(item.id)}>
         Open
+      </Item>
+      <Item icon={SquareArrowOutUpRight} onSelect={() => openInNewTab(item.id)}>
+        Open in new tab
       </Item>
       {item.url && (
         <Item icon={ExternalLink} onSelect={() => window.open(item.url, '_blank', 'noopener')}>

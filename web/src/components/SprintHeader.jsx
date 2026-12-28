@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { motion } from 'motion/react';
-import { cx, fmtDate, sprintUrl, backlogUrl } from '../lib/util.js';
+import { cx, fmtDate, plural, sprintUrl, backlogUrl } from '../lib/util.js';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { IconButton, Skeleton, Tip, useApp } from './ui.jsx';
 import { ColumnMenu } from './ItemContextMenu.jsx';
@@ -111,7 +111,7 @@ function SprintLineBar({ iteration, stats, scopeLabel }) {
   for (const [state, n] of Object.entries(stats.other || {})) counts.push(`${n} ${state.toLowerCase()}`);
   const tip = [
     `${scopeLabel ? `${scopeLabel}: ` : ''}${counts.join(' · ') || 'nothing yet'}`,
-    stats.remaining > 0 ? `${stats.remaining} hrs remaining` : null,
+    stats.remaining > 0 ? `${plural(stats.remaining, 'hr')} remaining` : null,
     points ? `${points.done} of ${points.total} points done` : null,
     iteration.timeFrame === 'current' ? paceText(pace) : `${Math.round(pace.donePct)}% done`,
   ]
@@ -136,7 +136,7 @@ function SprintLineBar({ iteration, stats, scopeLabel }) {
       {iteration.timeFrame === 'current' ? (
         <Tip content={paceText(pace)}>
           <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] whitespace-nowrap text-ink-2 max-md:ml-auto">
-            <span className={pace.ahead ? 'text-ok' : 'text-warn'}>●</span>
+            <span className={cx('size-1.5 shrink-0 rounded-full', pace.ahead ? 'bg-ok' : 'bg-warn')} />
             {left} workday{left === 1 ? '' : 's'} left
           </span>
         </Tip>
@@ -192,7 +192,7 @@ function Timeline({ iteration, stats, scopeLabel, collapsed }) {
         )}
         {iteration.timeFrame === 'current' && (
           <span className="ml-auto flex items-center gap-1.5">
-            <span className={ahead ? 'text-ok' : 'text-warn'}>●</span>
+            <span className={cx('size-1.5 shrink-0 rounded-full', ahead ? 'bg-ok' : 'bg-warn')} />
             {Math.round(donePct)}% done, {Math.round(elapsedPct)}% of workdays used · {workdaysLeft} workday{workdaysLeft === 1 ? '' : 's'} left
           </span>
         )}

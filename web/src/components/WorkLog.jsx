@@ -594,7 +594,7 @@ const atTime = (d, hhmm) => {
   return d;
 };
 /** "In 30 minutes", "In an hour", "In 2 hours". */
-export const soonLabel = (mins) => (mins < 60 ? `In ${mins} minutes` : mins === 60 ? 'In an hour' : `In ${mins / 60} hours`);
+export const soonLabel = (mins) => (mins < 60 ? `In ${mins === 1 ? 'a minute' : `${mins} minutes`}` : mins === 60 ? 'In an hour' : `In ${mins / 60} hours`);
 
 /** "Today 3:00 PM", "Tomorrow 9:00 AM", "Monday 9:00 AM" within the week, else "Dec 28, 9:00 AM". */
 export function remindLabel(iso) {

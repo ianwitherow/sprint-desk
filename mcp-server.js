@@ -372,7 +372,7 @@ server.registerTool(
         const m = p.movement;
         if (m?.kind === 'created') out.push(`  (new branch at ${m.head.id.slice(0, 8)} ${m.head.message.split('\n')[0]})`);
         else if (m && m.kind !== 'same') {
-          out.push(`  (no new commits: branch moved +${m.ahead}/-${m.behind}, ${m.files} files; now includes:)`);
+          out.push(`  (no new commits: branch moved +${m.ahead}/-${m.behind}, ${m.files} file${m.files === 1 ? '' : 's'}; now includes:)`);
           for (const c of m.commits.slice(0, 10)) out.push(`    ${c.id.slice(0, 8)} ${c.message.split('\n')[0]}`);
         }
       }
@@ -436,7 +436,7 @@ function renderStatus(s) {
 
   const remaining = live.filter((i) => i.category !== 'done').reduce((a, i) => a + (i.remainingWork || 0), 0);
   out.push('', '## Progress');
-  out.push(`${live.length - 1} items under this ${root.type}: ${count('done')} done, ${count('doing')} in progress, ${count('todo')} not started${remaining ? `, ${remaining}h remaining` : ''}.`);
+  out.push(`${live.length - 1} item${live.length === 2 ? '' : 's'} under this ${root.type}: ${count('done')} done, ${count('doing')} in progress, ${count('todo')} not started${remaining ? `, ${remaining}h remaining` : ''}.`);
   const byType = {};
   for (const i of live) if (i.id !== root.id) (byType[i.type] ||= { done: 0, total: 0 }), byType[i.type].total++, i.category === 'done' && byType[i.type].done++;
   out.push(Object.entries(byType).map(([t, v]) => `${t}: ${v.done}/${v.total} done`).join(' | '));

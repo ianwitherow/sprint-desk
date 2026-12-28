@@ -262,3 +262,6 @@ export function save(key, value) {
     localStorage.setItem('sd:' + key, JSON.stringify(value));
   } catch {}
 }
+
+/** "1 week", "3 weeks": the count and the word, singular for exactly one. */
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

@@ -258,7 +258,7 @@ export const PushFeed = memo(function PushFeed({ repos, repo, onRepo, config, on
         </div>
         <div className="flex min-w-0 items-center gap-2">
           {repos ? <RepoPicker repos={repos} value={repo} onChange={onRepo} config={config} /> : <Skeleton className="h-8 w-48" />}
-          {q.data?.repo?.all && <span className="ml-auto shrink-0 text-[12px] text-ink-3">{q.data.repo.count} repos</span>}
+          {q.data?.repo?.all && <span className="ml-auto shrink-0 text-[12px] text-ink-3">{plural(q.data.repo.count, 'repo')}</span>}
         </div>
         <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">

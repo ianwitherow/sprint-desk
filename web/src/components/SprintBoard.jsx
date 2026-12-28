@@ -125,7 +125,7 @@ function Card({ card, byId, columns, col, onOpen, onMove, showOwner, ready }) {
         ) : (
           card.progress && (
             <span className="font-mono text-[11px] text-ink-3">
-              {card.progress.done}/{card.progress.total} tasks
+              {card.progress.done}/{card.progress.total} {card.progress.total === 1 ? 'task' : 'tasks'}
             </span>
           )
         )}

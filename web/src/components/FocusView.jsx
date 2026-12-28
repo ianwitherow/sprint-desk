@@ -7,7 +7,7 @@ import { useCan, useChangeState, useFeed, usePushes, useWorklog } from '../lib/a
 import { STREAM_KIND, StreamChips, UpdateRow, WorkRow, useStreamKinds, workStream } from './Activity.jsx';
 import { kindOf } from './Feed.jsx';
 import { fmtElapsed, fmtHM, fmtHours, itemKey, slotOf, useEntries, useNow, weekOf } from '../lib/time.js';
-import { cx, displayName, firstName, fmtDate, load, save, timeAgo } from '../lib/util.js';
+import { cx, displayName, firstName, fmtDate, load, plural, save, timeAgo } from '../lib/util.js';
 import { opensItem } from '../lib/newTab.js';
 import { isDone, readyToClose, stateInfo } from '../lib/workitems.js';
 import { columnColor, columnIndex, finishLabel, finishState, startFor, targetState, workflowColumns } from '../lib/workflow.js';
@@ -1040,7 +1040,7 @@ function SprintRing({ iteration, columns, counts, loading, failed }) {
           </svg>
           <div className="-mt-[118px] mb-[62px] text-center">
             <div className="font-display text-[44px] leading-none font-medium text-ink">{w.left}</div>
-            <div className="mt-1 text-[11.5px] text-ink-3">workdays left</div>
+            <div className="mt-1 text-[11.5px] text-ink-3">{w.left === 1 ? 'workday' : 'workdays'} left</div>
           </div>
           <div className="text-[14px] font-semibold text-ink">
             <SprintLink team={team} iteration={iteration} />
@@ -1048,7 +1048,7 @@ function SprintRing({ iteration, columns, counts, loading, failed }) {
           <div className="text-[12px] text-ink-3">
             {/* Only without a current sprint is this one not under way; say so rather than count its days. */}
             {iteration.timeFrame === 'future'
-              ? `Starts ${fmtDate(iteration.startDate)} · ${w.total} workdays`
+              ? `Starts ${fmtDate(iteration.startDate)} · ${plural(w.total, 'workday')}`
               : iteration.timeFrame === 'past'
                 ? `Ended ${fmtDate(iteration.finishDate)}`
                 : `Day ${Math.min(w.done + 1, w.total)} of ${w.total} · ${fmtDate(iteration.startDate)} - ${fmtDate(iteration.finishDate)}`}

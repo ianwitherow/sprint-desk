@@ -5,7 +5,7 @@ import { PriorityMark } from './Priority.jsx';
 import { PointsMark } from './Points.jsx';
 import { ReadyMark } from './ReadyMark.jsx';
 import { SessionBadge } from './Sessions.jsx';
-import { cx, displayName, fmtDate, load, save } from '../lib/util.js';
+import { cx, displayName, fmtDate } from '../lib/util.js';
 import { TREE_TOPS, isDone, isMine } from '../lib/workitems.js';
 import { Segmented } from './BranchSettings.jsx';
 import { NewMark } from './Feed.jsx';
@@ -14,7 +14,7 @@ import { NotesMark } from './WorkLog.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { StateMenu } from './StateMenu.jsx';
 import { AddChild } from './AddChild.jsx';
-import { TREE_COLUMNS, TreeColumnsMenu, TreeTopMenu } from './TreeHeader.jsx';
+import { TREE_COLUMNS, TreeColumnsMenu, TreeTopMenu, useTreeColumns } from './TreeHeader.jsx';
 import { treeHover } from './SprintPane.jsx';
 import { useIsMobile } from '../lib/media.js';
 import { useStable } from '../lib/stable.js';
@@ -26,7 +26,6 @@ const MOBILE_INDENT = 14;
 const ORDER_W = 56;
 // The Assigned column fits the names setting (Settings > Appearance): an avatar, or a first or full name.
 const NAME_W = { initials: '36px', first: '104px', full: '150px' };
-const DEFAULT_COLUMNS = Object.fromEntries(TREE_COLUMNS.map((c) => [c.id, c.on]));
 // A phone's rows carry their state and assignee themselves, so the header is just the work item column.
 const MOBILE_COLUMNS = Object.fromEntries(TREE_COLUMNS.map((c) => [c.id, false]));
 
@@ -612,8 +611,7 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
   const mobile = useIsMobile();
   const hasRows = rows.length > 0;
   // Columns (the header's Columns menu), remembered. Drive only shows when something shown has Google Drive files.
-  const [picked, setPicked] = useState(() => ({ ...DEFAULT_COLUMNS, ...load('treeColumns', {}) }));
-  const pick = (v) => (setPicked(v), save('treeColumns', v));
+  const [picked, pick] = useTreeColumns();
   const anyDrive = rows.some((r) => r.item.driveLinks?.length);
   // Iteration only in the Backlog and Everything: a sprint's items are all in that sprint.
   const unscheduled = iteration?.timeFrame === 'backlog' || iteration?.timeFrame === 'everything';

@@ -1,7 +1,7 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronDown, Columns3, ListFilter, Plus, Search, X } from 'lucide-react';
-import { cx } from '../lib/util.js';
+import { cx, load, save } from '../lib/util.js';
 import { TREE_TOPS } from '../lib/workitems.js';
 import { IconButton, Tip, useApp } from './ui.jsx';
 
@@ -303,6 +303,21 @@ export const TREE_COLUMNS = [
   { id: 'state', label: 'State', on: true },
   { id: 'assigned', label: 'Assigned to', on: true },
 ];
+
+const COLUMNS_EVENT = 'sprintdesk:tree-columns';
+const readColumns = () => ({ ...Object.fromEntries(TREE_COLUMNS.map((c) => [c.id, c.on])), ...load('treeColumns', {}) });
+
+/** The Tree's chosen columns, remembered: [picked, pick]. Shared, so the sprint pane numbers its items while Order is on. */
+export function useTreeColumns() {
+  const [picked, setPicked] = useState(readColumns);
+  useEffect(() => {
+    const on = () => setPicked(readColumns());
+    window.addEventListener(COLUMNS_EVENT, on);
+    return () => window.removeEventListener(COLUMNS_EVENT, on);
+  }, []);
+  const pick = (v) => (save('treeColumns', v), window.dispatchEvent(new Event(COLUMNS_EVENT)));
+  return [picked, pick];
+}
 
 /**
  * The Tree header's Columns button: a check per column. `hints` add a note on the right of a row ("None here");

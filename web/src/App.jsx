@@ -18,6 +18,7 @@ import { SprintHeader, SprintHeaderSkeleton, SprintLine } from './components/Spr
 import { TreeFilterBar } from './components/TreeHeader.jsx';
 import { SprintToolbar, SprintTree } from './components/SprintTree.jsx';
 import { PushFeed, PushRail } from './components/PushFeed.jsx';
+import { PaneResizer } from './components/PaneResizer.jsx';
 import { DetailSheet } from './components/DetailSheet.jsx';
 import { CommandPalette } from './components/CommandPalette.jsx';
 import { SettingsDialog } from './components/SettingsDialog.jsx';
@@ -893,6 +894,10 @@ export function App() {
   const toggleTreeDesk = () => setTreeDesk((v) => (save('treeDesk', !v), !v));
   const deskCount = (shownFocus?.now?.length || 0) + (shownFocus?.next?.length || 0);
   const [pushesCollapsed, setPushesCollapsed] = useState(() => load('pushesCollapsed', false));
+  // How much wider than usual the side pane is, per view (dragged at the gap between it and the sprint).
+  const mainRef = useRef(null);
+  const [paneExtra, setPaneExtra] = useState(() => load('paneExtra', {}));
+  const changePaneExtra = (v) => setPaneExtra((p) => (save('paneExtra', { ...p, [view]: v }), { ...p, [view]: v }));
   const togglePushes = () => {
     save('pushesSeen', new Date().toISOString());
     setPushesCollapsed((c) => (save('pushesCollapsed', !c), !c));
@@ -1682,14 +1687,19 @@ export function App() {
           </main>
         ) : (
         <main
+          ref={mainRef}
+          style={{ '--pane-extra': `${paneExtra[view] || 0}px` }}
           className={cx(
             // The side pane stays beside the sprint down to tablet width (narrower until there's room). A phone stacks them,
             // each a screen tall, and scrolls the page.
             // A phone shows the sprint edge to edge, without the side pane (Activity has the pushes).
-            'grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 max-md:gap-0 max-md:p-0',
+            'relative grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 max-md:gap-0 max-md:p-0',
             // The board's header scrolls away on a phone, leaving the columns the screen.
             view === 'board' && 'max-md:overflow-y-auto',
-            pushesCollapsed ? 'md:grid-cols-[minmax(0,1fr)_48px]' : 'md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_440px]',
+            // The pane's usual width plus what it's been widened by, leaving the sprint at least 560px (576 with the gap).
+            pushesCollapsed
+              ? 'md:grid-cols-[minmax(0,1fr)_48px]'
+              : 'md:grid-cols-[minmax(0,1fr)_max(340px,min(340px_+_var(--pane-extra),100%_-_576px))] lg:grid-cols-[minmax(0,1fr)_max(380px,min(380px_+_var(--pane-extra),100%_-_576px))] xl:grid-cols-[minmax(0,1fr)_max(440px,min(440px_+_var(--pane-extra),100%_-_576px))]',
           )}
         >
           <section className={cx('paper shadow-card relative flex min-h-0 flex-col rounded-2xl border border-line bg-panel max-md:rounded-none max-md:border-0 max-md:shadow-none', view === 'board' && 'max-md:min-h-fit')}>
@@ -1887,6 +1897,7 @@ export function App() {
             </>
             )}
           </section>
+          {config && !mobile && !pushesCollapsed && <PaneResizer main={mainRef} value={paneExtra[view] || 0} onChange={changePaneExtra} />}
           {config &&
             !mobile &&
             (pushesCollapsed ? (

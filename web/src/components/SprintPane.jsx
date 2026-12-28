@@ -16,6 +16,7 @@ import { useWarm, zoneMotion } from './Bulk.jsx';
 import { Avatar, Chip, Empty, IconButton, ParentWhere, SectionLabel, Skeleton, StateDot, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { NotesMark } from './WorkLog.jsx';
 import { altClick } from '../lib/keys.js';
+import { useTreeColumns } from './TreeHeader.jsx';
 
 const CONTAINERS = new Set(['Epic', 'Feature']);
 
@@ -103,18 +104,27 @@ function SortMenu({ value, onChange }) {
   );
 }
 
+// The Items heading sticks 16px up (over the scroller's padding) and is 40px tall; group headings stick below it.
+const GROUP_TOP = 24;
+
 /** A group's heading in a sorted list: the chevron (or the heading itself) folds the group; Epic and Feature titles open the item. */
 function GroupHeading({ group, sort, folded, onFold, onOpen }) {
   const label = (
     <>
-      {sort === 'person' && <Avatar person={group.person} size={14} />}
+      {sort === 'person' && <Avatar person={group.person} size={16} />}
       {sort === 'state' && <span className="size-1.5 shrink-0 rounded-full" style={{ background: group.color }} />}
       {group.item && <TypeIcon type={group.item.type} size={9} />}
       <Truncate className="min-w-0">{group.label}</Truncate>
     </>
   );
   return (
-    <div className="mt-2 mb-0.5 flex h-6 min-w-0 items-center gap-1 text-[11.5px] font-semibold text-ink-2 first:mt-0">
+    // Sticks under the Items heading while its group scrolls past (GROUP_TOP is that heading's height).
+    // Anywhere on the row folds the group; its buttons (the chevron, a title that opens its item) do their own thing.
+    <div
+      onClick={(e) => !e.target.closest('button') && onFold(e)}
+      className="paper sticky z-[5] -mx-1 mt-2 mb-0.5 flex h-7 min-w-0 cursor-pointer items-center gap-1 bg-panel px-1 text-[12px] font-semibold text-ink"
+      style={{ top: GROUP_TOP }}
+    >
       <button
         type="button"
         aria-expanded={!folded}
@@ -136,7 +146,7 @@ function GroupHeading({ group, sort, folded, onFold, onOpen }) {
           {label}
         </button>
       )}
-      <span className="shrink-0 font-normal text-ink-3 tabular-nums">{group.rows.length}</span>
+      <span className="shrink-0 rounded-full bg-sunken px-1.5 text-[10.5px] leading-[16px] font-medium text-ink-3 tabular-nums">{group.rows.length}</span>
     </div>
   );
 }
@@ -283,7 +293,9 @@ export function planRows(items, { types, scope, filters, columns }) {
 
 /** tipSide: where the List's parents tip opens, away from the rows (left in the pane, right on the Focus page). */
 /** ready: the item's readyToClose entry, when everything under it is done. */
-export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onToggle, onDragRow, tipSide = 'left', ready }) {
+/** groupedBy: the list's grouping, whose avatar ('person') or state dot ('state') the group heading already shows. */
+/** rank: its place in the backlog order ({ n, of, where }), with the Tree's Order column on; null for an item without one. */
+export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onToggle, onDragRow, tipSide = 'left', ready, groupedBy, rank }) {
   const { item, depth, hasKids, open } = row;
   const done = isDone(types, item);
   // In the flat list the parents aren't on screen, so hovering the item shows where it sits.
@@ -301,8 +313,18 @@ export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onTogg
         onClick={() => onOpen(item.id)}
         data-lit={lit || undefined}
         className={cx('flex h-8 cursor-pointer items-center gap-1.5 rounded-md pr-2 transition-colors duration-300', lit ? 'bg-accent-soft/60' : 'hover:bg-sunken')}
-        style={{ paddingLeft: 4 + depth * 14 }}
+        style={{ paddingLeft: rank === undefined ? 4 + depth * 14 : 0 }}
       >
+        {rank !== undefined && (
+          // Ahead of the indent, so the numbers line up whatever the depth.
+          <span className="flex w-6 shrink-0 justify-end" style={{ marginRight: depth * 14 }}>
+            {rank && (
+              <Tip content={`${rank.n} of ${rank.of} in ${rank.where}`}>
+                <span className="font-mono text-[10.5px] text-ink-3/80 tabular-nums">{rank.n}</span>
+              </Tip>
+            )}
+          </span>
+        )}
         {hasKids ? (
           <button
             type="button"
@@ -315,7 +337,7 @@ export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onTogg
         ) : (
           // The chevron's slot shows the state instead: the pane has no State column.
           <span className="flex size-4 shrink-0 items-center justify-center">
-            <StateDot item={item} />
+            {groupedBy !== 'state' && <StateDot item={item} />}
           </span>
         )}
         {lineage ? (
@@ -344,7 +366,7 @@ export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onTogg
           </>
         )}
         {item.inSprint && !done && item.remainingWork > 0 && <span className="shrink-0 font-mono text-[11px] text-ink-3 tabular-nums">{item.remainingWork}h</span>}
-        {item.inSprint && <Avatar person={item.assignedTo} size={16} />}
+        {item.inSprint && groupedBy !== 'person' && <Avatar person={item.assignedTo} size={16} />}
       </div>
     </ItemContextMenu>
   );
@@ -366,6 +388,15 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
   const stats = useMemo(() => (items ? sprintStats(items, types, null, columns) : null), [items, types, columns]);
   const people = useMemo(() => (items ? loadByPerson(items, types) : []), [items, types]);
   const ready = useMemo(() => readyToClose(items, types, config), [items, types, config]);
+  // With the Tree's Order column on, stories and bugs are numbered in the sprint's backlog order, as the Tree does.
+  const [treeCols] = useTreeColumns();
+  const ordered = q.data?.ordered;
+  const ranks = useMemo(() => {
+    if (!treeCols.order) return null;
+    const ids = ordered?.ids || [];
+    const where = ordered?.name ? `the ${ordered.name} backlog` : 'this sprint';
+    return new Map(ids.map((id, i) => [id, { n: i + 1, of: ids.length, where }]));
+  }, [treeCols.order, ordered]);
   // A person clicked under People narrows the items to their work ('' is Unassigned). Ignored when that person has
   // nothing in the sprint on show, so switching sprints doesn't leave an empty list behind.
   const [who, setWho] = useState(null);
@@ -575,7 +606,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
         )}
       </div>
       {iteration && (
-        <div ref={scroller} className="paper-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <div ref={scroller} className="paper-scroll min-h-0 flex-1 space-y-4 overflow-y-auto rounded-b-[15px] p-4">
           {people.length > 0 && (
             <div>
               <SectionLabel
@@ -628,7 +659,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
           )}
           <div>
             <SectionLabel
-              className="sticky -top-4 z-10 -mx-4 -mt-1.5 mb-1 bg-panel px-4 py-1.5"
+              className="paper sticky -top-4 z-10 -mx-4 -mt-1.5 mb-1 bg-panel px-4 py-1.5"
               right={
                 <span className="flex items-center gap-1.5">
                   <span role="radiogroup" aria-label="Show items as" className="flex rounded-lg bg-sunken p-0.5">
@@ -683,8 +714,13 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
                 {groups.map((g) => (
                   <div key={g.key} role="group" aria-label={sorted ? g.label : undefined}>
                     {sorted && <GroupHeading group={g} sort={sort} folded={folded.has(`${sort}:${g.key}`)} onFold={(e) => (e?.altKey ? foldAll() : toggleGroup(`${sort}:${g.key}`))} onOpen={onOpen} />}
+                    {/* Indented under the heading, with a guide line down from its chevron. */}
+                    <div className={cx(sorted && 'relative pl-4')}>
+                    {sorted && !folded.has(`${sort}:${g.key}`) && <span aria-hidden className="absolute top-0 bottom-1 left-[9.5px] w-px bg-line" />}
                     {(sorted && folded.has(`${sort}:${g.key}`) ? [] : g.rows).map((r) => (
                     <PaneRow
+                      groupedBy={sorted ? sort : undefined}
+                      rank={ranks ? ranks.get(r.item.id) || null : undefined}
                       key={r.item.id}
                       row={r}
                       types={types}
@@ -704,6 +740,7 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
                       }
                     />
                     ))}
+                    </div>
                   </div>
                 ))}
               </div>

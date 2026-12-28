@@ -82,11 +82,11 @@ export function fmtSize(n) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** First name and the name after it: "Josue Perez Ortega" (or "Perez Ortega, Josue") is JP. */
 export function initials(name) {
   if (!name) return '?';
-  const parts = name.replace(/\(.*?\)|<.*?>/g, '').trim().split(/[\s,]+/).filter(Boolean);
-  if (name.includes(',') && parts.length >= 2) return (parts[1][0] + parts[0][0]).toUpperCase();
-  return ((parts[0]?.[0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  const parts = displayName(name).replace(/\(.*?\)|<.*?>/g, ' ').trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] || '?') + (parts[1]?.[0] || '')).toUpperCase();
 }
 
 export function hue(name) {
@@ -121,7 +121,7 @@ export function nameFormatter(people, style) {
   const clean = (name) => displayName(name).replace(/\(.*?\)|<.*?>/g, ' ').replace(/\s+/g, ' ').trim();
   const split = (name) => {
     const p = clean(name).split(' ');
-    return { full: p.join(' '), first: p[0] || '', initial: p.length > 1 ? p.at(-1)[0].toUpperCase() : '' };
+    return { full: p.join(' '), first: p[0] || '', initial: p.length > 1 ? p[1][0].toUpperCase() : '' };
   };
   // Who shares a first name, and a first name and initial. People count by full name: the same person can come from the
   // team list and from an assignment with different ids.

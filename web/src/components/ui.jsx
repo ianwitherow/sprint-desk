@@ -147,17 +147,19 @@ export function Avatar({ person, size = 24, ring }) {
       <span
         className={cx(
           'inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold tracking-tight',
-          mine && 'ring-2 ring-accent ring-offset-2 ring-offset-panel',
         )}
         style={{
           width: size,
           height: size,
+          // Your own ring, slimmer on small avatars so it keeps clear of the name beside them.
+          boxShadow: mine ? (size < 20 ? '0 0 0 1px var(--panel), 0 0 0 2.5px var(--accent)' : '0 0 0 2px var(--panel), 0 0 0 4px var(--accent)') : undefined,
           fontSize: Math.max(9, size * 0.4),
           background: `linear-gradient(140deg, hsl(${h} 45% 48%), hsl(${(h + 40) % 360} 50% 36%))`,
           color: 'white',
         }}
       >
-        {initials(name)}
+        {/* Trimmed to the capitals, so they centre in the circle: the font has more room above them than below. */}
+        <span className="block [text-box:trim-both_cap_alphabetic]">{initials(name)}</span>
       </span>
     </Tip>
   );

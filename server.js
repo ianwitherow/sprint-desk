@@ -702,6 +702,7 @@ const routes = [
     /^\/api\/timesheet\/entries\/restore$/,
     async (req) => timesheet.restoreEntry((await json(req)).entry),
   ],
+  ["POST", /^\/api\/timesheet\/rows\/order$/, async (req) => timesheet.reorderRows(await json(req))],
   ["POST", /^\/api\/timesheet\/row\/restore$/, async (req) => timesheet.restoreRow(await json(req))],
   [
     "DELETE",

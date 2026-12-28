@@ -235,6 +235,28 @@ export function useRemoveRow() {
     onSettled: invalidate,
   });
 }
+/** Saves the week's row order ({ week, keys }), showing it at once. */
+export function useReorderRows() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateTime();
+  return useMutation({
+    mutationFn: (b) => post('/api/timesheet/rows/order', b),
+    onMutate: ({ week, keys }) =>
+      qc.setQueryData(['timesheet', week], (old) => {
+        if (!old) return old;
+        const at = new Map(keys.map((k, i) => [k, i]));
+        return { ...old, rows: [...old.rows].sort((a, b) => (at.get(a.key) ?? 1e9) - (at.get(b.key) ?? 1e9)) };
+      }),
+    onSettled: invalidate,
+  });
+}
+/** Reorders a week's rows as one undoable step. */
+export function reorderUndoable(reorder, { week, before, after }) {
+  const fail = (e) => toast.error("Couldn't reorder the rows", { description: e.message });
+  const save = (keys) => reorder.mutateAsync({ week, keys }).catch(fail);
+  save(after);
+  record('Reordered the rows', { undo: () => save(before), redo: () => save(after) });
+}
 export function useRestoreRow() {
   const invalidate = useInvalidateTime();
   return useMutation({ mutationFn: (b) => post('/api/timesheet/row/restore', b), onSettled: invalidate });

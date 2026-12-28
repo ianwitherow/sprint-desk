@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Command, defaultFilter } from 'cmdk';
-import { Check, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Pencil, Pin, Plus, Tag, Trash2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, GripVertical, Maximize2, Minimize2, Pencil, Pin, Plus, Tag, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, addRowUndoable, removeRowUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useDismissSuggestion, useHideLabel, useLabels, useRemoveRow, useRestoreRow, useRenameLabel, useSetCell,
+  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, addRowUndoable, removeRowUndoable, reorderUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useDismissSuggestion, useHideLabel, useLabels, useRemoveRow, useReorderRows, useRestoreRow, useRenameLabel, useSetCell,
   useWeek, useWeeks, weekLabel, weekOf,
 } from '../lib/time.js';
 import { cx, load, plural, save } from '../lib/util.js';
@@ -94,6 +94,90 @@ function movedLabel(hours, from, to) {
  * One hours box. Dragging selected hours onto another box moves them there, added to what it has (Ctrl or Alt copies
  * instead); a number dragged in from elsewhere is added too. A move is one Undo step.
  */
+const ROW_DRAG = 'application/x-sprintdesk-week-row';
+
+/**
+ * Reordering a week's rows by dragging their grip. `onMove(keys)` gets the new order. Only a drag that starts on the
+ * grip moves a row, so an item link in it still drags onto Now or Next, and hours still drag between boxes.
+ * Spread `grip(key)` on the handle and `row(key)` on the row; `rowClass(key)` marks the dragged row and the drop line.
+ */
+export function useRowDrag(keys, onMove) {
+  const [dragging, setDragging] = useState(null);
+  const [over, setOver] = useState(null);
+  const armed = useRef(null);
+  const end = (el) => {
+    if (el) el.draggable = false;
+    armed.current = null;
+    setDragging(null);
+    setOver(null);
+  };
+  const grip = (key) => ({
+    onPointerDown: (e) => {
+      armed.current = key;
+      // Set on the element itself: it has to be draggable before the drag starts, sooner than a re-render.
+      const el = e.currentTarget.closest('[data-row-key]');
+      if (el) el.draggable = true;
+    },
+    onPointerUp: (e) => end(e.currentTarget.closest('[data-row-key]')),
+  });
+  const row = (key) => ({
+    onDragStart: (e) => {
+      if (armed.current !== key || e.target !== e.currentTarget) return;
+      e.dataTransfer.setData(ROW_DRAG, key);
+      e.dataTransfer.effectAllowed = 'move';
+      setDragging(key);
+    },
+    onDragOver: (e) => {
+      if (!e.dataTransfer.types.includes(ROW_DRAG)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const r = e.currentTarget.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      if (over?.key !== key || over.after !== after) setOver({ key, after });
+    },
+    onDrop: (e) => {
+      if (!e.dataTransfer.types.includes(ROW_DRAG)) return;
+      e.preventDefault();
+      const from = e.dataTransfer.getData(ROW_DRAG);
+      const after = over?.key === key ? over.after : false;
+      const rest = keys.filter((k) => k !== from);
+      const at = rest.indexOf(key) + (after ? 1 : 0);
+      const next = [...rest.slice(0, at), from, ...rest.slice(at)];
+      if (from && from !== key && next.join() !== keys.join()) onMove(next);
+      end(null);
+    },
+    onDragEnd: (e) => end(e.currentTarget),
+  });
+  // A table row draws the line on its cells: a <tr>'s own shadow doesn't paint.
+  const rowClass = (key, { cells = false } = {}) =>
+    cx(
+      dragging === key && 'opacity-40',
+      over?.key === key &&
+        dragging !== key &&
+        (cells
+          ? over.after
+            ? '[&>td]:shadow-[inset_0_-2px_0_var(--accent)]'
+            : '[&>td]:shadow-[inset_0_2px_0_var(--accent)]'
+          : over.after
+            ? 'shadow-[inset_0_-2px_0_var(--accent)]'
+            : 'shadow-[inset_0_2px_0_var(--accent)]'),
+    );
+  return { grip, row, rowClass };
+}
+
+/** The row's drag handle, shown on hover. */
+export function RowGrip({ className, ...props }) {
+  return (
+    <span
+      {...props}
+      aria-hidden
+      className={cx('flex cursor-grab items-center text-ink-3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink active:cursor-grabbing max-md:hidden', className)}
+    >
+      <GripVertical size={12} />
+    </span>
+  );
+}
+
 export function Cell({ value, onCommit, row, col, today, boxed = false }) {
   const [draft, setDraft] = useState(null);
   const shown = draft ?? (value ? fmtHours(value) : '');
@@ -592,6 +676,9 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   };
 
   const commit = (row, slot, hours, opts) => setCellUndoable(setCell, { week, row, slot, hours }, opts);
+  const reorder = useReorderRows();
+  const rowKeys = rows.map((r) => r.key);
+  const rowDrag = useRowDrag(rowKeys, (keys) => reorderUndoable(reorder, { week, before: rowKeys, after: keys }));
 
   const full = layout === 'full';
   const grid = (
@@ -599,7 +686,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
       <table className="w-full min-w-[640px] border-separate border-spacing-0">
         <thead>
           <tr className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3">
-            <th className="paper sticky left-0 bg-panel py-2 pr-2 text-left font-semibold">Item</th>
+            <th className="paper sticky left-0 bg-panel py-2 pr-2 pl-4 text-left font-semibold">Item</th>
             {slots.map((s) => (
               <th key={s} className={cx('w-[58px] py-2 text-center font-semibold', s === todaySlot && 'text-accent-text')}>
                 {s === 'any' ? (
@@ -627,8 +714,9 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
             const title = live?.title || rowTitle(r);
             return (
               <ItemContextMenu key={r.key} item={id ? live || { id, title, type } : null}>
-              <tr data-row-key={r.key} className={cx('group', r.key === flashKey && 'row-flash')}>
-                <td className="paper sticky left-0 max-w-[340px] border-t border-line bg-panel py-1 pr-2">
+              <tr data-row-key={r.key} {...rowDrag.row(r.key)} className={cx('group', r.key === flashKey && 'row-flash', rowDrag.rowClass(r.key, { cells: true }))}>
+                <td className="paper sticky left-0 max-w-[340px] border-t border-line bg-panel py-1 pr-2 pl-4">
+                  <RowGrip {...rowDrag.grip(r.key)} className="absolute inset-y-0 left-0 w-4 justify-center" />
                   <div className="flex min-w-0 items-center gap-2">
                     {isLabel ? <Tag size={13} className="ml-1 shrink-0 text-ink-3" /> : <TypeIcon type={type} size={10} />}
                     {id && <span className="shrink-0 font-mono text-[11px] text-ink-2">{id}</span>}
@@ -692,7 +780,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
             <>
               {/* An empty week keeps the grid's shape: a blank row whose day boxes are where the hours will go. */}
               <tr>
-                <td className="paper sticky left-0 max-w-[340px] border-t border-line bg-panel py-1 pr-2">
+                <td className="paper sticky left-0 max-w-[340px] border-t border-line bg-panel py-1 pr-2 pl-4">
                   <AddRow
                     {...addRowProps}
                     trigger={
@@ -713,7 +801,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
               </tr>
               <tr>
                 <td colSpan={slots.length + 3} className="p-0">
-                  <CopyLastWeek week={week} inline className="border-t border-line py-2 pl-[9px]" />
+                  <CopyLastWeek week={week} inline className="border-t border-line py-2 pl-[25px]" />
                 </td>
               </tr>
             </>
@@ -721,7 +809,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
         </tbody>
         <tfoot>
           <tr>
-            <td className="paper sticky left-0 border-t border-line-strong bg-panel py-2 pr-2 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Total</td>
+            <td className="paper sticky left-0 border-t border-line-strong bg-panel py-2 pr-2 pl-4 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Total</td>
             {slots.map((s) => (
               <td key={s} className={cx('border-t border-line-strong py-2 text-center font-mono text-[12px] tabular-nums text-ink-3', s === todaySlot && 'text-accent-text')}>
                 {dayTotal(s) ? fmtHours(dayTotal(s)) : ''}
@@ -733,7 +821,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
         </tfoot>
       </table>
       {!empty && (
-        <div className="mt-1">
+        <div className="mt-1 pl-3">
           <AddRow {...addRowProps} />
         </div>
       )}

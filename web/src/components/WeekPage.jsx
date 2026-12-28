@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Copy, Plus, Tag, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePushes } from '../lib/api.js';
-import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quarter, addRowUndoable, removeRowUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useDismissSuggestion, useEntries, useRemoveRow, useRestoreRow, useSetCell, useWeek, weekLabel, weekOf } from '../lib/time.js';
+import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quarter, addRowUndoable, removeRowUndoable, reorderUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useDismissSuggestion, useEntries, useRemoveRow, useReorderRows, useRestoreRow, useSetCell, useWeek, weekLabel, weekOf } from '../lib/time.js';
 import { cx, load, save, timeAgo } from '../lib/util.js';
 import { groupNodeOf } from '../lib/workitems.js';
 import { hashColor } from './SprintBoard.jsx';
@@ -10,7 +10,7 @@ import { CopyLastWeek, EntryLog } from './EntryLog.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerButton } from './Time.jsx';
 import { Button, CopyId, Empty, IconButton, ItemLink, Skeleton, Truncate, useApp } from './ui.jsx';
-import { AddRow, Cell, LabelName, PastWeeks, relativeWeeks, sprintForWeek, useRowFlash } from './WeekView.jsx';
+import { AddRow, Cell, LabelName, PastWeeks, relativeWeeks, sprintForWeek, RowGrip, useRowDrag, useRowFlash } from './WeekView.jsx';
 import { SprintLink } from './SprintHeader.jsx';
 import { useIsMobile } from '../lib/media.js';
 
@@ -347,6 +347,9 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
   const dayTotal = (s) => rows.reduce((a, r) => a + (r.hours[s] || 0), 0);
 
   const commit = (row, slot, hours, opts) => setCellUndoable(setCell, { week, row, slot, hours }, opts);
+  const reorder = useReorderRows();
+  const rowKeys = rows.map((r) => r.key);
+  const rowDrag = useRowDrag(rowKeys, (keys) => reorderUndoable(reorder, { week, before: rowKeys, after: keys }));
 
   const cols = mobile ? 'minmax(0,1fr) 76px 52px 36px' : `minmax(260px,1fr) repeat(${slots.length}, minmax(64px,104px)) 84px 116px`;
 
@@ -455,7 +458,8 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                 const item = id ? live || { id, title: m.title || rowTitle(r), type: m.type } : null;
                 const group = m.group || (live ? groupNodeOf(live, byId) : null);
                 const row = (
-                  <div data-row-key={r.key} className={cx('group grid items-center px-3 max-md:px-2.5', r.key === flashKey && 'reveal-flash')} style={{ gridTemplateColumns: cols }}>
+                  <div data-row-key={r.key} {...rowDrag.row(r.key)} className={cx('group relative grid items-center px-3 max-md:px-2.5', r.key === flashKey && 'reveal-flash', rowDrag.rowClass(r.key))} style={{ gridTemplateColumns: cols }}>
+                    <RowGrip {...rowDrag.grip(r.key)} className="absolute inset-y-0 left-0 w-3 justify-center" />
                     <div className="min-w-0 py-2 pr-3">
                       {isLabel ? (
                         <div className="flex items-center gap-1.5 text-[13.5px] font-medium text-ink">

@@ -187,7 +187,10 @@ export function useDismissSuggestion() {
     m.mutate(
       { week, key },
       {
-        onSuccess: () => toast(`${name ? `"${name}"` : 'Suggestion'} hidden for this week`, { action: { label: 'Undo', onClick: () => m.mutate({ week, key, on: false }) } }),
+        onSuccess: () => {
+          const label = `${name ? `"${name}"` : 'Suggestion'} hidden for this week`;
+          record(label, { undo: () => m.mutate({ week, key, on: false }), redo: () => m.mutate({ week, key }) }, { title: label });
+        },
         onError: (e) => toast.error("Couldn't hide the suggestion", { description: e.message }),
       },
     );
@@ -208,7 +211,7 @@ export function useHideLabel() {
     m.mutate(
       { key },
       {
-        onSuccess: () => toast(`Stopped suggesting "${label}"`, { action: { label: 'Undo', onClick: () => m.mutate({ key, on: false }) } }),
+        onSuccess: () => record(`Stopped suggesting "${label}"`, { undo: () => m.mutate({ key, on: false }), redo: () => m.mutate({ key }) }, { title: `Stopped suggesting "${label}"` }),
         onError: (e) => toast.error("Couldn't remove the suggestion", { description: e.message }),
       },
     );
@@ -231,6 +234,10 @@ export function useRemoveRow() {
     mutationFn: ({ week, key }) => api(`/api/timesheet/row?week=${week}&key=${encodeURIComponent(key)}`, { method: 'DELETE' }),
     onSettled: invalidate,
   });
+}
+export function useRestoreRow() {
+  const invalidate = useInvalidateTime();
+  return useMutation({ mutationFn: (b) => post('/api/timesheet/row/restore', b), onSettled: invalidate });
 }
 export function useTimerActions() {
   const qc = useQueryClient();
@@ -262,6 +269,9 @@ export function useTimerActions() {
     onSettled: invalidate,
   });
   const discard = useMutation({ mutationFn: () => post('/api/timer/discard', {}), onSettled: invalidate });
+  // Undo for discard and for taking a timer off the list.
+  const restore = useMutation({ mutationFn: (timer) => post('/api/timer/restore', { timer }), onSettled: invalidate });
+  const restoreListed = useMutation({ mutationFn: (removed) => post('/api/timer/list/restore', removed), onSettled: invalidate });
   const snooze = useMutation({ mutationFn: () => post('/api/timer/snooze', {}), onSettled: invalidate });
   const shift = useMutation({ mutationFn: (ms) => post('/api/timer/shift', { ms }), onSettled: invalidate });
   // Moves the running timer's start; `restore` (Undo) puts back a run the move had trimmed.
@@ -270,7 +280,7 @@ export function useTimerActions() {
     onMutate: ({ start }) => qc.setQueryData(['timer'], (old) => (old?.timer ? { ...old, timer: { ...old.timer, start } } : old)),
     onSettled: invalidate,
   });
-  return { start, stop, discard, snooze, shift, remove, startAt };
+  return { start, stop, discard, restore, restoreListed, snooze, shift, remove, startAt };
 }
 
 /** Hours logged this week per row key, for chips on the tray. */
@@ -307,6 +317,33 @@ export function recordLogged(adjust, { key, meta, changes, entryId }, label, not
  * Sets a cell, with an Undo step. `quiet` leaves the step to the caller, which gets it back (with the cell's day and
  * row title) to make one step of several cells, as moving hours by dragging does.
  */
+/** Adds a row to a week with Undo, which takes it off again only while it's still empty. */
+export function addRowUndoable(add, removeEmpty, { week, row }) {
+  const name = row.meta?.title || row.meta?.label || row.key;
+  add.mutateAsync({ week, ...row }).then(
+    () =>
+      record(
+        `Added ${name} to the week`,
+        { undo: () => removeEmpty.mutate({ week, keys: [row.key] }), redo: () => add.mutate({ week, ...row }) },
+        { title: 'Row added', description: name },
+      ),
+    (e) => toast.error("Couldn't add row", { description: e.message }),
+  );
+}
+
+/** Removes a row from a week with Undo, which puts it back with its hours and entries. */
+export function removeRowUndoable(remove, restore, { week, row }) {
+  const fail = (what) => (e) => toast.error(`Couldn't ${what} the row`, { description: e.message });
+  let removed = null;
+  const run = () => remove.mutateAsync({ week, key: row.key }).then((r) => void (removed = r.removed), fail('remove'));
+  // Undo waits for the removal, so a quick click still has what to put back.
+  let pending = run();
+  record(`Removed ${rowTitle(row)}`, {
+    undo: () => pending.then(() => removed && restore.mutateAsync({ removed }).catch(fail('restore'))),
+    redo: () => (pending = run()),
+  });
+}
+
 export function setCellUndoable(setCell, { week, row, slot, hours }, { quiet = false } = {}) {
   const before = row.hours[slot] || 0;
   const meta = row.ghost ? row.meta : undefined;

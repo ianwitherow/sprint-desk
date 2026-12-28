@@ -4,7 +4,7 @@ import { Command } from 'cmdk';
 import { CalendarClock, Check, ChevronRight, Copy, Grid3x3, History, Plus, Search, Tag, Timer, Trash2, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
-import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHM, fmtHours, itemKey, labelKey, slotOf, useAdjust, useCopyRows, useEntries, useEntryActions, useWeek, useWeeks, weekOf } from '../lib/time.js';
+import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHM, fmtHours, itemKey, labelKey, recordLogged, slotOf, useAdjust, useCopyRows, useEntries, useEntryActions, useWeek, useWeeks, weekOf } from '../lib/time.js';
 import { useDebounced, useFind } from '../lib/api.js';
 import { cx } from '../lib/util.js';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
@@ -286,7 +286,10 @@ function LogForm({ day, week, candidates, lookupItem, onCancel }) {
       {
         onSuccess: (r) => {
           if (note.trim() && r?.entryId) saveNote.mutate({ id: r.entryId, note: note.trim() });
-          toast.success(`Logged ${fmtHours(hours)}h on ${DAY_LABELS[day]}`, { description: t.title });
+          recordLogged(adjust, { key: t.key, meta, changes: [{ week, slot: day, delta: hours }], entryId: r?.entryId }, `Logged ${fmtHours(hours)}h on ${DAY_LABELS[day]} on ${t.title}`, {
+            title: `Logged ${fmtHours(hours)}h on ${DAY_LABELS[day]}`,
+            description: t.title,
+          });
           onCancel();
         },
         onError: (err) => toast.error("Couldn't log time", { description: err.message }),

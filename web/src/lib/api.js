@@ -158,7 +158,11 @@ export function useTextureActions() {
     onSettled: done,
   });
   const remove = useMutation({ mutationFn: (id) => api(`/api/textures/${id}`, { method: 'DELETE' }), onSettled: done });
-  return { add, remove };
+  const restore = useMutation({
+    mutationFn: ({ id, name }) => api('/api/textures/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, name }) }),
+    onSettled: done,
+  });
+  return { add, remove, restore };
 }
 
 export function useSetIteration() {
@@ -558,7 +562,7 @@ export function useSaveFocus() {
       const at = new Date().toISOString();
       const keep = (lane) =>
         (lanes[lane] || prev?.[lane]?.map((e) => e.id) || []).map((id) => {
-          const e = prev?.[lane]?.find((x) => x.id === id) || { id, since: at };
+          const e = prev?.[lane]?.find((x) => x.id === id) || { id, since: lanes.since?.[id] || at };
           return lanes.moved?.[id] ? { ...e, moved: lanes.moved[id] } : e;
         });
       qc.setQueryData(['focus'], { ...prev, now: keep('now'), next: keep('next') });

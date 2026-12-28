@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, FilePlus2, Link2, Plus, Rocket, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api.js';
+import { record } from '../lib/undo.js';
 import { cx, load, save } from '../lib/util.js';
 import { Button, IconButton, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { DateField } from './DateTime.jsx';
@@ -327,9 +328,18 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
       qc.invalidateQueries({ queryKey: ['notes'] });
     },
   });
+  const refreshNotes = () => qc.invalidateQueries({ queryKey: ['notes'] });
   const delM = useMutation({
-    mutationFn: (id) => api(`/api/notes/${id}`, { method: 'DELETE' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['notes'] }),
+    mutationFn: (n) => api(`/api/notes/${n.id}`, { method: 'DELETE' }),
+    onSuccess: (_r, n) => {
+      refreshNotes();
+      const fail = (e) => toast.error("Couldn't change the note", { description: e.message });
+      // Saving it back under its id puts it where it was.
+      const put = () => api('/api/notes', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(n) }).then(refreshNotes, fail);
+      const del = () => api(`/api/notes/${n.id}`, { method: 'DELETE' }).then(refreshNotes, fail);
+      record('Deleted a release note', { undo: put, redo: del }, { title: 'Note deleted', description: n.summary || 'No summary' });
+    },
+    onError: (e) => toast.error("Couldn't delete the note", { description: e.message }),
   });
 
   // A fresh note picks up the project and status used last time.
@@ -400,7 +410,7 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
                       className="ml-auto size-6 opacity-0 group-hover:opacity-100"
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (window.confirm('Delete this saved note?')) delM.mutate(n.id);
+                        delM.mutate(n);
                       }}
                     >
                       <Trash2 size={12} />

@@ -107,6 +107,8 @@ const LANE_NAME = { now: 'Now', next: 'Next' };
 const laneIds = (f) => ({ now: f.now.map((e) => e.id), next: f.next.map((e) => e.id) });
 // The state changes automations made as items went into Next, so saving the lanes back (Undo) keeps them.
 const movedOf = (f) => Object.fromEntries(f.next.filter((e) => e.moved).map((e) => [e.id, e.moved]));
+// The lanes as they are, to save back on Undo: order, automation marks, and when each item was pinned.
+const lanesNow = (f) => ({ ...laneIds(f), moved: movedOf(f), since: Object.fromEntries([...f.now, ...f.next].map((e) => [e.id, e.since])) });
 // What automations did, for a toast: "Moved to Active (was New)" or "#1 to Active, #2 to New".
 const movesText = (moves) => `${moves.length === 1 ? `Moved to ${moves[0].to} (was ${moves[0].from})` : moves.map((m) => `#${m.id} to ${m.to}`).join(', ')} · Automations`;
 const bumpedNotice = (bumped) => (bumped.length ? { title: `Moved ${bumped.map((x) => `#${x}`).join(', ')} to Next`, description: `Now holds up to ${NOW_LIMIT} items.` } : null);
@@ -558,7 +560,7 @@ export function App() {
   const pinnedHere = useRef(new Set());
   const saveLanes = useCallback(
     (lanes, label, notice) => {
-      const before = { ...laneIds(focus), moved: movedOf(focus) };
+      const before = lanesNow(focus);
       const had = new Set([...before.now, ...before.next]);
       for (const id of [...lanes.now, ...lanes.next]) if (!had.has(id)) pinnedHere.current.add(id);
       const { moves, later } = planAutomations(before, lanes);
@@ -670,7 +672,7 @@ export function App() {
         toast.error(col ? `"${col.name}" has no state for a ${item.type}` : `No finished state is set for a ${item.type}`, { description: col ? 'Check Settings → Board.' : 'Check Settings → Workflow.' });
         return;
       }
-      const before = { state: item.state, ...laneIds(focus) };
+      const before = { state: item.state, ...lanesNow(focus) };
       const after = { now: before.now.filter((x) => x !== item.id), next: before.next };
       setItemState.mutate(
         { id: item.id, state },
@@ -680,7 +682,7 @@ export function App() {
             record(
               `Moved #${item.id} to ${state}`,
               {
-                undo: () => (setItemState.mutate({ id: item.id, state: before.state }), saveFocus.mutate({ now: before.now, next: before.next })),
+                undo: () => (setItemState.mutate({ id: item.id, state: before.state }), saveFocus.mutate({ now: before.now, next: before.next, moved: before.moved, since: before.since })),
                 redo: () => (setItemState.mutate({ id: item.id, state }), saveFocus.mutate(after)),
               },
               { title: `#${item.id} moved to ${state}`, description: item.title },
@@ -706,7 +708,7 @@ export function App() {
       if (!done.length) return toast.error(`Couldn't delete ${one ? `#${one.id}` : `${list.length} items`}`, { description: error?.message });
       const gone = new Set(done);
       setChecked((c) => (done.some((id) => c.has(id)) ? new Set([...c].filter((id) => !gone.has(id))) : c));
-      const before = laneIds(focus);
+      const before = lanesNow(focus);
       const pinned = [...before.now, ...before.next].some((id) => gone.has(id));
       const after = { now: before.now.filter((x) => !gone.has(x)), next: before.next.filter((x) => !gone.has(x)) };
       if (pinned) saveFocus.mutate(after);

@@ -19,7 +19,7 @@ export function record(label, { undo, redo }, notice) {
   undone.length = 0;
   if (notice) {
     const { title, ...rest } = notice;
-    entry.toastId = toast.success(title ?? label, { ...rest, action: { label: 'Undo', onClick: () => undoAction(entry) } });
+    entry.toastId = toast.success(title ?? label, { ...rest, action: { label: 'Undo', onClick: inPlace(() => undoAction(entry)) } });
   }
   return entry;
 }
@@ -29,8 +29,17 @@ const move = (from, to, entry) => {
   if (i < 0) return false;
   from.splice(i, 1);
   to.push(entry);
-  if (entry.toastId != null) toast.dismiss(entry.toastId);
   return true;
+};
+
+/**
+ * A toast's Undo or Redo button turns that same toast into the next one ("Undone: ...", with Redo) rather than closing
+ * it and adding another. New toasts would push older ones past the stack's limit, hiding them while you're still
+ * clicking through, and shift the stack under the pointer.
+ */
+const inPlace = (fn) => (e) => {
+  e.preventDefault();
+  fn();
 };
 
 /** Takes back an entry whose action failed, so Ctrl+Z skips it, and closes its toast. */
@@ -47,9 +56,14 @@ export function undoAction(entry = done.at(-1)) {
   if (!entry) return void toast('Nothing to undo', { duration: 2000 });
   if (!move(done, undone, entry)) return;
   entry.undo();
+  // The entry's toast, if it's still up, becomes this one.
   entry.toastId = toast(`Undone: ${entry.label}`, {
+    id: entry.toastId ?? undefined,
+    // Updating merges into the old toast: drop its success icon and description, which were about the action.
+    type: 'default',
+    description: undefined,
     duration: SHOW_MS,
-    action: entry.redo ? { label: 'Redo', onClick: () => redoAction(entry) } : undefined,
+    action: entry.redo ? { label: 'Redo', onClick: inPlace(() => redoAction(entry)) } : undefined,
   });
   if (!entry.redo) undone.pop();
 }
@@ -59,5 +73,5 @@ export function redoAction(entry = undone.at(-1)) {
   if (!entry) return void toast('Nothing to redo', { duration: 2000 });
   if (!move(undone, done, entry)) return;
   entry.redo();
-  entry.toastId = toast(`Redone: ${entry.label}`, { duration: SHOW_MS, action: { label: 'Undo', onClick: () => undoAction(entry) } });
+  entry.toastId = toast(`Redone: ${entry.label}`, { id: entry.toastId ?? undefined, type: 'default', description: undefined, duration: SHOW_MS, action: { label: 'Undo', onClick: inPlace(() => undoAction(entry)) } });
 }

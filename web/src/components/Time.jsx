@@ -64,13 +64,12 @@ export function TimerProvider({ enabled, titleFor, lookupItem, switchTargets = [
   // A pause belongs to its day: the next morning the top bar goes back to its usual resume button.
   const pausedRaw = usePaused(enabled).data || null;
   const paused = !timer && pausedRaw && new Date(pausedRaw.at).toDateString() === new Date().toDateString() ? pausedRaw : null;
-  const { start, stop, discard, snooze, shift, remove, startAt } = useTimerActions();
+  const { start, stop, discard, restore, restoreListed, snooze, shift, remove, startAt } = useTimerActions();
   const tick = useNow(!!timer, 15000);
   // Hides a check-in right away once answered, before the server's new check-in time arrives.
   const [answered, setAnswered] = useState(null);
   const due = !!timer?.checkInAt && tick >= new Date(timer.checkInAt).getTime() && answered !== timer.checkInAt;
   const [sleep, setSleep] = useState(null);
-  const adjust = useAdjust();
   const [confirm, setConfirm] = useState(null);
 
   const reportStopped = (stopped, pause) => {
@@ -82,8 +81,22 @@ export function TimerProvider({ enabled, titleFor, lookupItem, switchTargets = [
       return;
     }
     const h = fmtHours(stopped.hours);
-    recordLogged(adjust, stopped, `Logged ${h}h on ${titleFor(stopped.key)}`, { title: pause ? `Paused · logged ${h}h` : `Logged ${h}h`, description: titleFor(stopped.key) });
+    toast.success(pause ? `Paused · logged ${h}h` : `Logged ${h}h`, { description: titleFor(stopped.key) });
   };
+  const discardTimer = () =>
+    discard.mutate(undefined, {
+      onSuccess: (r) => {
+        if (!r.discarded) return;
+        const name = titleFor(r.discarded.key);
+        const fail = (e) => toast.error("Couldn't change the timer", { description: e.message });
+        record(
+          `Discarded the timer on ${name}`,
+          { undo: () => restore.mutateAsync(r.discarded).catch(fail), redo: () => discard.mutateAsync().catch(fail) },
+          { title: 'Timer discarded', description: name },
+        );
+      },
+      onError: (e) => toast.error("Couldn't discard the timer", { description: e.message }),
+    });
   const elapsedHours = () => (timer ? (Date.now() - new Date(timer.start).getTime()) / 3600000 : 0);
 
   // What a backdated start changed beyond the timer itself: time taken off the run before it, or where it had to stop.
@@ -215,9 +228,18 @@ export function TimerProvider({ enabled, titleFor, lookupItem, switchTargets = [
 
   // Every timer button reads this, so it only changes when the timers do; the actions keep their identity.
   const toggle = (key, meta) => (timer?.key === key ? endTimer(false) : startTimer(key, meta));
+  // Undo puts it back on the list (and its pause); hours it logged on the way off stay logged.
   const removeTimer = (key) =>
     remove.mutate(key, {
-      onSuccess: (r) => reportStopped(r.stopped),
+      onSuccess: (r) => {
+        const name = titleFor(key);
+        const fail = (e) => toast.error("Couldn't change the timers", { description: e.message });
+        record(
+          `Took ${name} off the timers`,
+          { undo: () => r.removed?.entry && restoreListed.mutateAsync(r.removed).catch(fail), redo: () => remove.mutateAsync(key).catch(fail) },
+          { title: 'Removed from timers', description: r.stopped?.hours ? `Logged ${fmtHours(r.stopped.hours)}h on ${name}` : name },
+        );
+      },
       onError: (e) => toast.error("Couldn't remove the timer", { description: e.message }),
     });
   const actions = {
@@ -258,14 +280,21 @@ export function TimerProvider({ enabled, titleFor, lookupItem, switchTargets = [
         }}
         onDiscard={() => {
           answer();
-          discard.mutate(undefined, { onSuccess: () => toast('Timer discarded') });
+          discardTimer();
         }}
         onSleep={(count) => {
           const gap = sleep ? new Date(sleep.to) - new Date(sleep.from) : 0;
           setSleep(null);
           // Other tabs saw the same sleep; only this one should shift the timer for it.
           announceTime({ type: 'slept' });
-          if (!count && gap > 0) shift.mutate(gap, { onSuccess: () => toast(`Left out ${fmtHours(Math.round((gap / 3600000) * 100) / 100)}h asleep`) });
+          if (!count && gap > 0 && timer) {
+            const from = timer.start;
+            const fail = (e) => toast.error("Couldn't change the timer's start", { description: e.message });
+            const label = `Left out ${fmtHours(Math.round((gap / 3600000) * 100) / 100)}h asleep`;
+            shift.mutate(gap, {
+              onSuccess: () => record(label, { undo: () => startAt.mutateAsync({ start: from }).catch(fail), redo: () => shift.mutateAsync(gap).catch(fail) }, { title: label }),
+            });
+          }
         }}
       />
       <LongTimerDialog
@@ -281,7 +310,7 @@ export function TimerProvider({ enabled, titleFor, lookupItem, switchTargets = [
         onDiscard={() => {
           const then = confirm?.then;
           setConfirm(null);
-          discard.mutate(undefined, { onSuccess: () => toast('Timer discarded') });
+          discardTimer();
           then?.();
         }}
       />

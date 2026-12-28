@@ -5,6 +5,7 @@ import { BellRing, ChevronRight, Copy, GitBranch, MoreHorizontal, SquareTerminal
 import { toast } from 'sonner';
 import { api } from '../lib/api.js';
 import { cx, timeAgo } from '../lib/util.js';
+import { record } from '../lib/undo.js';
 import { SectionLabel, Tip, Truncate, useCollapsed } from './ui.jsx';
 
 export const useSessions = (enabled = true) =>
@@ -65,9 +66,24 @@ function SessionRow({ session: s, link, itemId }) {
     onSuccess: () => toast('Look for the ringing tab', { description: 'Its Windows Terminal tab rings and shows a spinning progress ring for a few seconds.' }),
     onError: (e) => toast.error("Couldn't reach that session", { description: e.message }),
   });
+  const refresh = () => qc.invalidateQueries({ queryKey: ['sessions'] });
   const forget = useMutation({
     mutationFn: () => api(`/api/sessions/${s.id}`, { method: 'DELETE' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['sessions'] }),
+    onSuccess: (r) => {
+      refresh();
+      if (!r?.session) return;
+      const fail = (e) => toast.error("Couldn't change the session", { description: e.message });
+      const name = s.note || s.title || 'Untitled session';
+      record(
+        'Forgot a session',
+        {
+          undo: () => api('/api/sessions/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session: r.session }) }).then(refresh, fail),
+          redo: () => api(`/api/sessions/${s.id}`, { method: 'DELETE' }).then(refresh, fail),
+        },
+        { title: 'Session forgotten', description: name },
+      );
+    },
+    onError: (e) => toast.error("Couldn't forget the session", { description: e.message }),
   });
   const last = s.lastActivity || s.lastSeen;
 

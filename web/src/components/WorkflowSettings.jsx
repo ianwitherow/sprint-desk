@@ -7,6 +7,7 @@ import { cx } from '../lib/util.js';
 import { columnIndex, defaultColumns, extraMenuStates, finishState, parkState, quickStates, startState, targetState, workflowColumns } from '../lib/workflow.js';
 import { BEFORE, STARTED, automations, ruleStateFor } from '../lib/automations.js';
 import { toast } from 'sonner';
+import { record } from '../lib/undo.js';
 import { Button, IconButton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 
 const CATEGORY_ORDER = ['Proposed', 'InProgress', 'Resolved', 'Completed', 'Removed'];
@@ -432,11 +433,23 @@ function StateMeanings({ config }) {
     }
     store(out, row.types.map((t) => [t, row.name, m, row.ado]));
   };
-  const reset = () =>
-    store(
-      {},
-      rows.flatMap((r) => r.types.map((t) => [t, r.name, MEANING_OF[r.ado], r.ado])),
-    );
+  // What store() takes for every row's meaning as meaningFor gives it: the saved overrides, and the cache patch.
+  const snapshot = (meaningFor) => {
+    const out = {};
+    for (const r of rows) {
+      const mm = meaningFor(r);
+      if (mm === MEANING_OF[r.ado]) continue;
+      if (!r.split) out[r.name] = mm;
+      else out[r.name] = { ...(out[r.name] || {}), ...Object.fromEntries(r.types.map((t) => [t, mm])) };
+    }
+    return [out, rows.flatMap((r) => r.types.map((t) => [t, r.name, meaningFor(r), r.ado]))];
+  };
+  const reset = () => {
+    const before = snapshot((r) => r.meaning);
+    const after = snapshot((r) => MEANING_OF[r.ado]);
+    store(...after);
+    record('Reset state meanings to Azure DevOps', { undo: () => store(...before), redo: () => store(...after) }, { title: 'State meanings reset', description: 'Back to their Azure DevOps categories' });
+  };
   const toggleMenu = (name) => save.mutate({ menuStates: picked.includes(name) ? picked.filter((x) => x !== name) : [...picked, name] });
   // The Board column that already puts this state in every one of its types' menus, if any.
   const columnOf = (r) => (r.types.every((t) => quickStates(cols, types, t).includes(r.name)) ? cols.find((c) => c.states.includes(r.name))?.name || '' : null);

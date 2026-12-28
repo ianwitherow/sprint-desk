@@ -18,6 +18,7 @@ import { evalMath } from '../lib/math.js';
 import { FeedSettings } from './Feed.jsx';
 import { ConnectionSettings } from './PatPrompt.jsx';
 import { insecureHint, permission } from '../lib/notify.js';
+import { record } from '../lib/undo.js';
 
 const TABS = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -262,7 +263,13 @@ function MyTeam({ config, team, sprintPeople, open }) {
   const carryOn = carryTeams.includes(team);
   const taken = new Set([config.me?.id, ...people.map((p) => p.id)]);
   const add = (p) => save.mutate({ people: [...people, { id: p.id, displayName: p.displayName, uniqueName: p.uniqueName || '' }] });
-  const remove = (id) => save.mutate({ people: people.filter((p) => p.id !== id) });
+  const remove = (id) => {
+    const before = people;
+    const after = people.filter((p) => p.id !== id);
+    const who = displayName(people.find((p) => p.id === id)?.displayName || '');
+    save.mutate({ people: after });
+    record(`Removed ${who} from your team`, { undo: () => save.mutate({ people: before }), redo: () => save.mutate({ people: after }) }, { title: `Removed ${who}`, description: 'From My team' });
+  };
   const item = (p) => ({
     value: p.id,
     label: displayName(p.displayName),
@@ -700,7 +707,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
   const tabs = TABS.filter((t) => dev || t.id !== 'branches');
   const [texturesOpen, setTexturesOpen] = useState(false);
   const customTextures = useTextures().data || [];
-  const { remove: removeTexture } = useTextureActions();
+  const { remove: removeTexture, restore: restoreTexture } = useTextureActions();
   const textureOptions = [
     ...TEXTURES.map((t) => ({
       id: t.id,
@@ -898,11 +905,24 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
                         <IconButton
                           label={`Remove ${t.name}`}
                           className="absolute top-1 right-1 size-6 bg-raised/90 opacity-0 shadow-sm group-hover:opacity-100"
-                          onClick={() =>
+                          onClick={() => {
+                            const wasOn = theme.texture === t.id;
+                            const fail = (e) => toast.error("Couldn't change the texture", { description: e.message });
                             removeTexture.mutate(t.custom.id, {
-                              onSuccess: () => theme.texture === t.id && theme.setTexture('none'),
-                            })
-                          }
+                              onSuccess: (r) => {
+                                if (wasOn) theme.setTexture('none');
+                                record(
+                                  `Removed the ${t.name} texture`,
+                                  {
+                                    undo: () => restoreTexture.mutateAsync({ id: t.custom.id, name: r.name }).then(() => wasOn && theme.setTexture(t.id, t.url || ''), fail),
+                                    redo: () => removeTexture.mutateAsync(t.custom.id).then(() => wasOn && theme.setTexture('none'), fail),
+                                  },
+                                  { title: 'Texture removed', description: t.name },
+                                );
+                              },
+                              onError: (e) => toast.error("Couldn't remove the texture", { description: e.message }),
+                            });
+                          }}
                         >
                           <X size={13} />
                         </IconButton>

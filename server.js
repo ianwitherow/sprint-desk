@@ -8,10 +8,10 @@ import { loadFocus, saveFocus } from "./lib/focus.js";
 import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
 import { editEntry, loadWorklog, logWork, removeEntry, restoreEntry, setBranches, setNotes, setNotesDone, setReminder, takeDueReminders } from "./lib/worklog.js";
-import { forgetSession, listSessions, pingSession } from "./lib/sessions.js";
+import { forgetSession, listSessions, pingSession, restoreSession } from "./lib/sessions.js";
 import { activitySince, addReminders, feedView, knownIds, lastChecked, markSeen, recordCheck, setDismissed } from "./lib/feed.js";
 import { decodeEntities } from "./lib/links.js";
-import { TEXTURES_DIR, addTexture, extractUrl, listTextures, nameFromFile, removeTexture } from "./lib/textures.js";
+import { TEXTURES_DIR, addTexture, extractUrl, listTextures, nameFromFile, removeTexture, restoreTexture } from "./lib/textures.js";
 import { Ado, AdoError } from "./lib/ado.js";
 import { exportData, importData, summarize } from "./lib/backup.js";
 
@@ -675,6 +675,14 @@ const routes = [
   ],
   ["DELETE", /^\/api\/textures\/([\w-]+)$/, (req, url, m) => removeTexture(m[1])],
   [
+    "POST",
+    /^\/api\/textures\/restore$/,
+    async (req) => {
+      const b = await json(req);
+      return restoreTexture(b.id, b.name);
+    },
+  ],
+  [
     "GET",
     /^\/api\/timesheet\/entries$/,
     (req, url) => timesheet.listEntries(url.searchParams.get("week") || timesheet.weekOf(new Date())),
@@ -694,6 +702,7 @@ const routes = [
     /^\/api\/timesheet\/entries\/restore$/,
     async (req) => timesheet.restoreEntry((await json(req)).entry),
   ],
+  ["POST", /^\/api\/timesheet\/row\/restore$/, async (req) => timesheet.restoreRow(await json(req))],
   [
     "DELETE",
     /^\/api\/timesheet\/row$/,
@@ -770,6 +779,8 @@ const routes = [
     async (req) => timesheet.stopTimer(await json(req)),
   ],
   ["POST", /^\/api\/timer\/discard$/, () => timesheet.discardTimer()],
+  ["POST", /^\/api\/timer\/restore$/, async (req) => timesheet.restoreTimer(await json(req))],
+  ["POST", /^\/api\/timer\/list\/restore$/, async (req) => timesheet.restoreToTimers(await json(req))],
   [
     "POST",
     /^\/api\/timer\/start-at$/,
@@ -793,6 +804,7 @@ const routes = [
     /^\/api\/sessions\/([\w-]+)\/ping$/,
     (req, url, m) => pingSession(m[1]),
   ],
+  ["POST", /^\/api\/sessions\/restore$/, async (req) => restoreSession((await json(req)).session)],
   [
     "DELETE",
     /^\/api\/sessions\/([\w-]+)$/,

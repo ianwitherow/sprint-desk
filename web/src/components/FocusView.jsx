@@ -448,7 +448,7 @@ const MORPH = { type: 'spring', stiffness: 380, damping: 34 };
 // Swapping two cards is the whole show, so it runs slower with a slight settle.
 const SWAP = { type: 'spring', stiffness: 170, damping: 22, mass: 1.1 };
 const PEEK = 12;
-// Up next shows this many until "Show all" (remembered).
+// Next shows this many until "Show all" (remembered).
 const NEXT_SHORT = 5;
 // How far the next card slides out from under the main one while the stack is hovered.
 const REVEAL = 34;

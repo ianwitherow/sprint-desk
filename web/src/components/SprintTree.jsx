@@ -1,5 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, Check, ChevronRight, CircleCheck, ChevronsDownUp, ChevronsUpDown, ExternalLink, GitBranch, ListTree, Paperclip, Pin, PinOff, RefreshCw, Search, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, CircleCheck, ChevronsDownUp, ChevronsUpDown, Crosshair, ExternalLink, GitBranch, Hourglass, ListTree, Paperclip, Pin, PinOff, RefreshCw, Search, X } from 'lucide-react';
 import { dragItem } from './FocusTray.jsx';
 import { PriorityMark } from './Priority.jsx';
 import { PointsMark } from './Points.jsx';
@@ -10,7 +10,7 @@ import { cx, displayName, fmtDate } from '../lib/util.js';
 import { TREE_TOPS, isDone, isMine } from '../lib/workitems.js';
 import { Segmented } from './BranchSettings.jsx';
 import { NewMark } from './Feed.jsx';
-import { Avatar, Chip, Empty, IconButton, ParentWhere, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, Chip, Empty, IconButton, ItemLink, ParentWhere, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { NotesMark } from './WorkLog.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { StateMenu } from './StateMenu.jsx';
@@ -315,7 +315,7 @@ function RowCheck({ item, checked, onCheck }) {
 
 // Rows are rebuilt on every filter or fold, so a row counts as unchanged when what it draws from is: the same item at
 // the same place. index only sets the entrance animation of the first rows.
-const sameRow = (a, b) => a === b || (a.item === b.item && a.depth === b.depth && a.hasKids === b.hasKids && a.open === b.open && a.dim === b.dim);
+const sameRow = (a, b) => a === b || (a.item === b.item && a.depth === b.depth && a.hasKids === b.hasKids && a.open === b.open && a.dim === b.dim && a.parent === b.parent && a.pinned === b.pinned);
 function rowPropsEqual(prev, next) {
   for (const k in next) {
     if (k === 'row' ? !sameRow(prev.row, next.row) : k === 'index' ? prev.index !== next.index && Math.min(prev.index, 20) !== Math.min(next.index, 20) : prev[k] !== next[k]) return false;
@@ -416,17 +416,21 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
           </Tip>
         )}
         <NewMark id={item.id} />
-        <Truncate
-          className={cx(
-            'min-w-0',
-            !item.inSprint && 'text-ink-3',
-            item.inSprint && !done && 'text-ink',
-            done && 'text-ink-3 line-through decoration-line-strong',
-            mine && !done && 'font-semibold',
-          )}
-        >
-          {item.title}
-        </Truncate>
+        {/* A Desk item away from its parent names it, after the title (which keeps the room), on the title's baseline. */}
+        <span className="flex min-w-0 items-baseline gap-2">
+          <Truncate
+            className={cx(
+              'min-w-0',
+              !item.inSprint && 'text-ink-3',
+              item.inSprint && !done && 'text-ink',
+              done && 'text-ink-3 line-through decoration-line-strong',
+              mine && !done && 'font-semibold',
+            )}
+          >
+            {item.title}
+          </Truncate>
+          {row.parent && <ItemLink item={row.parent} iconSize={9} className="min-w-[60px] shrink-[100] text-[12px] text-ink-3 hover:text-ink [&>span:last-child]:truncate" />}
+        </span>
         <PriorityMark item={item} />
         <PointsMark item={item} />
         <ReadyMark item={item} ready={ready} />
@@ -439,7 +443,7 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
             <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-[10.5px] font-semibold text-accent-text tabular-nums">{inside} checked</span>
           </Tip>
         )}
-        <ParentWhere item={item} iteration={iteration} />
+        <ParentWhere item={item} iteration={iteration} pinned={row.pinned} />
         <PrBadge item={item} />
         <SessionBadge entries={sessionsIdx?.get(item.id)} />
         <span className={cx('ml-auto hidden shrink-0 items-center gap-0.5 pr-2.5 pl-2 group-hover:flex has-[[data-state=open]]:flex', selected && 'flex')}>
@@ -564,6 +568,18 @@ const MobileRow = memo(function MobileRow({ row, selected, flash, onSelect, onOp
     </ItemContextMenu>
   );
 }, rowPropsEqual);
+
+/** A Desk lane's label at the top of the tree: Now or Next, with how many lead it. */
+function LaneLabel({ lane, count, lead }) {
+  const Icon = lane === 'now' ? Crosshair : Hourglass;
+  return (
+    <div className="flex items-baseline gap-1.5 pt-2.5 pb-1 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase" style={{ paddingLeft: lead + 12 }}>
+      <Icon size={lane === 'now' ? 12 : 11} className="self-center" />
+      {lane === 'now' ? 'Now' : 'Next'}
+      <span className="font-mono tracking-normal">{count}</span>
+    </div>
+  );
+}
 
 /**
  * The tree's sticky column header. With `treeTop`, the WORK ITEM column also holds expand/collapse all and where the
@@ -691,57 +707,71 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
       empty
     );
   }
+  const renderRow = (row, i) => (
+      <Fragment key={row.item.id}>
+        {mobile ? (
+          <MobileRow
+            row={row}
+            ready={ready?.get(row.item.id)}
+            selected={row.item.id === selectedId}
+            flash={row.item.id === flashId}
+            onSelect={onSelect}
+            onOpen={onOpen}
+            onToggle={onToggle}
+            iteration={iteration}
+          />
+        ) : (
+        <Row
+          row={row}
+          index={i}
+          cols={cols}
+          rank={cols.order ? ranks.get(row.item.id) : undefined}
+          ready={ready?.get(row.item.id)}
+          selected={row.item.id === selectedId}
+          flash={row.item.id === flashId}
+          adoptTo={targets?.get(row.item.id) || null}
+          adoptMark={!goal ? null : goal.id === row.item.id ? 'Move under this' : at < 0 && adoptOver === row.item.id ? `Move under #${goal.id}` : group.has(row.item.id) ? 'in' : null}
+          onAdoptOver={setAdoptOver}
+          onAdoptLeave={leave}
+          onAdopt={onAdopt}
+          checked={!!checked?.has(row.item.id)}
+          inside={checkedInside?.get(row.item.id) || 0}
+          onCheck={onCheck}
+          onDragRow={onDragRow}
+          onSelect={onSelect}
+          onOpen={onOpen}
+          onToggle={onToggle}
+          onCopyBranch={onCopyBranch}
+          iteration={iteration}
+        />
+        )}
+        {row.after?.map((note) =>
+          note.kind === 'away' ? (
+            <AwayNote key={`away-${note.parentId}`} note={note} iteration={iteration} onOpen={onOpen} lead={lead} indent={mobile ? MOBILE_INDENT : INDENT} />
+          ) : (
+            hiddenNoun && onReveal && <HiddenNote key={`hidden-${note.parentId}`} note={note} noun={hiddenNoun} onReveal={onReveal} lead={lead} indent={mobile ? MOBILE_INDENT : INDENT} />
+          ),
+        )}
+      </Fragment>
+  );
+  const firstMain = rows.findIndex((r) => !r.desk);
+  const deskN = firstMain < 0 ? rows.length : firstMain;
   return (
     <div ref={ref} role="tree" aria-label="Sprint items" aria-multiselectable={!!onCheck} className={cx(checked?.size ? 'pb-20' : 'pb-4')}>
       <ColumnHeader {...header} cols={cols} columns={mobile ? null : columns} />
       <div className="pt-1">
-        {rows.map((row, i) => (
-          <Fragment key={row.item.id}>
-            {mobile ? (
-              <MobileRow
-                row={row}
-                ready={ready?.get(row.item.id)}
-                selected={row.item.id === selectedId}
-                flash={row.item.id === flashId}
-                onSelect={onSelect}
-                onOpen={onOpen}
-                onToggle={onToggle}
-                iteration={iteration}
-              />
-            ) : (
-            <Row
-              row={row}
-              index={i}
-              cols={cols}
-              rank={cols.order ? ranks.get(row.item.id) : undefined}
-              ready={ready?.get(row.item.id)}
-              selected={row.item.id === selectedId}
-              flash={row.item.id === flashId}
-              adoptTo={targets?.get(row.item.id) || null}
-              adoptMark={!goal ? null : goal.id === row.item.id ? 'Move under this' : at < 0 && adoptOver === row.item.id ? `Move under #${goal.id}` : group.has(row.item.id) ? 'in' : null}
-              onAdoptOver={setAdoptOver}
-              onAdoptLeave={leave}
-              onAdopt={onAdopt}
-              checked={!!checked?.has(row.item.id)}
-              inside={checkedInside?.get(row.item.id) || 0}
-              onCheck={onCheck}
-              onDragRow={onDragRow}
-              onSelect={onSelect}
-              onOpen={onOpen}
-              onToggle={onToggle}
-              onCopyBranch={onCopyBranch}
-              iteration={iteration}
-            />
-            )}
-            {row.after?.map((note) =>
-              note.kind === 'away' ? (
-                <AwayNote key={`away-${note.parentId}`} note={note} iteration={iteration} onOpen={onOpen} lead={lead} indent={mobile ? MOBILE_INDENT : INDENT} />
-              ) : (
-                hiddenNoun && onReveal && <HiddenNote key={`hidden-${note.parentId}`} note={note} noun={hiddenNoun} onReveal={onReveal} lead={lead} indent={mobile ? MOBILE_INDENT : INDENT} />
-              ),
-            )}
-          </Fragment>
-        ))}
+        {/* The Desk (the Desk chip): Now and Next first, on a tint of their own, each lane under a label. */}
+        {deskN > 0 && (
+          <div role="group" aria-label="Desk" className="mb-3 rounded-xl bg-accent-soft/35 pb-1">
+            {rows.slice(0, deskN).map((row, i) => (
+              <Fragment key={row.item.id}>
+                {row.laneStart && <LaneLabel {...row.laneStart} lead={lead} />}
+                {renderRow(row, i)}
+              </Fragment>
+            ))}
+          </div>
+        )}
+        {rows.slice(deskN).map((row, j) => renderRow(row, deskN + j))}
       </div>
     </div>
   );

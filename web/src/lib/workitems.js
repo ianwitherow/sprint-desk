@@ -123,15 +123,16 @@ export function inScope(scope, item) {
  * assigned to you". Parents in `revealed` show those children anyway, dimmed (`row.dim`), with their own subtrees,
  * after the note.
  */
-export function visibleRows(items, { types, scope, filters, collapsed, columns = [], revealed = EMPTY_SET, top = 'epic', ready = EMPTY_MAP }) {
+export function visibleRows(items, { types, scope, filters, collapsed, columns = [], revealed = EMPTY_SET, top = 'epic', ready = EMPTY_MAP, desk = null }) {
   const text = filters.text.trim().toLowerCase().replace(/^#(?=\d+$)/, '');
   // byId keeps every item, so the feature filter and nice-to-have checks still see ancestors the tree leaves out.
   const byId = new Map(items.map((i) => [i.id, i]));
   const above = ABOVE_TOP[top] || EMPTY_SET;
   const treeItems = above.size ? items.filter((i) => !above.has(i.type)) : items;
   const sprintParents = new Set(items.filter((i) => i.inSprint && i.parentId).map((i) => i.parentId));
-  const selfMatches = (item, ignoreScope) => {
-    if (!item.inSprint) return false;
+  // pinned: a Desk item at the top of its group, shown wherever it lives and whoever it's assigned to.
+  const selfMatches = (item, ignoreScope, pinned) => {
+    if (!item.inSprint && !pinned) return false;
     // The status filter (workflow columns, and single states) matches what the counts count: the work itself, not its
     // Epics, Features or parent stories. Columns and states picked together show either.
     if (
@@ -153,26 +154,34 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
   // Under a higher top level, work whose parent is left out (a story under a Feature, a task straight under a
   // Feature) becomes a root.
   const kids = childrenMap(treeItems, above.size ? (i) => (above.has(byId.get(i.parentId)?.type) ? 0 : i.parentId) : undefined);
-  // Visible with the person filter, and visible if it were off (every other filter still applies).
-  const memo = [new Map(), new Map()];
-  const visibleBy = (item, ignoreScope) => {
-    const m = memo[ignoreScope ? 1 : 0];
+  // The Desk (Tree, Desk on): Now and Next lead the tree, each item with what's under it, and leave the tree below,
+  // which then also drops parents left with nothing in them. A pinned item under another pinned item stays under it.
+  const deskIds = new Set(desk ? [...desk.now, ...desk.next].map((i) => i.id) : []);
+  const childrenOf = (id, main) => {
+    const all = kids.get(id) || [];
+    return main && deskIds.size ? all.filter((c) => !deskIds.has(c.id)) : all;
+  };
+  // Visible with the person filter, and visible if it were off (every other filter still applies); in the tree below
+  // the Desk (main) or in it.
+  const memo = [new Map(), new Map(), new Map(), new Map()];
+  const visibleBy = (item, ignoreScope, main = true) => {
+    const m = memo[(ignoreScope ? 1 : 0) + (main ? 0 : 2)];
     if (m.has(item.id)) return m.get(item.id);
     let v = selfMatches(item, ignoreScope);
-    for (const c of kids.get(item.id) || []) if (visibleBy(c, ignoreScope)) v = true;
+    for (const c of childrenOf(item.id, main)) if (visibleBy(c, ignoreScope, main)) v = true;
     m.set(item.id, v);
     return v;
   };
-  const isVisible = (item) => visibleBy(item, false);
-  const isVisibleAll = (item) => visibleBy(item, true);
   const rows = [];
   // A backlog item whose children sit in sprints or are closed (the server's `away`) gets a placeholder child row
   // saying so, when none of its children are here or some are in sprints. It makes the parent expandable.
   const awayNote = (item, shown, depth) =>
     item.away && item.inSprint && (!shown || item.away.sprints.length) ? { kind: 'away', parentId: item.id, depth, away: item.away, more: shown, item } : null;
-  // loose: inside a revealed child, where the person filter no longer applies.
-  const walk = (pid, depth, guides, loose) => {
-    const all = kids.get(pid) || [];
+  // loose: inside a revealed child, where the person filter no longer applies. main: the tree below the Desk.
+  const walk = (pid, depth, guides, loose, main = true) => {
+    const all = childrenOf(pid, main);
+    const isVisible = (item) => visibleBy(item, false, main);
+    const isVisibleAll = (item) => visibleBy(item, true, main);
     const hidden = loose || !pid ? [] : all.filter((c) => !isVisible(c) && isVisibleAll(c));
     const reveal = hidden.length > 0 && revealed.has(pid);
     // Revealed children follow the note, so its Show/Hide toggle stays where it was clicked.
@@ -186,13 +195,13 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
       if (reveal && idx === own.length) addNote();
       const last = idx === list.length - 1 && (reveal || !hidden.length);
       const dim = loose || (reveal && idx >= own.length);
-      const shown = (kids.get(item.id) || []).some(isVisibleAll);
+      const shown = childrenOf(item.id, main).some(isVisibleAll);
       const note = awayNote(item, shown, depth + 1);
       const hasKids = shown || !!note;
       const open = !collapsed.has(item.id);
       rows.push({ item, depth, hasKids, open, guides, last, dim });
       if (hasKids && open) {
-        if (shown) walk(item.id, depth + 1, [...guides, !last], dim);
+        if (shown) walk(item.id, depth + 1, [...guides, !last], dim, main);
         const end = rows.at(-1);
         if (note) end.after = [...(end.after || []), note];
       }
@@ -200,6 +209,27 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
     // Hidden: the note goes after the parent's whole subtree (or right after the parent when nothing else shows).
     if (hidden.length && !reveal) addNote();
   };
+  if (desk) {
+    // Each lane's items in its order, but not one under another pinned item, which shows under that one instead.
+    const underPin = (item) => {
+      for (let p = byId.get(item.parentId); p; p = byId.get(p.parentId)) if (deskIds.has(p.id)) return true;
+      return false;
+    };
+    for (const lane of ['now', 'next']) {
+      const roots = desk[lane].filter((i) => !underPin(i) && (selfMatches(i, true, true) || childrenOf(i.id, false).some((c) => visibleBy(c, true, false))));
+      roots.forEach((item, idx) => {
+        const from = rows.length;
+        const shown = childrenOf(item.id, false).some((c) => visibleBy(c, true, false));
+        const open = !collapsed.has(item.id);
+        // Its parent, named on the row, since the item is away from it here.
+        const parent = byId.get(item.parentId) || item.path?.at(-1) || null;
+        rows.push({ item, depth: 0, hasKids: shown, open, guides: [], last: true, dim: false, pinned: true, parent });
+        if (shown && open) walk(item.id, 1, [false], false, false);
+        for (let r = from; r < rows.length; r++) rows[r].desk = lane;
+        if (idx === 0) rows[from].laneStart = { lane, count: roots.length };
+      });
+    }
+  }
   walk(0, 0, [], false);
   return rows;
 }

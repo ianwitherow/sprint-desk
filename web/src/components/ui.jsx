@@ -184,21 +184,28 @@ export function StateLabel({ item, className }) {
  * (a story whose tasks were planned without it). Nothing for the sprint's own work. Open stories and bugs only get the
  * Backlog badge: Epics and Features normally live there.
  */
-export function ParentWhere({ item, iteration }) {
+export function ParentWhere({ item, iteration, pinned }) {
   const { types, sprintByPath } = useApp();
   if (item.inSprint) return null;
   const sprint = item.iterationPath !== iteration?.path ? sprintByPath?.get(item.iterationPath) : null;
   const backlog = !sprint && item.inBacklog && item.type !== 'Epic' && item.type !== 'Feature' && !isDone(types, item);
-  if (!sprint && !backlog) return null;
-  const Icon = sprint ? CalendarDays : Inbox;
-  const tip = sprint
-    ? `Scheduled in ${sprint.name} (${fmtDate(sprint.startDate)} - ${fmtDate(sprint.finishDate)}). It's here as the parent of work in this view, so Select all leaves it out.`
-    : "In the team backlog, not in any sprint. It's here as the parent of work in this sprint, so Select all leaves it out. Moving it here brings it into the sprint with its tasks.";
+  // On the Desk (pinned), it's there for itself, wherever it is: another team's sprint goes by its name.
+  const other = pinned && !sprint && !backlog && item.iterationPath ? item.iterationPath.split('\\').pop() : null;
+  if (!sprint && !backlog && !other) return null;
+  const Icon = sprint || other ? CalendarDays : Inbox;
+  const when = sprint ? ` (${fmtDate(sprint.startDate)} - ${fmtDate(sprint.finishDate)})` : '';
+  const tip = pinned
+    ? sprint || other
+      ? `On your Desk; scheduled in ${sprint ? sprint.name + when : other}, not this sprint.`
+      : 'On your Desk; in the team backlog, not in any sprint.'
+    : sprint
+      ? `Scheduled in ${sprint.name}${when}. It's here as the parent of work in this view, so Select all leaves it out.`
+      : "In the team backlog, not in any sprint. It's here as the parent of work in this sprint, so Select all leaves it out. Moving it here brings it into the sprint with its tasks.";
   return (
     <Tip content={tip}>
       <span className="flex shrink-0 items-center gap-1 rounded-full bg-sunken px-1.5 py-px text-[10.5px] font-medium text-ink-3">
         <Icon size={10} />
-        {sprint ? sprint.name : 'Backlog'}
+        {sprint ? sprint.name : other || 'Backlog'}
       </span>
     </Tip>
   );

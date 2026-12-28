@@ -33,8 +33,17 @@ export const useTeams = (enabled) => useQuery({ queryKey: ['teams'], queryFn: ()
 export const useChildTypes = (team) =>
   useQuery({ queryKey: ['child-types', team], queryFn: () => api(`/api/child-types?team=${encodeURIComponent(team)}`), staleTime: 5 * 60 * 1000, enabled: !!team });
 
+// Which sprint is current changes overnight: a page left open across that (a weekend, say) picks it up when you come
+// back to the tab, or within half an hour on screen.
 export const useIterations = (team) =>
-  useQuery({ queryKey: ['iterations', team], queryFn: () => api(`/api/iterations?team=${enc(team)}`), enabled: !!team, staleTime: 5 * MIN });
+  useQuery({
+    queryKey: ['iterations', team],
+    queryFn: () => api(`/api/iterations?team=${enc(team)}`),
+    enabled: !!team,
+    staleTime: 5 * MIN,
+    refetchOnWindowFocus: true,
+    refetchInterval: 30 * MIN,
+  });
 
 export const useSprint = (team, iterationId) =>
   useQuery({

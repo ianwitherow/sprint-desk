@@ -356,9 +356,26 @@ export function App() {
     const i = items.find((x) => x.id === id);
     return i?.inSprint && inScope(scope, i);
   }).length, [closeReady, items, scope]);
+  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const focusQ = useFocus(ready);
+  const focus = focusQ.data || EMPTY_FOCUS;
+  // Pinned items outside the loaded sprint still need titles for the tree's Desk, week grid and timer.
+  const pinnedIds = useMemo(() => [...focus.now, ...focus.next].map((e) => e.id), [focus]);
+  const extraIds = useMemo(() => pinnedIds.filter((id) => !byId.has(id)), [pinnedIds, byId]);
+  const extraQ = useItems(extraIds);
+  const extraItems = extraQ.data;
+  // The Tree's Desk chip: Now and Next lead the tree, each with what's under it, and leave the tree below. Your
+  // Desk, so only with your work or everyone's in view. Remembered; off by default.
+  const [treeDesk, setTreeDesk] = useState(() => load('treeDesk', false));
+  const toggleTreeDesk = () => setTreeDesk((v) => (save('treeDesk', !v), !v));
+  const desk = useMemo(() => {
+    if (!treeDesk || (scopeKey !== 'me' && scopeKey !== 'all')) return null;
+    const of = (lane) => focus[lane].map((e) => byId.get(e.id) || extraItems?.find((i) => i.id === e.id)).filter(Boolean);
+    return { now: of('now'), next: of('next') };
+  }, [treeDesk, scopeKey, focus, byId, extraItems]);
   const rows = useMemo(
-    () => visibleRows(items, { types, scope, filters, collapsed, revealed, top: treeTop, columns: workflowColumns(config, types), ready: closeReady }),
-    [items, types, scope, filters, collapsed, revealed, treeTop, config, closeReady],
+    () => visibleRows(items, { types, scope, filters, collapsed, revealed, top: treeTop, columns: workflowColumns(config, types), ready: closeReady, desk }),
+    [items, types, scope, filters, collapsed, revealed, treeTop, config, closeReady, desk],
   );
   const stats = useMemo(() => sprintStats(items, types, scope, workflowColumns(config, types)), [items, types, scope, config]);
   // Tags on the work in view, with counts, for the filter menu: none, no Tags section.
@@ -377,11 +394,10 @@ export function App() {
   const [nameStyle, setNameStyleState] = useState(() => load('treeNames', 'initials'));
   const setNameStyle = useCallback((s) => (setNameStyleState(s), save('treeNames', s)), []);
   const nameOf = useMemo(() => nameFormatter([me, ...people, ...sprintPeople], nameStyle), [me, people, sprintPeople, nameStyle]);
-  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   // Every row the filters show, folded or not: what Select all and Ctrl+A check.
   const allRows = useMemo(
-    () => (collapsed.size ? visibleRows(items, { types, scope, filters, collapsed: new Set(), revealed, top: treeTop, columns: workflowColumns(config, types), ready: closeReady }) : rows),
-    [rows, items, types, scope, filters, collapsed, revealed, treeTop, config, closeReady],
+    () => (collapsed.size ? visibleRows(items, { types, scope, filters, collapsed: new Set(), revealed, top: treeTop, columns: workflowColumns(config, types), ready: closeReady, desk }) : rows),
+    [rows, items, types, scope, filters, collapsed, revealed, treeTop, config, closeReady, desk],
   );
   // Checked rows hidden inside a folded parent, counted on that parent so nothing is checked out of sight.
   const checkedInside = useMemo(() => {
@@ -477,8 +493,6 @@ export function App() {
     [config, byId],
   );
 
-  const focusQ = useFocus(ready);
-  const focus = focusQ.data || EMPTY_FOCUS;
   const saveFocus = useSaveFocus();
   const focusLane = useMemo(() => {
     const m = new Map();
@@ -740,11 +754,6 @@ export function App() {
     [focusLane, focusInherited, pin, unpin],
   );
 
-  // Pinned items outside the loaded sprint still need titles for the tray, week grid and timer.
-  const pinnedIds = useMemo(() => [...focus.now, ...focus.next].map((e) => e.id), [focus]);
-  const extraIds = useMemo(() => pinnedIds.filter((id) => !byId.has(id)), [pinnedIds, byId]);
-  const extraQ = useItems(extraIds);
-  const extraItems = extraQ.data;
   // Pins Azure DevOps didn't return once the lookup answered (deleted, moved, or no longer readable). Views leave them
   // out instead of waiting for them forever, and a notice offers to unpin each one.
   const missingPins = useMemo(
@@ -867,6 +876,16 @@ export function App() {
   // The sprint picker is for the Tree and Board: the Focus page always shows the current sprint (or the pick, for a team
   // with no current sprint).
   const currentSprint = iterations.find((i) => i.timeFrame === 'current' && i.startDate);
+  // A sprint that ends with the page open: the picker moves on to the next one if it was showing the one that ended.
+  const lastCurrent = useRef(null);
+  useEffect(() => {
+    if (!currentSprint) return;
+    const was = lastCurrent.current;
+    lastCurrent.current = { team, id: currentSprint.id };
+    if (!was || was.team !== team || was.id === currentSprint.id || iterationId !== was.id) return;
+    setIterationId(currentSprint.id);
+    toast(`${currentSprint.name} started`);
+  }, [team, currentSprint?.id]);
   const focusElsewhere = view === 'focus' && !!currentSprint && currentSprint.id !== iterationId;
   const currentQ = useSprint(team, focusElsewhere ? currentSprint.id : null);
   // Open work the last few finished sprints left behind, offered for the sprint under way until it's moved or hidden.
@@ -898,9 +917,6 @@ export function App() {
   }, [niceKey.current, config?.usePriority]);
   // Hides the counts row and Now/Next above the tree and board, for more room.
   const [headerCollapsed, setHeaderCollapsed] = useState(() => load('headerCollapsed', false));
-  // The Desk in the Tree's header: off by default, since rows show their pins.
-  const [treeDesk, setTreeDesk] = useState(() => load('treeDesk', false));
-  const toggleTreeDesk = () => setTreeDesk((v) => (save('treeDesk', !v), !v));
   const deskCount = (shownFocus?.now?.length || 0) + (shownFocus?.next?.length || 0);
   const [pushesCollapsed, setPushesCollapsed] = useState(() => load('pushesCollapsed', false));
   // How much wider than usual the side pane is, per view (dragged at the gap between it and the sprint).
@@ -1206,7 +1222,9 @@ export function App() {
   // Carry-over: everything left open moves to the sprint under way in one go (Undo puts it back), or Review shows the
   // latest sprint that left work open in the Tree, done work hidden and the open work checked for the bulk bar.
   const carryable = carry ? carry.items.filter((i) => !carryReady.has(i.id)) : [];
-  const moveCarry = (e) => bulk.moveTo(carryable.map((i) => i.id), carryTarget, { from: e.currentTarget.getBoundingClientRect(), pool: carryable });
+  // To the sprint the banner names, which the server worked out, not the page's idea of the current one.
+  const moveCarry = (e) =>
+    bulk.moveTo(carryable.map((i) => i.id), { key: carry.target.id, to: carry.target.path, label: carry.target.name }, { from: e.currentTarget.getBoundingClientRect(), pool: carryable });
   const [carryReview, setCarryReview] = useState(null);
   const reviewCarry = () => {
     const s = carry?.sprints[0];
@@ -1767,7 +1785,7 @@ export function App() {
               ) : (
                 <>
                   {/* The Tree's compact header: the sprint on one line, then one filter field (side by side when there's
-                      room). The Desk is off by default here, since rows show their pins; the Desk chip brings it back. */}
+                      room). The Desk chip puts Now and Next at the top of the tree itself (visibleRows). */}
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
                     {iteration && sprintQ.data ? (
                       <SprintLine team={team} iteration={iteration} stats={stats} scopeLabel={scope.label} className="flex-[1_1_440px] max-md:basis-full" />
@@ -1794,7 +1812,7 @@ export function App() {
                         searchRef={searchRef}
                       />
                       {config && (
-                        <Tip content={treeDesk ? 'Hide the Desk' : 'Show the Desk: Now and Next'}>
+                        <Tip content={treeDesk ? 'Back to one tree' : 'Now and Next at the top of the tree'}>
                           <Chip on={treeDesk} onClick={toggleTreeDesk} count={deskCount || null}>
                             {!treeDesk && <Pin size={12} className="-rotate-45" />}
                             Desk
@@ -1806,19 +1824,6 @@ export function App() {
                       </IconButton>
                     </div>
                   </div>
-                  {config && treeDesk && (
-                    <FocusTray
-                      focus={shownFocus}
-                      loading={!focusQ.data}
-                      error={focusQ.error}
-                      lookupItem={lookupItem}
-                      weekTotal={weekTotal}
-                      sprintItems={items.filter((i) => i.inSprint)}
-                      onOpen={openItem}
-                      onPin={pin}
-                      onUnpin={unpin}
-                    />
-                  )}
                   {!checked.size && carryBanner}
                 </>
               )}

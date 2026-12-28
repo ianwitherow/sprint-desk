@@ -10,7 +10,8 @@ import { attachmentFile, previewClick } from './Preview.jsx';
 import { Push, groupPushes } from './PushFeed.jsx';
 import { NoteText, timeRange } from './WorkLog.jsx';
 import { MenuItem, MenuPopover } from './IterationMenu.jsx';
-import { Avatar, IconButton, ItemLink, Skeleton, Tip, Truncate, useApp } from './ui.jsx';
+import { Avatar, Empty, IconButton, ItemLink, Skeleton, Tip, Truncate, useApp } from './ui.jsx';
+import { ItemHierarchy } from './SprintPane.jsx';
 
 // The team stream: pushes, sprint changes, comments, files and the work log, newest first. Focus's "On the team" card
 // shows the latest few; the Activity page shows it all, by day. Both use the same kind toggles.
@@ -124,7 +125,7 @@ export function UpdateRow({ event: e, full = false }) {
         <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
           <Icon size={13} className={cx('shrink-0', kind === 'mention' ? 'text-accent-text' : 'text-ink-3')} />
           <span className="shrink-0 text-ink-3">{label}</span>
-          <ItemLink item={e.item} iconSize={9} className="min-w-0 text-ink-2 hover:text-ink" />
+          <ItemLink item={e.item} iconSize={9} tip={e.item && <ItemHierarchy item={e.item} />} className="min-w-0 text-ink-2 hover:text-ink" />
         </div>
         {commentsOf(e).map((c) =>
           full ? (
@@ -182,7 +183,7 @@ export function WorkRow({ row: { kind, item, e, b, at }, full = false }) {
         <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
           {kind === 'work' ? <NotebookPen size={13} className="shrink-0 text-ink-3" /> : <GitBranch size={13} className="shrink-0 text-ink-3" />}
           <span className="shrink-0 text-ink-3">{kind === 'work' ? 'Worked on' : b.created ? 'Created a branch for' : 'Saved a branch for'}</span>
-          <ItemLink item={item} iconSize={9} className="min-w-0 text-ink-2 hover:text-ink" />
+          <ItemLink item={item} iconSize={9} tip={<ItemHierarchy item={item} />} className="min-w-0 text-ink-2 hover:text-ink" />
         </div>
         {kind === 'work' ? (
           <>

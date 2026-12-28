@@ -169,6 +169,10 @@ export function TipBubble() {
       style={{ position: 'fixed', left: 0, top: 0, visibility: 'hidden' }}
       onPointerEnter={store.hold}
       onPointerLeave={store.closeSoon}
+      // A link or button in it (an item in a list, say) has done its job once clicked. Capture, because some stop the
+      // click from going on to the row under the portal; closed a tick later, since closing at once would unmount the
+      // button before its own click handler runs.
+      onClickCapture={(e) => e.target.closest('button, a') && setTimeout(store.close)}
     >
       {cur.content}
     </div>,

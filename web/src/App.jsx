@@ -1485,6 +1485,7 @@ export function App() {
   // Every row reads this context, so its actions keep their identity: they depend on state that changes on every
   // render (the focus mutation, say), and a new function each time re-rendered the whole tree.
   const stable = {
+    lookupItem: useStable(lookupWeekItem),
     pin: useStable(pin),
     unpin: useStable(unpin),
     markDone: useStable(markDone),

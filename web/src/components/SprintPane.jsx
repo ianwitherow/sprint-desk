@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowUpDown, CalendarCheck, CalendarDays, Check, ChevronRight, GitBranch, List, ListTree, PanelRightClose, RefreshCw } from 'lucide-react';
-import { useSprint } from '../lib/api.js';
+import { useSprint, useWorkItem } from '../lib/api.js';
 import { cx, displayName, fmtDate, load, save } from '../lib/util.js';
 import { opensItem } from '../lib/newTab.js';
 import { isDone, readyToClose, sprintStats, stateInfo, visibleRows } from '../lib/workitems.js';
@@ -272,6 +272,25 @@ export function Lineage({ item, byId, onOpen }) {
       ))}
     </div>
   );
+}
+
+/**
+ * Lineage for any item, such as one in a feed: from the loaded sprint when its parents are there, otherwise fetched.
+ * A top-level item, or one still loading, shows its full title.
+ */
+export function ItemHierarchy({ item }) {
+  const app = useApp();
+  const look = app?.lookupItem;
+  const local = look?.(item.id);
+  const chain = [];
+  for (let p = local && look(local.parentId); p && chain.length < 10; p = look(p.parentId)) chain.unshift(p);
+  const known = chain.length > 0 || (local && !local.parentId);
+  const q = useWorkItem(known ? null : item.id);
+  const rows = chain.length ? [...chain, local] : q.data?.ancestors?.length ? [...q.data.ancestors, item] : null;
+  if (!rows) return <span>{item.title}</span>;
+  // Linked in order, so Lineage can walk up from the item whatever the fetched summaries carry.
+  const byId = new Map(rows.map((r, k) => [r.id, { ...r, parentId: rows[k - 1]?.id }]));
+  return <Lineage item={byId.get(item.id)} byId={byId} onOpen={(id) => app?.openItem?.(id)} />;
 }
 
 /**

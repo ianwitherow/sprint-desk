@@ -456,7 +456,7 @@ function ItemNotes({ item, adding, onAdding, quiet }) {
                     <RotateCcw size={12} />
                   </IconButton>
                 ) : (
-                  <IconButton label="Mark done: kept here for history, hidden from rows and Now" onClick={() => markDone(true)} className="size-6">
+                  <IconButton label="Mark notes done: kept here for history, hidden from rows and Now" onClick={() => markDone(true)} className="size-6">
                     <Check size={13} />
                   </IconButton>
                 )}

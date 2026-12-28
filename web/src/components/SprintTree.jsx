@@ -378,7 +378,7 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
       {flash && <span aria-hidden className="reveal-flash pointer-events-none absolute inset-0 rounded-lg" />}
       {selected && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent" />}
       {familyLane && (
-        <Tip content={cover ? `Covered by pinned #${cover.root}` : lane === 'now' ? 'Pinned to Now' : 'Queued in Next'} side="left">
+        <Tip content={cover ? `Covered by pinned #${cover.root}` : lane === 'now' ? 'Pinned to Now' : 'Pinned to Next'} side="left">
           <span
             className={cx(
               'absolute -left-3 w-[3px]',
@@ -409,7 +409,7 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
         <RowCheck item={item} checked={checked} onCheck={onCheck} />
         <span className="wi-id shrink-0 font-mono text-[11.5px] text-ink-2 tabular-nums">{item.id}</span>
         {lane && (
-          <Tip content={lane === 'now' ? 'Pinned to Now' : 'Queued in Next'}>
+          <Tip content={lane === 'now' ? 'Pinned to Now' : 'Pinned to Next'}>
             <Pin size={12} className={cx('shrink-0 -rotate-45', lane === 'now' ? 'fill-accent-text text-accent-text' : 'text-ink-3')} />
           </Tip>
         )}
@@ -443,7 +443,7 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
           <AddChild parent={item} iteration={iteration} />
           {!cover && (
             <IconButton
-              label={lane === 'now' ? 'Unpin (n)' : 'Pin to Now (n)'}
+              label={lane === 'now' ? 'Unpin from Now (n)' : 'Pin to Now (n)'}
               className="size-7"
               onClick={() => (lane === 'now' ? unpin(item.id) : pin(item.id, 'now'))}
             >

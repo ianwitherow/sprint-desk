@@ -276,7 +276,7 @@ function FeedRow({ event, lookup, onDismiss }) {
         </div>
       </div>
       <div className="flex shrink-0 items-start gap-0.5">
-        <IconButton label={lane ? `Unpin from ${lane === 'now' ? 'Now' : 'Up next'}` : 'Add to Up next'} active={!!lane} onClick={togglePin} className="size-7">
+        <IconButton label={lane ? `Unpin from ${lane === 'now' ? 'Now' : 'Next'}` : 'Add to Next'} active={!!lane} onClick={togglePin} className="size-7">
           {lane ? <PinOff size={14} /> : <Pin size={14} />}
         </IconButton>
         <IconButton label="Dismiss" onClick={() => onDismiss([event])} className="size-7">

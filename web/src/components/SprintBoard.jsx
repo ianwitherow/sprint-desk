@@ -309,7 +309,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
             key={c.name + i}
             aria-label={c.name}
             onDragOver={(e) => {
-              // Moving a card changes its state, which a read-only token can't; cards still drag onto Now and Up next.
+              // Moving a card changes its state, which a read-only token can't; cards still drag onto Now and Next.
               if (readOnly || !isItemDrag(e) || !isDragFrom(e, 'board')) return;
               e.preventDefault();
               e.dataTransfer.dropEffect = 'move';

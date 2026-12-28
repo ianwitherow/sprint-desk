@@ -44,7 +44,7 @@ import { CloseKidsDialog } from './components/CloseKidsDialog.jsx';
 import { TagsDialog, tagsAsking } from './components/TagsDialog.jsx';
 
 const EMPTY_FOCUS = { now: [], next: [], log: [] };
-// Now holds the focused item plus up to two more; anything past that moves to the top of Up next.
+// Now holds the focused item plus up to two more; anything past that moves to the top of Next.
 const NOW_LIMIT = 3;
 /** How long a row keeps its NEW tag after being added to the sprint, unless its bell entry is dismissed first. */
 const NEW_WORKDAYS = 2;
@@ -102,13 +102,13 @@ function isTyping(e) {
   return e.target.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"]:not(aside)');
 }
 
-const LANE_NAME = { now: 'Now', next: 'Up next' };
+const LANE_NAME = { now: 'Now', next: 'Next' };
 const laneIds = (f) => ({ now: f.now.map((e) => e.id), next: f.next.map((e) => e.id) });
-// The state changes automations made as items went into Up next, so saving the lanes back (Undo) keeps them.
+// The state changes automations made as items went into Next, so saving the lanes back (Undo) keeps them.
 const movedOf = (f) => Object.fromEntries(f.next.filter((e) => e.moved).map((e) => [e.id, e.moved]));
 // What automations did, for a toast: "Moved to Active (was New)" or "#1 to Active, #2 to New".
 const movesText = (moves) => `${moves.length === 1 ? `Moved to ${moves[0].to} (was ${moves[0].from})` : moves.map((m) => `#${m.id} to ${m.to}`).join(', ')} · Automations`;
-const bumpedNotice = (bumped) => (bumped.length ? { title: `Moved ${bumped.map((x) => `#${x}`).join(', ')} to Up next`, description: `Now holds up to ${NOW_LIMIT} items.` } : null);
+const bumpedNotice = (bumped) => (bumped.length ? { title: `Moved ${bumped.map((x) => `#${x}`).join(', ')} to Next`, description: `Now holds up to ${NOW_LIMIT} items.` } : null);
 
 export function App() {
   const mobile = useIsMobile();
@@ -508,8 +508,8 @@ export function App() {
   // Pinned items by id, sprint or not. Set further down, once the pins outside the sprint have loaded.
   const itemFor = useRef(() => null);
   /**
-   * Settings > Automations for a change of lanes: going into Now or Up next can move an item's state along, and
-   * taking it out of Up next (not into Now, and not folded into a pinned parent) can put back what going in did.
+   * Settings > Automations for a change of lanes: going into Now or Next can move an item's state along, and
+   * taking it out of Next (not into Now, and not folded into a pinned parent) can put back what going in did.
    * Returns the moves for items already loaded ({ id, from, to, next }), and the ones to look up first.
    */
   const planAutomations = useCallback(
@@ -691,7 +691,7 @@ export function App() {
     [config, types, focus, saveFocus, setItemState],
   );
 
-  // Deletes items (confirmed in DeleteDialog) into the Recycle Bin. They come off Now and Up next and out of the
+  // Deletes items (confirmed in DeleteDialog) into the Recycle Bin. They come off Now and Next and out of the
   // selection, and the card closes if it shows one. Undo restores them and their pins.
   const removeItems = useCallback(
     async (list) => {
@@ -748,7 +748,7 @@ export function App() {
     () => (missingPins.length ? { ...focus, now: focus.now.filter((e) => !missingPins.includes(e.id)), next: focus.next.filter((e) => !missingPins.includes(e.id)) } : focus),
     [focus, missingPins],
   );
-  // Settings > Automations: finished work comes off Now and Up next, wherever it was finished. What you pin while it's
+  // Settings > Automations: finished work comes off Now and Next, wherever it was finished. What you pin while it's
   // already finished stays (remembered in this browser), and so does anything put back with Undo.
   const finishedOff = automations(config).finishedOff;
   const seenOpen = useRef(new Set());
@@ -773,8 +773,8 @@ export function App() {
     done.forEach((id) => takenOff.current.add(id));
     const off = (x) => !done.includes(x);
     const what = done.length === 1 ? `#${done[0]}` : `${done.length} finished items`;
-    saveLanes({ now: focus.now.map((e) => e.id).filter(off), next: focus.next.map((e) => e.id).filter(off) }, `Took ${what} off the Desk`, {
-      title: `Took ${what} off the Desk`,
+    saveLanes({ now: focus.now.map((e) => e.id).filter(off), next: focus.next.map((e) => e.id).filter(off) }, `Unpinned ${what}`, {
+      title: `Unpinned ${what}`,
       description: done.length === 1 ? `It's ${itemOf(done[0]).state}` : done.map((x) => `#${x}`).join(', '),
     });
   }, [finishedOff, pinnedIds, byId, extraItems, types]);
@@ -1766,7 +1766,7 @@ export function App() {
                         searchRef={searchRef}
                       />
                       {config && (
-                        <Tip content={treeDesk ? 'Hide the Desk' : 'Show the Desk: Now and Up next'}>
+                        <Tip content={treeDesk ? 'Hide the Desk' : 'Show the Desk: Now and Next'}>
                           <Chip on={treeDesk} onClick={toggleTreeDesk} count={deskCount || null}>
                             {!treeDesk && <Pin size={12} className="-rotate-45" />}
                             Desk

@@ -210,7 +210,7 @@ export function EntryEditor({ entry, week, children, align = 'start', side }) {
 
 /**
  * Logging time to a day: pick what you worked on from one list (filter it, type a #number, or a new label), how long,
- * and an optional note. Suggestions come first: Now, what's logged this week, Up next, then labels you've used.
+ * and an optional note. Suggestions come first: Now, what's logged this week, Next, then labels you've used.
  */
 function LogForm({ day, week, candidates, lookupItem, onCancel }) {
   const { team, focusLane } = useApp();
@@ -234,7 +234,7 @@ function LogForm({ day, week, candidates, lookupItem, onCancel }) {
   const remote = useFind(q.length >= 3 && !idMatch ? q : '', team);
   const hours = custom ? evalMath(custom) : amount;
 
-  // Suggestions, each once: Now, logged this week (most first), Up next.
+  // Suggestions, each once: Now, logged this week (most first), Next.
   const total = new Map(rows.map((r) => [r.key, r.total]));
   const loggedText = (key) => (total.get(key) ? `${fmtHM(total.get(key))} this week` : null);
   const asItem = (i, why) => ({ key: itemKey(i.id), id: i.id, title: i.title || `#${i.id}`, type: i.type, why });
@@ -248,7 +248,7 @@ function LogForm({ day, week, candidates, lookupItem, onCancel }) {
     const id = Number(r.key.slice(3));
     push(asItem(find(id) || { id, title: r.meta?.title, type: r.meta?.type }, loggedText(r.key)));
   }
-  for (const id of lane('next')) find(id) && push(asItem(find(id), ['Up next', loggedText(itemKey(id))].filter(Boolean).join(' · ')));
+  for (const id of lane('next')) find(id) && push(asItem(find(id), ['Next', loggedText(itemKey(id))].filter(Boolean).join(' · ')));
   // Rows on the week with nothing logged yet (added in the grid, or copied from an earlier week).
   for (const r of rows.filter((r) => !r.total && r.key.startsWith('wi:'))) {
     const id = Number(r.key.slice(3));

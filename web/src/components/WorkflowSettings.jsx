@@ -529,7 +529,7 @@ function StateMeanings({ config }) {
 const RULES = [
   { key: 'timerStart', label: 'A timer starts on it' },
   { key: 'intoNow', label: 'It goes into Now' },
-  { key: 'intoNext', label: 'It goes into Up next' },
+  { key: 'intoNext', label: 'It goes into Next' },
 ];
 const selectBox = 'h-8 w-full rounded-lg border border-line-strong bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text disabled:opacity-50';
 const DESK_TYPES = [...SHOWN_TYPES, 'Feature', 'Epic'];
@@ -604,7 +604,7 @@ export function AutomationSettings({ config }) {
             </Fragment>
           ))}
           <label htmlFor="auto-leaveNext" className={cx(!rules.intoNext && 'opacity-50')}>
-            It comes out of Up next
+            It comes out of Next
           </label>
           <select id="auto-leaveNext" value={rules.leaveNext || ''} disabled={!rules.intoNext} onChange={(e) => set('leaveNext', e.target.value)} className={selectBox}>
             <option value="">Leave its state alone</option>
@@ -618,8 +618,8 @@ export function AutomationSettings({ config }) {
           </select>
           {hint(
             rules.intoNext
-              ? ['Only undoes what going into Up next did.', appliesTo(rules.leaveNext)].filter(Boolean).join(' ')
-              : 'This undoes what going into Up next does, so set that first.',
+              ? ['Only undoes what going into Next did.', appliesTo(rules.leaveNext)].filter(Boolean).join(' ')
+              : 'This undoes what going into Next does, so set that first.',
           )}
         </div>
       </div>
@@ -627,7 +627,7 @@ export function AutomationSettings({ config }) {
         <div className="text-ink">When work is finished...</div>
         <label className="mt-2.5 flex items-start gap-3">
           <input type="checkbox" checked={rules.finishedOff} onChange={(e) => set('finishedOff', e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
-          <span className="text-ink">Take it off Now and Up next</span>
+          <span className="text-ink">Take it off Now and Next</span>
         </label>
       </div>
       <div className="border-t border-line pt-4">

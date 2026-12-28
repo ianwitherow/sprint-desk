@@ -8,7 +8,7 @@ import { Truncate, TypeIcon, useApp } from './ui.jsx';
 
 const iterName = (p) => (p || '').split('\\').pop();
 
-/** Search sprint items first, then the whole project, and pin the pick to Now (Enter) or Up next (Shift+Enter). */
+/** Search sprint items first, then the whole project, and pin the pick to Now (Enter) or Next (Shift+Enter). */
 export function AddToDesk({ sprintItems, pinnedIds, onPin, label = 'Add' }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -59,7 +59,7 @@ export function AddToDesk({ sprintItems, pinnedIds, onPin, label = 'Add' }) {
         <span className="flex shrink-0 overflow-hidden rounded-md border border-line text-[11.5px] font-medium group-data-[selected=true]/row:border-line-strong">
           {[
             ['now', 'Now'],
-            ['next', 'Up next'],
+            ['next', 'Next'],
           ].map(([lane, text], k) => (
             <button
               key={lane}
@@ -134,7 +134,7 @@ export function AddToDesk({ sprintItems, pinnedIds, onPin, label = 'Add' }) {
               )}
             </Command.List>
             <div className="border-t border-line px-3 py-2 text-[11px] text-ink-3">
-              <kbd>Enter</kbd> adds to Now · <kbd>Shift</kbd>+<kbd>Enter</kbd> adds to Up next
+              <kbd>Enter</kbd> adds to Now · <kbd>Shift</kbd>+<kbd>Enter</kbd> adds to Next
             </div>
           </Command>
         </Popover.Content>

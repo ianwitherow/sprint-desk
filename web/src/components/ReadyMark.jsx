@@ -4,7 +4,7 @@ import { cx } from '../lib/util.js';
 import { finishState } from '../lib/workflow.js';
 import { Tip, useApp } from './ui.jsx';
 
-const PILL = 'inline-flex shrink-0 items-center gap-1 rounded-md bg-ok-soft px-1.5 py-px font-mono text-[11px] text-ok';
+const PILL = 'inline-flex h-5 shrink-0 items-center gap-1 rounded-md bg-ok-soft px-1.5 font-mono text-[11px] leading-none tabular-nums text-ok';
 
 /**
  * On an open parent with everything under it finished (readyToClose): how many are done, and a click moves it to its
@@ -18,7 +18,10 @@ export function ReadyMark({ item, ready, className }) {
   const body = (
     <>
       <CircleCheck size={11} className="shrink-0" />
-      {ready.done}/{ready.done} done
+      {/* JetBrains Mono's digits sit high in their line box; this centres them on the icon. */}
+      <span className="relative top-px">
+        {ready.done}/{ready.done} done
+      </span>
     </>
   );
   if (!to || readOnly) return <span className={cx(PILL, className)}>{body}</span>;

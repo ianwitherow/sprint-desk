@@ -60,7 +60,7 @@ export function DataSettings() {
       const options = [
         summary.timesheet && { id: 'timesheet', label: 'Hours', detail: `${plural(summary.timesheet.weeks, 'week')}, ${plural(summary.timesheet.entries, 'log entry', 'log entries')}` },
         summary.notes && { id: 'notes', label: 'Release notes', detail: plural(summary.notes.count, 'note') },
-        summary.focus && { id: 'focus', label: 'Desk', detail: `${plural(summary.focus.pinned, 'pinned item')} in Now and Up next` },
+        summary.focus && { id: 'focus', label: 'Desk', detail: `${plural(summary.focus.pinned, 'pinned item')} in Now and Next` },
         summary.worklog && { id: 'worklog', label: 'Work log', detail: `${plural(summary.worklog.entries, 'entry', 'entries')}, ${plural(summary.worklog.branches, 'saved branch', 'saved branches')}` },
         summary.settings && { id: 'settings', label: 'Settings', detail: 'Team, workflow, branch names, time tracking and notifications' },
         prefs > 0 && { id: 'prefs', label: 'Preferences in this browser', detail: 'Theme, texture and view choices' },

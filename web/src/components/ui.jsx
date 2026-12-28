@@ -21,7 +21,7 @@ export function ItemLink({ item, className, style, iconSize = 10, icon = true, l
     <button
       type="button"
       {...opensItem(item.id)}
-      // On its own (a feed, a panel) it drags like a row, onto Now / Up next or the sprint row. Inside something that
+      // On its own (a feed, a panel) it drags like a row, onto Now / Next or the sprint row. Inside something that
       // drags already (the Now card, a tree row) it leaves the drag to that, so unpinning and multi-row drags still work.
       onMouseDown={(e) => (e.currentTarget.draggable = !e.currentTarget.parentElement?.closest('[draggable="true"]'))}
       onDragStart={(e) => {

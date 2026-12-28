@@ -97,8 +97,8 @@ export function PreviewHost() {
                 <a href={file.download} download={file.name} className={bar}>
                   <Download size={15} /> Download
                 </a>
-                <Tip content="Open in a new tab" icon>
-                  <a href={file.src} target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" className={cx(bar, 'px-2.5')}>
+                <Tip content="Open in new tab" icon>
+                  <a href={file.src} target="_blank" rel="noopener noreferrer" aria-label="Open in new tab" className={cx(bar, 'px-2.5')}>
                     <ExternalLink size={15} />
                   </a>
                 </Tip>

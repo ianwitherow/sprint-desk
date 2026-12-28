@@ -4,12 +4,12 @@
 // A rule names a state, or STARTED for each type's started state (Settings > Workflow). Rules only change work that
 // hasn't been started (its state is in the Not started category, like New or Ready), and only forward: New can go to
 // Ready or In Progress, but Ready never goes back to New, and nothing in progress or finished is touched. The one
-// exception is taking work out of Up next, which undoes what going into Up next did (see returnedState).
+// exception is taking work out of Next, which undoes what going into Next did (see returnedState).
 import { startState } from './workflow.js';
 
 /** A rule's target meaning each type's started state. */
 export const STARTED = '@started';
-/** The "put it back" choice meaning the state it had before it went into Up next. */
+/** The "put it back" choice meaning the state it had before it went into Next. */
 export const BEFORE = '@before';
 
 /**
@@ -27,7 +27,7 @@ export function automations(config) {
     // set), pin it to Now (on unless turned off), start a timer (off unless turned on). Pinning and the timer still
     // follow intoNow and timerStart, which leave alone work this already started.
     claudeStart: a.claudeStart || null,
-    // Finished work (done or removed) comes off Now and Up next. Off unless turned on.
+    // Finished work (done or removed) comes off Now and Next. Off unless turned on.
     finishedOff: a.finishedOff === true,
     claudePin: a.claudePin !== false,
     claudeTimer: a.claudeTimer === true,
@@ -57,8 +57,8 @@ export function automatedState(config, types, rule, item) {
 }
 
 /**
- * For work taken out of Up next without going into Now: the state to put it back to, or null. Only when going into
- * Up next moved it (`moved` is what that recorded, { from, to }) and it's still in that state, so anything started or
+ * For work taken out of Next without going into Now: the state to put it back to, or null. Only when going into
+ * Next moved it (`moved` is what that recorded, { from, to }) and it's still in that state, so anything started or
  * finished since is left alone.
  */
 export function returnedState(config, types, item, moved) {

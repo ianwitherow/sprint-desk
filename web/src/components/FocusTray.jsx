@@ -75,11 +75,11 @@ function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine, lane = 'next'
         <span className="flex items-center">
           {lane === 'now' && item && <TimerButton rowKey={itemKey(item.id)} meta={{ kind: 'item', id: item.id, title: item.title, type: item.type }} compact />}
           {lane === 'next' && (
-            <IconButton label="Move to Now" className="size-5 opacity-0 group-hover:opacity-100" onClick={() => onPin(entry.id, 'now')}>
+            <IconButton label="Pin to Now" className="size-5 opacity-0 group-hover:opacity-100" onClick={() => onPin(entry.id, 'now')}>
               <ArrowUpToLine size={11} />
             </IconButton>
           )}
-          <IconButton label="Unpin" className="size-5 opacity-0 group-hover:opacity-100" onClick={() => onUnpin(entry.id)}>
+          <IconButton label={`Unpin from ${lane === 'now' ? 'Now' : 'Next'}`} className="size-5 opacity-0 group-hover:opacity-100" onClick={() => onUnpin(entry.id)}>
             <X size={12} />
           </IconButton>
         </span>

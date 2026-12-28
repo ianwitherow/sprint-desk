@@ -346,8 +346,8 @@ function Body({ item, onOpen }) {
       {/* Right-click gives the item's menu, as on a row. */}
       <ItemContextMenu item={item}>
       <div className="flex w-fit items-center gap-1 text-[12px] font-medium text-ink-3">
-        {/* The handle for dragging the item out (onto Now, Up next, a sprint), so the title stays selectable. */}
-        <Tip content="Drag onto Now, Up next or a sprint">
+        {/* The handle for dragging the item out (onto Now, Next, a sprint), so the title stays selectable. */}
+        <Tip content="Drag onto Now, Next or a sprint">
           <span
             draggable
             onDragStart={(e) => dragItem(e, item.id, 'link')}
@@ -411,35 +411,54 @@ function Body({ item, onOpen }) {
               <Pin size={13} /> Covered by pinned #{cover.root}
             </span>
           </Tip>
-        ) : lane === 'next' ? (
-          // Queued: one control that says so, with moving it to Now or taking it out in its menu.
+        ) : lane ? (
+          // Pinned: one control that says which lane, with the item menu's own lane actions in its menu.
           <MenuPopover
             open={laneOpen}
             onOpenChange={setLaneOpen}
-            heading="Up next"
+            heading={lane === 'now' ? 'Now' : 'Next'}
             trigger={
               <Button className="!border-accent-text/50 !bg-accent-soft !text-accent-text">
-                <Hourglass size={13} /> Up next <ChevronDown size={13} className="-mr-0.5" />
+                {lane === 'now' ? <Pin size={13} /> : <Hourglass size={13} />} {lane === 'now' ? 'Now' : 'Next'} <ChevronDown size={13} className="-mr-0.5" />
               </Button>
             }
           >
-            <MenuItem icon={<Pin size={15} className="shrink-0 text-ink-3" />} onClick={() => (setLaneOpen(false), pin(item.id, 'now'))}>
-              Move to Now
-            </MenuItem>
-            <MenuItem icon={<X size={15} className="shrink-0 text-ink-3" />} onClick={() => (setLaneOpen(false), unpin(item.id))}>
-              Take it out of Up next
+            {lane === 'now' ? (
+              <MenuItem icon={<Hourglass size={15} className="shrink-0 text-ink-3" />} onClick={() => (setLaneOpen(false), pin(item.id, 'next'))}>
+                Add to Next
+              </MenuItem>
+            ) : (
+              <MenuItem icon={<Pin size={15} className="shrink-0 text-ink-3" />} onClick={() => (setLaneOpen(false), pin(item.id, 'now'))}>
+                Pin to Now
+              </MenuItem>
+            )}
+            <MenuItem icon={<PinOff size={15} className="shrink-0 text-ink-3" />} onClick={() => (setLaneOpen(false), unpin(item.id))}>
+              Unpin from {lane === 'now' ? 'Now' : 'Next'}
             </MenuItem>
           </MenuPopover>
         ) : (
-        <Tip content={lane === 'now' ? 'Remove from your Now lane' : 'Pin to your Now lane (only visible to you)'}>
-          <Button
-            onClick={() => (lane === 'now' ? unpin(item.id) : pin(item.id, 'now'))}
-            className={lane === 'now' ? '!border-accent-text/50 !bg-accent-soft !text-accent-text' : ''}
-          >
-            {lane === 'now' ? <PinOff size={13} /> : <Pin size={13} />}
-            {lane === 'now' ? 'Working on it' : 'Work on this'}
-          </Button>
-        </Tip>
+          // Split: the button pins to Now, its arrow adds the item to Next instead.
+          <span className="inline-flex">
+            <Tip content="Only visible to you">
+              <Button onClick={() => pin(item.id, 'now')} className="relative rounded-r-none hover:z-[1]">
+                <Pin size={13} /> Pin to Now
+              </Button>
+            </Tip>
+            <MenuPopover
+              open={laneOpen}
+              onOpenChange={setLaneOpen}
+              align="end"
+              trigger={
+                <Button aria-label="More pin options" className="relative -ml-px rounded-l-none !px-1.5 hover:z-[1]">
+                  <ChevronDown size={13} />
+                </Button>
+              }
+            >
+              <MenuItem icon={<Hourglass size={15} className="shrink-0 text-ink-3" />} onClick={() => (setLaneOpen(false), pin(item.id, 'next'))}>
+                Add to Next
+              </MenuItem>
+            </MenuPopover>
+          </span>
         )}
         <span className="flex items-center gap-1 rounded-lg border border-line-strong bg-raised px-1">
           <TimerButton rowKey={itemKey(item.id)} meta={rowMeta(item)} />
@@ -597,7 +616,7 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
               {ancestors?.map((a, i) => (
                 <span key={a.id} className="flex min-w-0 items-center gap-1">
                   {i > 0 && <ChevronRight size={13} className="shrink-0 text-ink-3" />}
-                  {/* Like any item link: right-click for its menu, drag onto Now, Up next or a sprint. */}
+                  {/* Like any item link: right-click for its menu, drag onto Now, Next or a sprint. */}
                   <ItemContextMenu item={a}>
                     <button
                       type="button"
@@ -641,7 +660,7 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
                 <IconButton label={full ? 'Exit full screen (f)' : 'Full screen (f)'} onClick={onToggleFull}>
                   {full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
                 </IconButton>
-                <IconButton label="Open in a new tab" onClick={() => openInNewTab(id)}>
+                <IconButton label="Open in new tab" onClick={() => openInNewTab(id)}>
                   <SquareArrowOutUpRight size={15} />
                 </IconButton>
                 <span className="mx-1 h-5 w-px bg-line" />

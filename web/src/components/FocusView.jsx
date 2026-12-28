@@ -205,7 +205,7 @@ function useFitTitle(title) {
 }
 
 /**
- * The state with its next step beside it: "Set to Active" for an item that's still New, "Unpin" for one that's
+ * The state with its next step beside it: "Set to Active" for an item that's still New, "Unpin from Now" for one that's
  * already done, else "Mark done" (or "Move to Resolved"). The state itself opens the column menu.
  */
 function StateStep({ item, startAs, onDone }) {
@@ -227,7 +227,7 @@ function StateStep({ item, startAs, onDone }) {
       </span>
     );
   return (
-    // Frosted like the Up next list, since the Now card's ring runs behind it.
+    // Frosted like the Next list, since the Now card's ring runs behind it.
     <span className="inline-flex h-7 shrink-0 items-stretch overflow-hidden rounded-lg bg-hero-ink/10 text-[12px] backdrop-blur-[4px]">
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
@@ -254,7 +254,7 @@ function StateStep({ item, startAs, onDone }) {
       ) : finished ? (
         <Tip content={`Already ${item.state}: takes it off Now`}>
           <button type="button" onClick={() => unpin(item.id, { notice: true })} className="inline-flex items-center gap-1.5 pr-2.5 pl-2 font-semibold transition-colors hover:bg-hero-ink/[0.07]">
-            <PinOff size={13} /> Unpin
+            <PinOff size={13} /> Unpin from Now
           </button>
         </Tip>
       ) : (
@@ -526,7 +526,7 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
           <div className="mb-3 flex items-center gap-3 px-1">
             <span className="font-display text-[20px] font-medium text-ink">Which one has your focus?</span>
             <span className="text-[12px] text-ink-3">
-              Click a card or press {items.map((_, i) => i + 1).join(', ')}, or drag one to Up next
+              Click a card or press {items.map((_, i) => i + 1).join(', ')}, or drag one to Next
             </span>
             <button type="button" onClick={() => setChoosing(false)} aria-label="Close" className="ml-auto flex size-8 items-center justify-center rounded-lg text-ink-3 hover:bg-hover hover:text-ink">
               <X size={16} />
@@ -654,11 +654,11 @@ function ChoiceCard({ item, group, index, focused, weekHours, onPick, onToNext }
               <span className="size-1.5 rounded-full bg-current" /> Focus
             </span>
           ) : (
-            <Tip content="Move to Up next" icon>
+            <Tip content="Add to Next" icon>
               <button
                 type="button"
                 onClick={(e) => (e.stopPropagation(), onToNext())}
-                aria-label={`Move #${item.id} to Up next`}
+                aria-label={`Add #${item.id} to Next`}
                 className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-lg opacity-0 group-hover/choice:opacity-70 hover:bg-hero-ink/10 hover:!opacity-100 focus-visible:opacity-100"
               >
                 <Hourglass size={13} />
@@ -775,7 +775,7 @@ function ReadyHero({ next, groupFor, weekTotal, onStart, onRemove }) {
       <h2 className="relative mt-4 font-display text-[34px] leading-tight font-medium max-md:text-[27px]">Ready for the next one?</h2>
       <p className="relative mt-1 text-[14px] opacity-75">You lined these up as Next. Start one and the clock begins.</p>
       <div className="relative mt-6 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot uppercase">
-        Up next · {next.length} pinned
+        Next · {next.length} pinned
       </div>
       {/* Frosted: the rings behind show through softened, so they don't run sharp through the buttons. A light blur, or
           they vanish. */}
@@ -806,8 +806,8 @@ function ReadyHero({ next, groupFor, weekTotal, onStart, onRemove }) {
             >
               <Play size={12} className="fill-current" /> {i === 0 ? 'Start it' : 'Start'}
             </button>
-            <Tip content="Remove from Next" icon>
-              <button type="button" aria-label="Remove from Next" onClick={() => onRemove(item.id)} className="rounded-md p-1 opacity-60 hover:bg-hero-ink/10 hover:opacity-100">
+            <Tip content="Unpin from Next" icon>
+              <button type="button" aria-label="Unpin from Next" onClick={() => onRemove(item.id)} className="rounded-md p-1 opacity-60 hover:bg-hero-ink/10 hover:opacity-100">
                 <X size={14} />
               </button>
             </Tip>
@@ -888,7 +888,7 @@ function StartButton({ onClick, children = 'Start' }) {
   );
 }
 
-/** One row in a card's list: drags like a row, right-click for the item menu, a pin when it's in Now or Up next. */
+/** One row in a card's list: drags like a row, right-click for the item menu, a pin when it's in Now or Next. */
 function CardRow({ item, children }) {
   const { types, focusLane, focusInherited } = useApp();
   const lane = focusLane.get(item.id) || focusInherited.get(item.id)?.lane || null;
@@ -902,7 +902,7 @@ function CardRow({ item, children }) {
       </div>
       <NotesMark id={item.id} className="mt-1 text-accent-text" />
       {lane && (
-        <Tip content={lane === 'now' ? 'In Now' : 'In Up next'}>
+        <Tip content={lane === 'now' ? 'Pinned to Now' : 'Pinned to Next'}>
           <span className="mt-0.5 shrink-0 text-accent-text">{lane === 'now' ? <Pin size={12} /> : <Hourglass size={12} />}</span>
         </Tip>
       )}
@@ -1248,7 +1248,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
       document.removeEventListener('drop', stop);
     };
   }, []);
-  // Reordering Up next: the row the dragged item will land before (null = the end, undefined = not reordering).
+  // Reordering Next: the row the dragged item will land before (null = the end, undefined = not reordering).
   const [reorderBefore, setReorderBefore] = useState(undefined);
   const insertBefore = (e) => {
     const row = e.target.closest?.('[data-next-id]');
@@ -1351,13 +1351,13 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
 
         {loading ? (
           <section>
-            <h2 className="mb-3 font-display text-[24px] font-medium text-ink">Up next</h2>
+            <h2 className="mb-3 font-display text-[24px] font-medium text-ink">Next</h2>
             <ListSkeleton />
           </section>
         ) : (nowItem || !upNext.length) && (
           <section>
-            <h2 className="mb-3 font-display text-[24px] font-medium text-ink max-md:text-[21px]">Up next</h2>
-            <DropZone onDrop={(id) => pin(id, 'next')} accept={(e) => !isDragFrom(e, 'next')} active={!!dragging && dragging !== 'next'} hint="Drop here to add to Up next" label="Drop to add to Up next" radius="rounded-2xl">
+            <h2 className="mb-3 font-display text-[24px] font-medium text-ink max-md:text-[21px]">Next</h2>
+            <DropZone onDrop={(id) => pin(id, 'next')} accept={(e) => !isDragFrom(e, 'next')} active={!!dragging && dragging !== 'next'} hint="Drop here to add to Next" label="Drop to add to Next" radius="rounded-2xl">
             {upNext.length ? (
               <ol
                 className="shadow-card divide-y divide-line overflow-hidden rounded-2xl border border-line bg-raised"
@@ -1461,7 +1461,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
               {completed.length > 0 && <CompletedCard cards={completed} open={openGroups.has(COMPLETED)} onToggle={() => toggleGroup(COMPLETED)} />}
             </div>
             ) : planShown.length ? (
-              // The Sprint pane's rows: hover one for its parents, right-click for the item menu, drag it to Now or Up next.
+              // The Sprint pane's rows: hover one for its parents, right-click for the item menu, drag it to Now or Next.
               <div role="tree" aria-label="Your sprint items" className="shadow-card rounded-2xl border border-line bg-raised p-2">
                 {planShown.map((r) => (
                   <PaneRow key={r.item.id} row={r} types={types} flat byId={byId} lit={false} ready={ready.get(r.item.id)} iteration={iteration} onOpen={onOpen} onToggle={() => {}} onDragRow={(e, item) => dragItem(e, item.id, 'focus')} tipSide="right" />

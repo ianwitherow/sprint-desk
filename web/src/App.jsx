@@ -121,7 +121,8 @@ export function App() {
   const theme = useThemePrefs();
 
   const types = useTypes(ready).data || {};
-  const teams = useTeams(ready).data || [];
+  const teamsQ = useTeams(ready);
+  const teams = teamsQ.data || [];
   const [team, setTeam] = useState('');
   const [iterationId, setIterationId] = useState('');
   const iterationsQ = useIterations(team);
@@ -1658,6 +1659,7 @@ export function App() {
               weekTotals={weekTotals}
               weekTotal={weekTotal}
               loading={!focusQ.data || !(focusElsewhere ? currentQ.data : sprintQ.data)}
+              error={focusQ.error || (focusElsewhere ? currentQ.error : sprintQ.error) || extraQ.error}
               repo={repo}
               onOpen={openItem}
               onFocus={focusOn}
@@ -1726,6 +1728,8 @@ export function App() {
                   {config && !headerCollapsed && !mobile && (
                     <FocusTray
                       focus={shownFocus}
+                      loading={!focusQ.data}
+                      error={focusQ.error}
                       lookupItem={lookupItem}
                       weekTotal={weekTotal}
                       sprintItems={items.filter((i) => i.inSprint)}
@@ -1792,6 +1796,8 @@ export function App() {
                   {config && treeDesk && (
                     <FocusTray
                       focus={shownFocus}
+                      loading={!focusQ.data}
+                      error={focusQ.error}
                       lookupItem={lookupItem}
                       weekTotal={weekTotal}
                       sprintItems={items.filter((i) => i.inSprint)}
@@ -1806,10 +1812,12 @@ export function App() {
             </div>
             {view === 'board' ? (
               <div className="min-h-0 flex-1 px-4 max-md:px-0">
-                {sprintQ.isError ? (
+                {!team && teamsQ.isError ? (
+                  <Empty title="Couldn't load teams">{teamsQ.error.message}</Empty>
+                ) : sprintQ.isError ? (
                   <Empty title="Couldn't load the sprint">{sprintQ.error.message}</Empty>
                 ) : (
-                  <SprintBoard items={items} scope={scope} filters={filters} onGroup={(g) => setFilter('group', g)} onOpen={openItem} />
+                  <SprintBoard items={items} loading={!sprintQ.data} scope={scope} filters={filters} onGroup={(g) => setFilter('group', g)} onOpen={openItem} />
                 )}
               </div>
             ) : (
@@ -1865,7 +1873,9 @@ export function App() {
                 }
               }}
             >
-              {sprintQ.isError ? (
+              {!team && teamsQ.isError ? (
+                <Empty title="Couldn't load teams">{teamsQ.error.message}</Empty>
+              ) : sprintQ.isError ? (
                 <Empty title="Couldn't load the sprint">{sprintQ.error.message}</Empty>
               ) : (
                 <SprintTree
@@ -1907,6 +1917,8 @@ export function App() {
               <SprintPane
                 team={team}
                 iteration={paneIteration}
+                loading={!iterationsSettled}
+                error={teamsQ.error || iterationsQ.error}
                 pick={panePicks[panePick] ? panePick : paneIteration === panePicks.current ? 'current' : 'next'}
                 picks={panePicks}
                 onPick={(p) => (save('sprintPanePick', p), setPanePick(p))}

@@ -3,7 +3,7 @@ import { ArrowUpToLine, CircleSlash, Crosshair, Hourglass, X } from 'lucide-reac
 import { fmtHM, fmtHours, itemKey } from '../lib/time.js';
 import { cx } from '../lib/util.js';
 import { opensItem } from '../lib/newTab.js';
-import { IconButton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { IconButton, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerButton } from './Time.jsx';
 import { AddToDesk } from './AddToDesk.jsx';
@@ -89,7 +89,8 @@ function NextChip({ entry, item, onOpen, onPin, onUnpin, dropLine, lane = 'next'
   );
 }
 
-export function FocusTray({ focus, lookupItem, weekTotal, onOpen, onPin, onUnpin, sprintItems }) {
+/** loading: the Desk hasn't come back yet, so empty lanes would be wrong; error: loading it failed. */
+export function FocusTray({ focus, loading, error, lookupItem, weekTotal, onOpen, onPin, onUnpin, sprintItems }) {
   const now = useDropZone('now', onPin);
   const next = useDropZone('next', onPin);
 
@@ -119,7 +120,13 @@ export function FocusTray({ focus, lookupItem, weekTotal, onOpen, onPin, onUnpin
         {...zone.handlers}
         className={cx('flex min-h-8 min-w-0 flex-wrap items-center gap-1.5 rounded-full border border-dashed px-1 transition-colors', zone.over ? 'border-accent-text bg-accent-soft/40' : 'border-transparent')}
       >
-        {focus[key].length ? chips(key, zone) : <span className="px-1 text-[12px] text-ink-3">Drop here</span>}
+        {focus[key].length ? (
+          chips(key, zone)
+        ) : error && loading ? (
+          <Tip content={error.message}>
+            <span className="px-1 text-[12px] text-danger">Couldn't load</span>
+          </Tip>
+        ) : loading ? <Skeleton className="h-6 w-28 rounded-full" /> : <span className="px-1 text-[12px] text-ink-3">Drop here</span>}
       </div>
     </div>
   );

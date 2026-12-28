@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlarmClock, Check, ChevronRight, Copy, GitBranch, Lock, NotebookPen, Pencil, Plus, RotateCcw, Sparkles, StickyNote, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { useItemWork, useWorklogActions } from '../lib/api.js';
+import { useItemWork, useWorklog, useWorklogActions } from '../lib/api.js';
 import { record } from '../lib/undo.js';
 import { branchName, cx, dayLabel, load, save } from '../lib/util.js';
 import { Button, IconButton, SectionLabel, Tip, useApp, useCollapsed } from './ui.jsx';
@@ -317,9 +317,12 @@ function Log({ item, log, adding, onAdding }) {
 /** Notes, branches and work log on an item's card, notes first. With none of them, quiet links to start each. */
 export function ItemWork({ item }) {
   const { branches, log, notes } = useItemWork(item.id);
+  // Until the work log loads, every item looks like it has none.
+  const worklogQ = useWorklog();
   const [addBranch, setAddBranch] = useState(false);
   const [addEntry, setAddEntry] = useState(false);
   const [addNotes, setAddNotes] = useState(false);
+  if (worklogQ.data === undefined) return worklogQ.isError ? <p className="mt-3 text-[12px] text-danger">Couldn't load the work log: {worklogQ.error.message}</p> : null;
   const none = !branches.length && !log.length && !notes && !addBranch && !addEntry && !addNotes;
   return (
     <>

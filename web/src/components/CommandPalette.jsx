@@ -246,7 +246,16 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
               <kbd>Esc</kbd>
             </div>
             <Command.List ref={listRef} className="max-h-[min(520px,62vh)] overflow-y-auto overscroll-contain p-2 max-md:max-h-[50dvh]">
-              <Command.Empty>Nothing found.</Command.Empty>
+              {/* The project search runs once typing settles, so it isn't "nothing" until that has come back. */}
+              <Command.Empty>
+                {remote.isFetching || (search.trim().length >= 3 && q !== search.trim()) ? (
+                  'Searching...'
+                ) : remote.isError ? (
+                  <span className="text-[12px] text-danger">Couldn't search the project: {remote.error.message}</span>
+                ) : (
+                  'Nothing found.'
+                )}
+              </Command.Empty>
               {idMatch && (
                 <Command.Group heading="Go to">
                   <Item value={`goto-${idMatch[1]}`} keywords={[search]} {...opensItem(Number(idMatch[1]))} onSelect={run(() => onOpenItem(Number(idMatch[1])))}>

@@ -8,7 +8,7 @@ import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHM, fmtHours, itemKey, labelKey
 import { useDebounced, useFind } from '../lib/api.js';
 import { cx } from '../lib/util.js';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
-import { Button, CopyId, IconButton, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Button, CopyId, Empty, IconButton, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { TimeField } from './DateTime.jsx';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
@@ -645,6 +645,7 @@ export function EntryLog({ week, lookupItem, dayTarget = 8, candidates = [] }) {
     );
   };
 
+  if (q.isError && !q.data) return <Empty title="Couldn't load the log">{q.error.message}</Empty>;
   if (q.isLoading) {
     return (
       <div className="space-y-3">

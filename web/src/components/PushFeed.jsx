@@ -289,7 +289,8 @@ export const PushFeed = memo(function PushFeed({ repos, repo, onRepo, config, on
       </div>
 
       <div className="paper-soft min-h-0 flex-1 overflow-y-auto rounded-b-2xl bg-panel px-4">
-        {q.isLoading ? (
+        {/* No repo yet: App picks one right after the config loads. */}
+        {q.isLoading || !repo ? (
           <div className="space-y-5 py-4">
             {Array.from({ length: 6 }, (_, i) => (
               <div key={i} className="flex gap-3">

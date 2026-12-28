@@ -265,6 +265,10 @@ body::after {
 }
 :root:not([data-texture="none"]) .paper-scroll { background-color: inherit; }
 
+/* Skeletons are sunken, or the line color on a sunken surface (a status tile, a chip) so they don't vanish into it. */
+[data-skeleton] { background-color: var(--sunken); }
+.bg-sunken [data-skeleton] { background-color: var(--line); }
+
 ::selection { background: var(--accent); color: var(--accent-ink); }
 :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 6px; }
 

@@ -238,7 +238,7 @@ function ReleasePicker({ value, onChange, team }) {
                 <Command loop>
                   <Command.Input autoFocus placeholder="Search releases, e.g. 122" className="h-11 w-full border-b border-line bg-transparent px-3 text-[13px] text-ink outline-none placeholder:text-ink-3" />
                   <Command.List className="max-h-[320px] overflow-y-auto p-1.5">
-                    <Command.Empty>{q.isLoading ? 'Loading releases...' : 'No releases found.'}</Command.Empty>
+                    <Command.Empty>{q.isPending ? 'Loading releases...' : q.isError ? <span className="text-[12px] text-danger">Couldn't load releases: {q.error.message}</span> : 'No releases found.'}</Command.Empty>
                     {releases.map((r) => (
                       <Command.Item
                         key={r.id}
@@ -382,7 +382,8 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
               </Tip>
             </div>
             <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3">
-              {!notes.length && <p className="px-2 py-4 text-[12px] text-ink-3">Notes you copy are kept here, so you can reopen one to add a follow-up release.</p>}
+              {notesQ.isError && !notesQ.data && <p className="px-2 py-4 text-[12px] text-danger">Couldn't load notes: {notesQ.error.message}</p>}
+              {notesQ.data && !notes.length && <p className="px-2 py-4 text-[12px] text-ink-3">Notes you copy are kept here, so you can reopen one to add a follow-up release.</p>}
               {notes.map((n) => (
                 <div
                   key={n.id}

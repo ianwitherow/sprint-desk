@@ -13,7 +13,7 @@ import { PointsMark } from './Points.jsx';
 import { ReadyMark } from './ReadyMark.jsx';
 import { isNiceToHave } from '../lib/priority.js';
 import { NewMark } from './Feed.jsx';
-import { Avatar, CopyId, IconButton, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, CopyId, IconButton, Skeleton, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { NotesMark } from './WorkLog.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { Lineage } from './SprintPane.jsx';
@@ -225,7 +225,8 @@ function columnTip(column, cards) {
   return [...now, `${now.length ? '\n' : ''}Holds: ${column.states.join(', ')}`].join('\n');
 }
 
-export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
+/** loading: the sprint's items haven't come back yet, so the counts and empty columns would be wrong. */
+export function SprintBoard({ items, loading, scope, filters, onGroup, onOpen }) {
   const { types, config, readOnly } = useApp();
   const columns = workflowColumns(config, types);
   const [mode, setMode] = useState(() => load('boardMode', 'tasks'));
@@ -280,7 +281,15 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
   return (
     <div className="flex h-full min-h-0 flex-col pt-4 pb-4 max-md:h-auto">
       <div className="mb-3 flex items-start gap-3 px-2 max-md:px-3">
-        <GroupChips cards={cards} value={filters.group} onChange={onGroup} className="flex-1" />
+        {loading ? (
+          <div className="flex flex-1 gap-1.5">
+            {[0, 1, 2].map((k) => (
+              <Skeleton key={k} className="h-7 w-24 rounded-lg" />
+            ))}
+          </div>
+        ) : (
+          <GroupChips cards={cards} value={filters.group} onChange={onGroup} className="flex-1" />
+        )}
         <div role="radiogroup" aria-label="Cards" className="inline-flex shrink-0 rounded-lg border border-line bg-sunken p-0.5">
           {[
             ['tasks', 'Tasks'],
@@ -337,7 +346,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
                 <button type="button" onClick={() => fold(c.name, false)} aria-label={`Expand ${c.name}`} className="group/fold flex h-full flex-col items-center gap-2 rounded-2xl pt-3 pb-3 hover:bg-hover">
                   <ChevronsRight size={14} className="text-ink-3 group-hover/fold:text-ink" />
                   <span className="size-2 shrink-0 rounded-full" style={{ background: columnColor(c, types) }} />
-                  <span className="rounded-full bg-raised px-1.5 font-mono text-[11px] text-ink-3">{byColumn[i].length}</span>
+                  {!loading && <span className="rounded-full bg-raised px-1.5 font-mono text-[11px] text-ink-3">{byColumn[i].length}</span>}
                   <span className="text-[13px] font-semibold whitespace-nowrap text-ink [writing-mode:vertical-rl]">{c.name}</span>
                 </button>
               </Tip>
@@ -348,7 +357,7 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
                 <span className="flex w-fit items-center gap-2">
                   <span className="size-2 rounded-full" style={{ background: columnColor(c, types) }} />
                   <span className="text-[13px] font-semibold text-ink">{c.name}</span>
-                  <span className="rounded-full bg-raised px-1.5 font-mono text-[11px] text-ink-3">{byColumn[i].length}</span>
+                  {!loading && <span className="rounded-full bg-raised px-1.5 font-mono text-[11px] text-ink-3">{byColumn[i].length}</span>}
                 </span>
               </Tip>
               <IconButton label={`Collapse ${c.name}`} onClick={() => fold(c.name, true)} className="-my-2 -mr-2 ml-auto size-9 opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100">
@@ -359,7 +368,8 @@ export function SprintBoard({ items, scope, filters, onGroup, onOpen }) {
               {byColumn[i].map((card) => (
                 <Card key={card.item.id} card={card} byId={byId} columns={columns} col={i} onOpen={onOpen} onMove={move} showOwner={scope.kind !== 'person'} ready={ready.get(card.item.id)} />
               ))}
-              {!byColumn[i].length && <div className="rounded-xl border border-dashed border-line-strong/70 px-3 py-6 text-center text-[12px] text-ink-3">Drop work here</div>}
+              {loading && [0, 1].map((k) => <Skeleton key={k} className="h-20 w-full rounded-xl" />)}
+              {!loading && !byColumn[i].length && <div className="rounded-xl border border-dashed border-line-strong/70 px-3 py-6 text-center text-[12px] text-ink-3">Drop work here</div>}
             </div>
             </>
             )}

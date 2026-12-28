@@ -396,9 +396,11 @@ export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onTogg
  * progress, each person's load and its items, while the tree shows something else. Tree rows dropped here move into
  * it; its rows drag out to the sprint list under the picker.
  *
- * iteration: the sprint picked (App resolves `pick`); landed / caught: a card just flew in, or rows were just dropped.
+ * iteration: the sprint picked (App resolves `pick`); loading: the team's sprints haven't come back yet, so a missing
+ * iteration isn't known to be missing; error: loading them failed; landed / caught: a card just flew in, or rows were
+ * just dropped.
  */
-export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dragIn, switcher, onOpen, onCollapse, onDragRow, onDropRows, onMove, aim, landed, caught, released }) {
+export function SprintPane({ team, iteration, loading, error, pick, onPick, picks, viewingId, dragIn, switcher, onOpen, onCollapse, onDragRow, onDropRows, onMove, aim, landed, caught, released }) {
   const { types, config, readOnly } = useApp();
   const reduce = useReducedMotion();
   const q = useSprint(team, iteration?.id);
@@ -620,10 +622,25 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
             </div>
             {over && <div className="mt-2 text-center text-[11.5px] font-medium text-accent-text">Drop to move into {iteration.name}</div>}
           </motion.div>
+        ) : error ? (
+          <div className="rounded-xl border border-dashed border-line px-3.5 py-3 text-[12px] text-danger">Couldn't load sprints: {error.message}</div>
+        ) : loading ? (
+          <div className="rounded-xl border border-line bg-raised/60 px-3.5 py-3">
+            <Skeleton className="h-[22px] w-48" />
+            <Skeleton className="mt-2.5 h-1.5 w-full rounded-full" />
+            <Skeleton className="mt-1.5 h-3 w-24" />
+          </div>
         ) : (
           <div className="rounded-xl border border-dashed border-line px-3.5 py-3 text-[12.5px] text-ink-3">No {pick} sprint is scheduled for this team.</div>
         )}
       </div>
+      {!iteration && loading && !error && (
+        <div className="space-y-2 p-4">
+          {[0, 1, 2, 3].map((k) => (
+            <Skeleton key={k} className="h-6 w-full" />
+          ))}
+        </div>
+      )}
       {iteration && (
         <div ref={scroller} className="paper-scroll min-h-0 flex-1 space-y-4 overflow-y-auto rounded-b-[15px] p-4">
           {people.length > 0 && (
@@ -722,7 +739,9 @@ export function SprintPane({ team, iteration, pick, onPick, picks, viewingId, dr
               )}
               Items
             </SectionLabel>
-            {!q.data ? (
+            {q.isError && !q.data ? (
+              <Empty title="Couldn't load the sprint">{q.error.message}</Empty>
+            ) : !q.data ? (
               <div className="space-y-2 pt-1">
                 {[0, 1, 2, 3].map((k) => (
                   <Skeleton key={k} className="h-6 w-full" />

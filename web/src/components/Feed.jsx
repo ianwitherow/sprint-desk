@@ -9,7 +9,7 @@ import { attachmentFile, previewClick } from './Preview.jsx';
 import { TAB_ID, announceNew, askOnFirstClick, commentsOf, extrasOf, filesOf, idsOf, insecureHint, joinAnd, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
 import { cx, dayLabel, displayName } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
-import { Avatar, Button, CopyId, IconButton, ItemLink, StateLabel, Tip, Truncate, useApp } from './ui.jsx';
+import { Avatar, Button, CopyId, Empty, IconButton, ItemLink, Skeleton, StateLabel, Tip, Truncate, useApp } from './ui.jsx';
 import { TimeField } from './DateTime.jsx';
 import { REMINDER_DEFAULTS, soonLabel } from './WorkLog.jsx';
 
@@ -290,6 +290,7 @@ function FeedRow({ event, lookup, onDismiss }) {
 export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
   const { config, team, me } = useApp();
   const { seen, dismiss } = useFeedActions();
+  const feedError = useFeed(!!config).error;
   const saveConfig = useSaveConfig();
   const checkNow = useCheckNow();
   // The bell holds only the kinds set to Notify; everything with Feed on shows in Focus's "On the team" stream.
@@ -365,7 +366,15 @@ export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
             </div>
           </div>
           <div className="paper-soft min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
-            {groups.length === 0 ? (
+            {!feed && feedError ? (
+              <Empty title="Couldn't load updates">{feedError.message}</Empty>
+            ) : !feed ? (
+              <div className="space-y-2.5 py-4">
+                {[0, 1, 2].map((k) => (
+                  <Skeleton key={k} className="h-8 w-full" />
+                ))}
+              </div>
+            ) : groups.length === 0 ? (
               <div className="flex flex-col items-center px-6 py-10 text-center">
                 <CircleCheck size={22} className="text-ink-3" />
                 <div className="mt-2 text-[13.5px] font-medium text-ink-2">Nothing new</div>
@@ -426,7 +435,7 @@ export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
               // The blocked note goes first, so it's the part that survives truncation.
               <Truncate className="min-w-0" tip={perm === 'insecure' ? insecureHint() : undefined}>
                 {blocked && (perm === 'insecure' ? 'No notifications on this address · ' : 'Notifications blocked · ')}
-                {checkNow.result || (checked?.at ? `Checked ${clock(checked.at)} · every ${config.notifyMinutes || 30} min` : 'Not checked yet')}
+                {checkNow.result || (checked?.at ? `Checked ${clock(checked.at)} · every ${config.notifyMinutes || 30} min` : feed ? 'Not checked yet' : '')}
               </Truncate>
             )}
             {onSeeAll && (

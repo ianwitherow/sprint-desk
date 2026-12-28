@@ -216,9 +216,10 @@ function useRows({ repo, lookup, shown }) {
   const { me } = useApp();
   const can = useCan();
   const pushesQ = usePushes(repo, undefined, PUSHES);
-  const feed = useFeed(true).data;
-  const wl = useWorklog().data;
-  const worklog = can.dev ? wl : null;
+  const feedQ = useFeed(true);
+  const feed = feedQ.data;
+  const wlQ = useWorklog();
+  const worklog = can.dev ? wlQ.data : null;
   const rows = useMemo(() => {
     const out = [];
     for (const p of groupPushes((can.pushes && pushesQ.data?.pushes) || [])) {
@@ -256,7 +257,10 @@ function useRows({ repo, lookup, shown }) {
     return out.sort((a, b) => b.at.localeCompare(a.at));
   }, [pushesQ.data, can.pushes, feed, worklog, lookup, me]);
   const visible = rows.filter((r) => (r.kind === 'push' ? shown.push : r.kind === 'update' ? r.kinds.some((k) => shown[k]) : shown.work));
-  return { rows: visible, all: rows, pushesQ };
+  // The bell's feed and the work log are still on their way (the work log only counts with developer features on).
+  const waiting = feedQ.isPending || (can.dev && wlQ.isPending);
+  const error = (shown.push && can.pushes && pushesQ.error) || feedQ.error || (can.dev && wlQ.error) || null;
+  return { rows: visible, all: rows, pushesQ, waiting, error };
 }
 
 function PeopleMenu({ people, value, onChange }) {
@@ -302,7 +306,7 @@ export function ActivityView({ repo, lookup }) {
   const [who, setWho] = useState(null);
   const [query, setQuery] = useState('');
   const [days, setDays] = useState(PAGE_DAYS);
-  const { rows, all, pushesQ } = useRows({ repo, lookup, shown });
+  const { rows, all, pushesQ, waiting, error } = useRows({ repo, lookup, shown });
   const since = new Date(Date.now() - days * 86400000).toISOString();
 
   const people = useMemo(() => {
@@ -343,7 +347,7 @@ export function ActivityView({ repo, lookup }) {
   const refresh = () => ['pushes', 'feed', 'worklog'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const repoInfo = pushesQ.data?.repo;
   // Pushes sort in among everything else, so the list waits for them rather than redrawing when they land.
-  const loading = pushesQ.isLoading && shown.push;
+  const loading = (pushesQ.isLoading && shown.push) || waiting;
 
   return (
     <div className="mx-auto w-full max-w-[860px] px-6 pt-6 pb-16">
@@ -392,6 +396,8 @@ export function ActivityView({ repo, lookup }) {
             </div>
           ))}
         </div>
+      ) : !groups.length && error && !who && !q ? (
+        <Empty title="Couldn't load activity">{error.message}</Empty>
       ) : !groups.length ? (
         <div className="mt-6 rounded-2xl border border-dashed border-line-strong px-5 py-8 text-center text-[13px] text-ink-3">
           {who || q ? 'Nothing matches.' : `Nothing in the last ${days} days.`}

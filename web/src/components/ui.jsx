@@ -348,5 +348,5 @@ export function Empty({ icon: Icon, title, children }) {
 }
 
 export function Skeleton({ className, ...props }) {
-  return <div {...props} className={cx('animate-pulse rounded-md bg-sunken', className)} />;
+  return <div data-skeleton {...props} className={cx('animate-pulse rounded-md', className)} />;
 }

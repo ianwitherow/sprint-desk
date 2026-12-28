@@ -18,7 +18,7 @@ import { dragItem, isDragFrom, isItemDrag, readDrag } from './FocusTray.jsx';
 import { CommitMessage, RefText } from './PushFeed.jsx';
 import { SprintLink } from './SprintHeader.jsx';
 import { LogHoursForm, StartFromEditor, StartedAt, useTimerControl, useTodayTotal } from './Time.jsx';
-import { Avatar, CopyId, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, CopyId, Empty, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { NotesMark, NowNotes } from './WorkLog.jsx';
 import { ColumnMenu, ItemContextMenu } from './ItemContextMenu.jsx';
 import { EntryEditor, SOURCES, range } from './EntryLog.jsx';
@@ -1006,7 +1006,7 @@ function CompletedCard({ cards, open, onToggle }) {
 }
 
 /** The sprint clock and your counts. Without dates (a team with no current sprint, on its backlog) it says what's shown. */
-function SprintRing({ iteration, columns, counts, loading }) {
+function SprintRing({ iteration, columns, counts, loading, failed }) {
   const { types, team } = useApp();
   const undated = !!iteration && !iteration.startDate;
   const w = workdays(iteration);
@@ -1066,7 +1066,7 @@ function SprintRing({ iteration, columns, counts, loading }) {
             {loading ? (
               <Skeleton className="mt-1.5 mb-1 h-5 w-6" />
             ) : (
-              <div className="mt-0.5 font-display text-[24px] leading-tight font-medium text-ink">{counts[i]}</div>
+              <div className={cx('mt-0.5 font-display text-[24px] leading-tight font-medium', failed ? 'text-ink-3' : 'text-ink')}>{failed ? '-' : counts[i]}</div>
             )}
           </div>
           </ColumnMenu>
@@ -1087,8 +1087,12 @@ function TeamFeed({ repo, lookup, onSeeAll }) {
   const pushes = shown.push && can.pushes ? (q.data?.pushes || []).filter((p) => !p.refs.every((r) => r.deleted)).slice(0, 8) : [];
   // Sprint additions, comments and attachments from the bell's feed share the stream with pushes, newest first.
   // A squashed entry shows when any of its updates would (an assignment alone has no chip and stays out).
-  const updates = (useFeed(true).data?.events || []).filter((e) => (e.parts || [e]).some((p) => shown[STREAM_KIND[kindOf(p)]]));
-  const worklog = useWorklog(!!shown.work).data;
+  const feedQ = useFeed(true);
+  const updates = (feedQ.data?.events || []).filter((e) => (e.parts || [e]).some((p) => shown[STREAM_KIND[kindOf(p)]]));
+  const worklogQ = useWorklog(!!shown.work);
+  const worklog = worklogQ.data;
+  const loading = (shown.push && q.isLoading) || feedQ.isPending || (shown.work && can.dev && worklogQ.isPending);
+  const error = (shown.push && can.pushes && q.error) || feedQ.error || (shown.work && can.dev && worklogQ.error) || null;
   const work = shown.work && can.dev ? workStream(worklog, lookup, new Date(Date.now() - WORK_DAYS * 86400000).toISOString()) : [];
   const stream = [...pushes.map((p) => ({ kind: 'push', at: p.date, p })), ...updates.map((e) => ({ kind: 'update', at: e.at, e })), ...work]
     .sort((a, b) => b.at.localeCompare(a.at))
@@ -1160,7 +1164,11 @@ function TeamFeed({ repo, lookup, onSeeAll }) {
           </li>
           );
         })}
-        {!stream.length && <li className="py-3 text-[12.5px] text-ink-3">{shown.push && q.isLoading ? 'Loading...' : 'Nothing to show.'}</li>}
+        {!stream.length && (
+          <li className={cx('py-3', error && !loading ? 'text-[12px] text-danger' : 'text-[12.5px] text-ink-3')}>
+            {loading ? 'Loading...' : error ? `Couldn't load: ${error.message}` : 'Nothing to show.'}
+          </li>
+        )}
       </ul>
       {onSeeAll && (
         <button type="button" onClick={onSeeAll} className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-ink-3 hover:text-ink">
@@ -1172,7 +1180,7 @@ function TeamFeed({ repo, lookup, onSeeAll }) {
 }
 
 /** notice: a banner under the greeting (open work a finished sprint left behind). */
-export function FocusView({ items, iteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, onShowLog, onShowActivity, repo, onOpen, onFocus: swapIn, nowAdded, onDone: markDone, notice }) {
+export function FocusView({ items, iteration, focus, lookupItem, weekTotals, weekTotal, loading: dataLoading, error, onShowLog, onShowActivity, repo, onOpen, onFocus: swapIn, nowAdded, onDone: markDone, notice }) {
   const { types, config, me, unpin, pin } = useApp();
   const mobile = useIsMobile();
   const timer = useTimerControl();
@@ -1223,6 +1231,8 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
   // Pinned items outside the sprint load separately, so wait for them too before showing an empty state.
   const nowItems = focus.now.map((e) => lookupItem(e.id).item).filter(Boolean);
   const loading = dataLoading || focus.now.some((e) => !lookupItem(e.id).item) || focus.next.some((e) => !lookupItem(e.id).item);
+  // Something it was waiting for failed, so it won't arrive.
+  const failed = !!error && loading;
   const pathOf = (item) => {
     const out = [];
     for (let p = byId.get(item.parentId); p; p = byId.get(p.parentId)) out.unshift(p);
@@ -1313,7 +1323,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
             {greeting()}, <em className="text-accent-text">{firstName(me?.displayName || '')}.</em>
           </h1>
           <p className="mt-2 text-[14.5px] text-ink-2 max-md:text-[13.5px]">
-            {loading ? (
+            {failed ? null : loading ? (
               <Skeleton className="inline-block h-4 w-72 align-middle" />
             ) : nowItem
               ? `${doing} ${doing === 1 ? 'thing' : 'things'} in progress and ${todo} to do. Start with the one below.`
@@ -1325,7 +1335,9 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
 
         {notice}
 
-        {loading ? (
+        {failed ? (
+          <Empty title="Couldn't load your work">{error.message}</Empty>
+        ) : loading ? (
           <HeroSkeleton />
         ) : (
            <DropZone onDrop={(id) => (nowItem ? pin(id, 'now') : onFocus(id))} accept={(e) => !isDragFrom(e, 'now')} active={!!dragging && dragging !== 'now'} hint={nowItem ? 'Drop here to add it to Now' : 'Drop here to start on it'} label={nowItem ? 'Drop to add this to Now' : 'Drop to start on this'}>
@@ -1349,7 +1361,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
           </DropZone>
         )}
 
-        {loading ? (
+        {failed ? null : loading ? (
           <section>
             <h2 className="mb-3 font-display text-[24px] font-medium text-ink">Next</h2>
             <ListSkeleton />
@@ -1405,7 +1417,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
           </section>
         )}
 
-        {dataLoading && (
+        {dataLoading && !failed && (
           <section aria-hidden>
             <h2 className="mb-3 font-display text-[24px] font-medium text-ink">{wholeTitle}</h2>
             {by === 'story' ? (
@@ -1476,7 +1488,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
       </div>
 
       <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
-        <SprintRing iteration={iteration} columns={columns} counts={counts} loading={dataLoading} />
+        <SprintRing iteration={iteration} columns={columns} counts={counts} loading={dataLoading && !failed} failed={failed} />
         <TeamFeed repo={repo} lookup={(id) => lookupItem(id)?.item} onSeeAll={onShowActivity} />
       </aside>
     </div>

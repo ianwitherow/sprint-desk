@@ -16,12 +16,7 @@ export function CarryOverBanner({ carry, readyCount = 0, onMoveAll, onReview, on
   // One sprint: what kind of work it is. Several: how much each left.
   const byType = new Map();
   for (const i of carry.items) byType.set(i.type, (byType.get(i.type) || 0) + 1);
-  const detail = [
-    carry.sprints.length === 1 ? [...byType].map(([t, k]) => plural(k, t)).join(' · ') : carry.sprints.map((s) => `${s.name}: ${s.n}`).join(' · '),
-    readyCount ? `${readyCount} ready to close` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const detail = [...(carry.sprints.length === 1 ? [...byType].map(([t, k]) => plural(k, t)) : carry.sprints.map((s) => `${s.name}: ${s.n}`)), readyCount ? `${readyCount} ready to close` : null].filter(Boolean);
   // Work with everything under it done stays behind, for closing.
   const moving = n - readyCount;
   const moveAll = async (e) => {
@@ -39,7 +34,19 @@ export function CarryOverBanner({ carry, readyCount = 0, onMoveAll, onReview, on
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[13.5px] font-medium text-ink">{title}</span>
-        <span className="mt-0.5 block text-[12px] text-ink-3">{detail}</span>
+        {/* Spaced apart with the dots as their own marks: plain " · " runs the counts together at this size. */}
+        <span className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[12px] text-ink-3">
+          {detail.map((d, i) => (
+            <span key={d} className="flex items-baseline gap-x-2 whitespace-nowrap">
+              {i > 0 && (
+                <span aria-hidden className="font-bold">
+                  ·
+                </span>
+              )}
+              {d}
+            </span>
+          ))}
+        </span>
       </span>
       <span className="flex shrink-0 items-center gap-2">
         {moving > 0 && (

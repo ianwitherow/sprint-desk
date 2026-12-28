@@ -4,15 +4,15 @@ import { Command, defaultFilter } from 'cmdk';
 import { Check, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Pencil, Pin, Plus, Tag, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, rowTitle, setCellUndoable, slotOf, useAddRow, useDismissSuggestion, useHideLabel, useLabels, useRemoveRow, useRenameLabel, useSetCell,
+  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, addRowUndoable, removeRowUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useDismissSuggestion, useHideLabel, useLabels, useRemoveRow, useRestoreRow, useRenameLabel, useSetCell,
   useWeek, useWeeks, weekLabel, weekOf,
 } from '../lib/time.js';
-import { cx, load, save } from '../lib/util.js';
+import { cx, load, plural, save } from '../lib/util.js';
 import { opensItem } from '../lib/newTab.js';
 import { record } from '../lib/undo.js';
 import { useDebounced, useFind } from '../lib/api.js';
 import { isMine, stateInfo } from '../lib/workitems.js';
-import { IconButton, ItemLink, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Empty, IconButton, ItemLink, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerButton } from './Time.jsx';
 import { CopyLastWeek, EntryLog } from './EntryLog.jsx';
@@ -94,7 +94,7 @@ function movedLabel(hours, from, to) {
  * One hours box. Dragging selected hours onto another box moves them there, added to what it has (Ctrl or Alt copies
  * instead); a number dragged in from elsewhere is added too. A move is one Undo step.
  */
-export function Cell({ value, onCommit, row, col, today, ghost, boxed = false }) {
+export function Cell({ value, onCommit, row, col, today, boxed = false }) {
   const [draft, setDraft] = useState(null);
   const shown = draft ?? (value ? fmtHours(value) : '');
   const commit = () => {
@@ -164,7 +164,7 @@ export function Cell({ value, onCommit, row, col, today, ghost, boxed = false })
             e.target.blur();
           }
         }}
-        placeholder={boxed ? (ghost ? '+' : '') : ghost ? '' : '·'}
+        placeholder={boxed ? '' : '·'}
         aria-label="Hours"
         className={cx(
           boxed
@@ -191,7 +191,16 @@ export function LabelName({ rowKey, label, className }) {
     setEditing(false);
     const name = text.trim();
     if (!name || name === label) return;
-    rename.mutate({ key: rowKey, label: name }, { onError: (e) => toast.error("Couldn't rename the label", { description: e.message }) });
+    const fail = (e) => toast.error("Couldn't rename the label", { description: e.message });
+    const was = label;
+    rename.mutate(
+      { key: rowKey, label: name },
+      {
+        onSuccess: () =>
+          record(`Renamed "${was}" to "${name}"`, { undo: () => rename.mutateAsync({ key: rowKey, label: was }).catch(fail), redo: () => rename.mutateAsync({ key: rowKey, label: name }).catch(fail) }, { title: `Renamed to "${name}"`, description: 'In every week' }),
+        onError: fail,
+      },
+    );
   };
   if (editing)
     return (
@@ -250,11 +259,12 @@ export function useRowFlash(keys) {
 }
 
 /**
- * Picker for adding a row to the week: your sprint items first (pinned, then in progress, then to do), labels
- * you've used (any you've made a row for, until you stop suggesting one), the rest of the sprint, and project-wide
- * matches once you type. Rows already on the week are left out.
+ * Picker for adding a row to the week: suggestions first (`suggestions`: [{ id, item, why: [{ short }] }], plus anything
+ * pinned to Now or Next whose key isn't in `dismissed`, each with an x that calls `onDismiss`), then your sprint items (pinned, then in progress, then to do), labels you've used (any
+ * you've made a row for, until you stop suggesting one), the rest of the sprint, and project-wide matches once you
+ * type. Rows already on the week are left out.
  */
-export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupItem }) {
+export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupItem, suggestions = [], dismissed = [], onDismiss }) {
   const { me, team, types, focusLane } = useApp();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -271,13 +281,18 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupIt
     setOpen(false);
     setSearch('');
   };
-  // Now, then Up next, first: wherever they are, in this sprint or not, and whoever they're assigned to.
+  const given = suggestions.filter((s) => s.item && !taken.has(itemKey(s.id)));
+  const givenIds = new Set(given.map((s) => s.id));
+  // Now, then Next: wherever they are, in this sprint or not, and whoever they're assigned to. A dismissed one drops to
+  // its usual group.
   const byId = new Map(candidates.map((i) => [i.id, i]));
-  const pinned = [...(focusLane || [])]
+  const dismissedKeys = new Set(dismissed);
+  const pinnedLeft = [...(focusLane || [])]
+    .filter(([id]) => !givenIds.has(id) && !taken.has(itemKey(id)) && !dismissedKeys.has(itemKey(id)))
     .sort(([, a], [, b]) => (a === 'now' ? 0 : 1) - (b === 'now' ? 0 : 1))
-    .map(([id]) => byId.get(id) || lookupItem?.(id) || { id, title: `#${id}` })
-    .filter((i) => !taken.has(itemKey(i.id)));
-  const pinnedIds = new Set(pinned.map((i) => i.id));
+    .map(([id, lane]) => ({ id, item: byId.get(id) || lookupItem?.(id) || { id, title: `#${id}` }, why: [{ short: lane === 'now' ? 'pinned to Now' : 'pinned to Next' }] }));
+  const suggested = [...given, ...pinnedLeft];
+  const pinnedIds = new Set(suggested.map((s) => s.id));
   const fresh = candidates.filter((i) => !taken.has(itemKey(i.id)) && !pinnedIds.has(i.id));
   const lanePos = (id) => (focusLane?.get(id) === 'now' ? 0 : focusLane?.get(id) === 'next' ? 1 : 2);
   const mine = fresh
@@ -345,7 +360,37 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupIt
                   )}
                 </Command.Group>
               )}
-              {pinned.length > 0 && <Command.Group heading="Now and Up next">{pinned.map((i) => itemRow(i, 'pinned'))}</Command.Group>}
+              {suggested.length > 0 && (
+                <Command.Group heading="Suggested">
+                  {suggested.map(({ id, item: i, why }) => (
+                    <Command.Item
+                      key={id}
+                      value={`suggested-${id}`}
+                      keywords={[String(id), i.title]}
+                      onSelect={() => pick({ key: itemKey(id), meta: { kind: 'item', id, title: i.title, type: i.type } })}
+                      className="group/sug flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px]"
+                    >
+                      <TypeIcon type={i.type} size={10} />
+                      <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-2">{id}</span>
+                      <Truncate className="min-w-0 flex-1">{i.title}</Truncate>
+                      <span className="shrink-0 text-[11.5px] text-ink-3">{[...new Set(why.map((w) => w.short))].join(' · ')}</span>
+                      {onDismiss && (
+                        <IconButton
+                          label="Not this week"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDismiss({ id, item: i });
+                          }}
+                          className="-my-1 -mr-1.5 size-6 rounded-md opacity-0 group-hover/sug:opacity-100 group-data-[selected=true]/sug:opacity-100 focus-visible:opacity-100"
+                        >
+                          <X size={13} />
+                        </IconButton>
+                      )}
+                    </Command.Item>
+                  ))}
+                </Command.Group>
+              )}
               {mine.length > 0 && <Command.Group heading="Yours in this sprint">{mine.map((i) => itemRow(i, 'mine'))}</Command.Group>}
               {labels.length > 0 && (
                 <Command.Group heading="Labels you've used">
@@ -391,7 +436,7 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupIt
   );
 }
 
-function Summary({ rows, iterations, week }) {
+function Summary({ rows, iterations, week, loading }) {
   const [groupBy, setGroupBy] = useState(() => load('summaryGroup', 'item'));
   const [copied, setCopied] = useState(false);
   const sprint = sprintForWeek(iterations, week);
@@ -441,7 +486,7 @@ function Summary({ rows, iterations, week }) {
         </button>
       </div>
       <pre className="max-h-[220px] overflow-auto px-3.5 py-3 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink">
-        {hasLines ? text : <span className="text-ink-3">Log some hours and the summary writes itself.</span>}
+        {loading ? null : hasLines ? text : <span className="text-ink-3">Log some hours and the summary writes itself.</span>}
       </pre>
     </div>
   );
@@ -450,6 +495,9 @@ function Summary({ rows, iterations, week }) {
 export function PastWeeks({ current, onPick, vertical, limit, lookupItem }) {
   const all = useWeeks().data || [];
   const [more, setMore] = useState(false);
+  // Weeks whose item list is expanded past the first few.
+  const [open, setOpen] = useState(() => new Set());
+  const toggle = (week) => setOpen((s) => (s.has(week) ? s.delete(week) : s.add(week), new Set(s)));
   const weeks = limit && !more ? all.slice(0, limit) : all;
   const thisWeek = weekOf();
   const max = Math.max(1, ...all.map((w) => w.total));
@@ -460,19 +508,18 @@ export function PastWeeks({ current, onPick, vertical, limit, lookupItem }) {
       <SectionLabel className="mb-2">History</SectionLabel>
       <div className={cx(vertical ? 'space-y-1.5' : 'flex gap-2 overflow-x-auto pb-1')}>
         {weeks.map((w) => (
-          // The card opens its week; the work items in it are links of their own (open, right-click, drag).
+          // The heading opens its week; the work items in it are links of their own (open, right-click, drag).
           <div
             key={w.week}
-            onClick={() => onPick(w.week)}
             className={cx(
-              'shrink-0 cursor-pointer rounded-xl border px-3 py-2 text-left transition-colors',
+              'shrink-0 rounded-xl border px-3 py-2 text-left transition-colors',
               vertical ? 'block w-full' : 'w-[200px]',
-              w.week === current ? 'border-accent-text/60 bg-accent-soft/40' : 'border-line bg-raised/60 hover:border-line-strong',
+              w.week === current ? 'border-accent-text/60 bg-accent-soft/40' : 'border-line bg-raised/60 has-[.week-head:hover]:border-line-strong',
             )}
           >
-            <button type="button" onClick={(e) => (e.stopPropagation(), onPick(w.week))} className="block w-full text-left">
+            <button type="button" onClick={() => onPick(w.week)} className="week-head group/head block w-full text-left">
               <span className="flex items-baseline gap-2">
-                <span className="text-[12.5px] font-medium text-ink">{w.week === thisWeek ? 'This week' : w.week === addWeeks(thisWeek, -1) ? 'Last week' : weekLabel(w.week)}</span>
+                <span className="text-[12.5px] font-medium text-ink underline-offset-2 group-hover/head:underline">{w.week === thisWeek ? 'This week' : w.week === addWeeks(thisWeek, -1) ? 'Last week' : weekLabel(w.week)}</span>
                 <span className="ml-auto font-mono text-[12px] text-ink-2">{fmtHours(w.total)}h</span>
               </span>
               <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-line">
@@ -480,7 +527,7 @@ export function PastWeeks({ current, onPick, vertical, limit, lookupItem }) {
               </span>
             </button>
             <div className="mt-1.5 space-y-0.5">
-              {w.items.slice(0, shown).map((i) => (
+              {w.items.slice(0, open.has(w.week) ? undefined : shown).map((i) => (
                 <div key={i.key} className="flex items-baseline gap-1.5 text-[11.5px] text-ink-3">
                   {i.id ? (
                     <ItemLink item={lookupItem?.(i.id) || { id: i.id, title: i.title, type: i.type }} icon={false} className="min-w-0 flex-1">
@@ -492,14 +539,18 @@ export function PastWeeks({ current, onPick, vertical, limit, lookupItem }) {
                   <span className="shrink-0 font-mono">{fmtHours(i.hours)}</span>
                 </div>
               ))}
-              {w.items.length > shown && <div className="text-[11px] text-ink-3">+{w.items.length - shown} more</div>}
+              {w.items.length > shown && (
+                <button type="button" onClick={() => toggle(w.week)} className="text-[11px] text-ink-3 hover:text-ink">
+                  {open.has(w.week) ? 'Show fewer' : `+${w.items.length - shown} more`}
+                </button>
+              )}
             </div>
           </div>
         ))}
       </div>
       {limit && all.length > limit && (
         <button type="button" onClick={() => setMore((m) => !m)} className="mt-2 text-[12px] text-ink-3 hover:text-ink">
-          {more ? 'Show fewer weeks' : `${all.length - limit} older weeks`}
+          {more ? 'Show fewer weeks' : plural(all.length - limit, 'older week')}
         </button>
       )}
     </div>
@@ -516,6 +567,8 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   const setCell = useSetCell();
   const addRow = useAddRow();
   const removeRow = useRemoveRow();
+  const restoreRow = useRestoreRow();
+  const { undo: removeEmpty } = useCopyRows();
   const dismiss = useDismissSuggestion();
   const [flashKey, flashRow] = useRowFlash((q.data?.rows || []).map((r) => r.key));
   const [weekend, setWeekend] = useState(() => load('showWeekend', false));
@@ -527,17 +580,16 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   const slots = [...WEEKDAYS, ...(weekend || hasWeekendHours ? ['sat', 'sun'] : []), 'any'];
   const total = rows.reduce((a, r) => a + r.total, 0);
 
-  // Pinned items appear as empty rows this week so time can be entered without adding them first, unless dismissed.
-  const dismissed = new Set(q.data?.dismissed || []);
-  const ghosts = isThisWeek ? pinnedIds.filter((id) => !rows.some((r) => r.key === itemKey(id)) && !dismissed.has(itemKey(id))) : [];
-  const allRows = [
-    ...rows.map((r) => ({ ...r, ghost: false })),
-    ...ghosts.map((id) => {
-      const i = lookupItem(id);
-      return { key: itemKey(id), meta: i ? { kind: 'item', id, title: i.title, type: i.type } : { kind: 'item', id }, hours: {}, total: 0, ghost: true };
-    }),
-  ];
   const dayTotal = (s) => rows.reduce((a, r) => a + (r.hours[s] || 0), 0);
+  const empty = !!q.data && !rows.length;
+  const addRowProps = {
+    candidates: sprintItems,
+    lookupItem,
+    existingKeys: rows.map((r) => r.key),
+    dismissed: q.data?.dismissed,
+    onDismiss: ({ id, item }) => dismiss({ week, key: itemKey(id), name: item.title }),
+    onAdd: (row) => (flashRow(row.key), addRowUndoable(addRow, removeEmpty, { week, row })),
+  };
 
   const commit = (row, slot, hours, opts) => setCellUndoable(setCell, { week, row, slot, hours }, opts);
 
@@ -566,7 +618,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
           </tr>
         </thead>
         <tbody>
-          {allRows.map((r, ri) => {
+          {rows.map((r, ri) => {
             const m = r.meta || {};
             const isLabel = r.key.startsWith('label:');
             const id = m.id || (isLabel ? null : Number(r.key.slice(3)));
@@ -575,7 +627,7 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
             const title = live?.title || rowTitle(r);
             return (
               <ItemContextMenu key={r.key} item={id ? live || { id, title, type } : null}>
-              <tr data-row-key={r.key} className={cx('group', r.ghost && 'opacity-60 focus-within:opacity-100 hover:opacity-100', r.key === flashKey && 'row-flash')}>
+              <tr data-row-key={r.key} className={cx('group', r.key === flashKey && 'row-flash')}>
                 <td className="paper sticky left-0 max-w-[340px] border-t border-line bg-panel py-1 pr-2">
                   <div className="flex min-w-0 items-center gap-2">
                     {isLabel ? <Tag size={13} className="ml-1 shrink-0 text-ink-3" /> : <TypeIcon type={type} size={10} />}
@@ -597,42 +649,74 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
                   </div>
                 </td>
                 {slots.map((s, ci) => (
-                  <Cell key={s} value={r.hours[s]} row={ri} col={ci} today={s === todaySlot} ghost={r.ghost} onCommit={(h, o) => commit(r, s, h, o)} />
+                  <Cell key={s} value={r.hours[s]} row={ri} col={ci} today={s === todaySlot} onCommit={(h, o) => commit(r, s, h, o)} />
                 ))}
                 <td className="border-t border-line py-1 pr-3 text-right font-mono text-[13px] font-semibold tabular-nums text-ink">{r.total ? fmtHours(r.total) : ''}</td>
                 <td className="border-t border-line py-1">
                   <div className="flex items-center justify-end gap-0.5">
                     {isThisWeek && <TimerButton rowKey={r.key} meta={r.meta} compact />}
-                    {r.ghost && (
-                      <IconButton label="Not this week" className="size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => dismiss({ week, key: r.key, name: title })}>
-                        <X size={13} />
-                      </IconButton>
-                    )}
-                    {!r.ghost && (
-                      <IconButton
-                        label="Remove row from this week"
-                        className="size-7 opacity-0 group-hover:opacity-100"
-                        onClick={() =>
-                          r.total === 0 || window.confirm(`Remove ${fmtHours(r.total)}h logged on "${title}" this week?`)
-                            ? removeRow.mutate({ week, key: r.key })
-                            : null
-                        }
-                      >
-                        <Trash2 size={13} />
-                      </IconButton>
-                    )}
+                    <IconButton
+                      label="Remove row from this week"
+                      className="size-7 opacity-0 group-hover:opacity-100"
+                      onClick={() =>
+                        r.total === 0 || window.confirm(`Remove ${fmtHours(r.total)}h logged on "${title}" this week?`)
+                          ? removeRowUndoable(removeRow, restoreRow, { week, row: r })
+                          : null
+                      }
+                    >
+                      <Trash2 size={13} />
+                    </IconButton>
                   </div>
                 </td>
               </tr>
               </ItemContextMenu>
             );
           })}
-          {!allRows.length && (
+          {!q.data && q.isError && (
             <tr>
-              <td colSpan={slots.length + 3} className="border-t border-line py-8 text-center text-[13px] text-ink-3">
-                Nothing logged {isThisWeek ? 'yet this week' : 'this week'}. Pin items to Now, start a timer, or add a row below.
+              <td colSpan={slots.length + 3} className="border-t border-line">
+                <Empty title="Couldn't load the timesheet">{q.error.message}</Empty>
               </td>
             </tr>
+          )}
+          {!q.data && !q.isError && (
+            <tr>
+              <td colSpan={slots.length + 3} className="space-y-2 border-t border-line py-3">
+                {[0, 1, 2].map((k) => (
+                  <Skeleton key={k} className="h-6 w-full" />
+                ))}
+              </td>
+            </tr>
+          )}
+          {empty && (
+            <>
+              {/* An empty week keeps the grid's shape: a blank row whose day boxes are where the hours will go. */}
+              <tr>
+                <td className="paper sticky left-0 max-w-[340px] border-t border-line bg-panel py-1 pr-2">
+                  <AddRow
+                    {...addRowProps}
+                    trigger={
+                      <button type="button" className="flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md border border-dashed border-line-strong px-2 text-[12.5px] text-ink-3 transition-colors hover:border-ink-3 hover:text-ink">
+                        <Plus size={13} className="shrink-0" />
+                        <Truncate>Add an item or label to log time</Truncate>
+                      </button>
+                    }
+                  />
+                </td>
+                {slots.map((s) => (
+                  <td key={s} className={cx('border-t border-line p-0.5', s === todaySlot && 'bg-accent-soft/40')}>
+                    <span className={cx('block h-8 rounded-md border border-dashed', s === todaySlot ? 'border-accent-text/30' : 'border-line')} />
+                  </td>
+                ))}
+                <td className="border-t border-line py-1 pr-3 text-right font-mono text-[13px] text-ink-3">–</td>
+                <td className="border-t border-line" />
+              </tr>
+              <tr>
+                <td colSpan={slots.length + 3} className="p-0">
+                  <CopyLastWeek week={week} inline className="border-t border-line py-2 pl-[9px]" />
+                </td>
+              </tr>
+            </>
           )}
         </tbody>
         <tfoot>
@@ -648,14 +732,11 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
           </tr>
         </tfoot>
       </table>
-      <div className="mt-1">
-        <AddRow
-          candidates={sprintItems}
-          lookupItem={lookupItem}
-          existingKeys={rows.map((r) => r.key)}
-          onAdd={(row) => (flashRow(row.key), addRow.mutate({ week, ...row }, { onError: (e) => toast.error("Couldn't add row", { description: e.message }) }))}
-        />
-      </div>
+      {!empty && (
+        <div className="mt-1">
+          <AddRow {...addRowProps} />
+        </div>
+      )}
     </div>
   );
 
@@ -709,7 +790,13 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
           Weekend
         </label>
         <div className="text-right">
-          <div className="font-display text-[26px] leading-none font-medium tabular-nums">{fmtHours(total)}h</div>
+          {q.data ? (
+            <div className="font-display text-[26px] leading-none font-medium tabular-nums">{fmtHours(total)}h</div>
+          ) : q.isError ? (
+            <div className="font-display text-[26px] leading-none font-medium text-ink-3">-</div>
+          ) : (
+            <Skeleton className="ml-auto h-[26px] w-14" />
+          )}
           <div className="text-[11px] text-ink-3">logged</div>
         </div>
         <IconButton label={full ? 'Exit full screen' : 'Full screen'} onClick={onToggleFull}>
@@ -725,11 +812,11 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
         {header}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div className="min-h-0 overflow-y-auto">
-            <CopyLastWeek week={week} className="mb-4" />
+            {mode === 'log' && <CopyLastWeek week={week} className="mb-4" />}
             {mode === 'log' ? <EntryLog week={week} lookupItem={lookupItem} candidates={sprintItems} /> : grid}
           </div>
           <div className="min-h-0 space-y-5 overflow-y-auto">
-            <Summary rows={rows} iterations={iterations} week={week} />
+            <Summary rows={rows} iterations={iterations} week={week} loading={!q.data} />
             <PastWeeks current={week} onPick={setWeek} vertical lookupItem={lookupItem} />
           </div>
         </div>
@@ -739,10 +826,10 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   return (
     <div className="space-y-6 pt-4 pb-6">
       {header}
-      <CopyLastWeek week={week} />
+      {mode === 'log' && <CopyLastWeek week={week} />}
       {mode === 'log' ? <EntryLog week={week} lookupItem={lookupItem} candidates={sprintItems} /> : grid}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
-        <Summary rows={rows} iterations={iterations} week={week} />
+        <Summary rows={rows} iterations={iterations} week={week} loading={!q.data} />
         <PastWeeks current={week} onPick={setWeek} vertical limit={4} lookupItem={lookupItem} />
       </div>
     </div>

@@ -1,19 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Copy, Plus, Tag, Trash2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Plus, Tag, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePushes } from '../lib/api.js';
-import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quarter, recordLogged, rowTitle, setCellUndoable, slotOf, useAddRow, useAdjust, useDismissSuggestion, useEntries, useRemoveRow, useSetCell, useWeek, weekLabel, weekOf } from '../lib/time.js';
+import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quarter, addRowUndoable, removeRowUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useDismissSuggestion, useEntries, useRemoveRow, useRestoreRow, useSetCell, useWeek, weekLabel, weekOf } from '../lib/time.js';
 import { cx, load, save, timeAgo } from '../lib/util.js';
 import { groupNodeOf } from '../lib/workitems.js';
 import { hashColor } from './SprintBoard.jsx';
 import { CopyLastWeek, EntryLog } from './EntryLog.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerButton } from './Time.jsx';
-import { Button, CopyId, IconButton, ItemLink, Tip, Truncate, useApp } from './ui.jsx';
+import { Button, CopyId, Empty, IconButton, ItemLink, Skeleton, Truncate, useApp } from './ui.jsx';
 import { AddRow, Cell, LabelName, PastWeeks, relativeWeeks, sprintForWeek, useRowFlash } from './WeekView.jsx';
 import { SprintLink } from './SprintHeader.jsx';
-import { MathInput } from './MathInput.jsx';
-import { evalMath } from '../lib/math.js';
 import { useIsMobile } from '../lib/media.js';
 
 const WEEKDAYS = DAYS.slice(0, 5);
@@ -92,7 +90,7 @@ function DayPicker({ week, rows, dayTarget, slots, picked, onPick }) {
   );
 }
 
-function DayCards({ week, rows, dayTarget }) {
+function DayCards({ week, rows, dayTarget, loading, failed }) {
   const todaySlot = week === weekOf() ? slotOf() : null;
   const todayIdx = todaySlot ? DAYS.indexOf(todaySlot) : week < weekOf() ? 99 : -1;
   return (
@@ -131,7 +129,7 @@ function DayCards({ week, rows, dayTarget }) {
             <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-line">
               <div className={cx('h-full rounded-full', isToday ? 'bg-accent' : 'bg-ink')} style={{ width: `${Math.min(100, (hours / dayTarget) * 100)}%` }} />
             </div>
-            <div className="mt-1.5 text-[11.5px] text-ink-3">{caption}</div>
+            {loading && !future ? (failed ? <div className="mt-1.5 h-[17px]" /> : <Skeleton className="mt-1.5 h-[17px] w-16" />) : <div className="mt-1.5 text-[11.5px] text-ink-3">{caption}</div>}
           </div>
         );
       })}
@@ -177,98 +175,6 @@ function useSuggestions({ focus, rows, week, lookupItem, repo }) {
   }, [focus, pushes, rows, week, me?.id, lookupItem]);
 }
 
-/** +1h / +2h, or "Other" which turns into an hours field (the same "other" field the log's quick add uses). */
-function LogActions({ onLog, onDismiss }) {
-  const [other, setOther] = useState(null);
-  const hours = evalMath(other);
-  const valid = hours > 0 && hours <= 24;
-  const submit = (e) => {
-    e.preventDefault();
-    if (valid) onLog(Math.round(hours * 100) / 100);
-  };
-  return (
-    <form onSubmit={submit} className="mt-3 flex items-center gap-2">
-      <Button size="sm" variant="primary" onClick={() => onLog(1)}>
-        +1h today
-      </Button>
-      <Button size="sm" onClick={() => onLog(2)}>
-        +2h
-      </Button>
-      {other == null ? (
-        <Button size="sm" onClick={() => setOther('')}>
-          Other
-        </Button>
-      ) : (
-        <>
-          <MathInput
-            autoFocus
-            value={other}
-            onValue={setOther}
-            onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setOther(null))}
-            onBlur={() => !other && setOther(null)}
-            placeholder="hours"
-            aria-label="Hours to log today"
-            className="h-7 w-16 rounded-lg border border-accent-text bg-panel px-2 text-center font-mono text-[12.5px] text-ink outline-none placeholder:text-ink-3"
-          />
-          <Button size="sm" type="submit" disabled={!valid}>
-            Log
-          </Button>
-        </>
-      )}
-      <Button size="sm" variant="ghost" className="ml-auto" onClick={onDismiss}>
-        Not now
-      </Button>
-    </form>
-  );
-}
-
-function WorthLogging({ suggestions, onLog }) {
-  const dismissKey = `worthDismissed:${new Date().toDateString()}`;
-  const [dismissed, setDismissed] = useState(() => load(dismissKey, []));
-  const s = suggestions.find((x) => !dismissed.includes(x.id));
-  const dismiss = (id) => {
-    const next = [...dismissed, id];
-    setDismissed(next);
-    save(dismissKey, next);
-  };
-  return (
-    <section className="shadow-card rounded-2xl border border-line bg-raised p-4">
-      <div className="flex items-baseline gap-2">
-        <h2 className="font-display text-[19px] font-medium text-ink">Worth logging?</h2>
-        <span className="ml-auto text-[11.5px] text-ink-3">from your pins and pushes</span>
-      </div>
-      {s ? (
-        <div className="mt-3 rounded-xl border border-line bg-panel p-3">
-          <div className="text-[13.5px] font-medium text-ink">
-            <ItemLink item={s.item} iconSize={9} />
-          </div>
-          <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[12px] text-ink-2">
-            {s.why.map((w) => (
-              <li key={w.text + (w.branch || '')}>
-                {w.text}
-                {w.branch &&
-                  (w.url ? (
-                    <Truncate as="a" href={w.url} target="_blank" rel="noopener noreferrer" className="block font-mono text-[11px] text-ink-3 hover:text-accent-text hover:underline">
-                      {w.branch}
-                    </Truncate>
-                  ) : (
-                    <Truncate as="div" className="font-mono text-[11px] text-ink-3">
-                      {w.branch}
-                    </Truncate>
-                  ))}
-              </li>
-            ))}
-            <li>{s.week ? `${fmtHours(s.week)}h` : 'Nothing'} logged on it this week</li>
-          </ul>
-          <LogActions key={s.id} onLog={(h) => onLog(s.item, h)} onDismiss={() => dismiss(s.id)} />
-        </div>
-      ) : (
-        <p className="mt-2 text-[12.5px] text-ink-3">Nothing waiting. Everything you've touched today has time logged.</p>
-      )}
-    </section>
-  );
-}
-
 function summaryText(rows, { groupBy, exact, sprint, week, notes }) {
   const round = (h) => (exact ? Math.round(h * 100) / 100 : quarter(h));
   const lines = new Map();
@@ -293,7 +199,7 @@ function summaryText(rows, { groupBy, exact, sprint, week, notes }) {
   return [head, ...out.flatMap((t) => [`${hoursWord(t.hours)}: ${t.label}`, ...noteLines(t)])].filter(Boolean).join('\n');
 }
 
-function SummaryCard({ rows, sprint, week }) {
+function SummaryCard({ rows, sprint, week, loading }) {
   const [groupBy, setGroupBy] = useState(() => load('summaryGroup', 'item'));
   const [exact, setExact] = useState(() => load('summaryExact', false));
   const [withNotes, setWithNotes] = useState(() => load('summaryNotes', false));
@@ -370,7 +276,7 @@ function SummaryCard({ rows, sprint, week }) {
         )}
       </div>
       <pre className="mt-3 max-h-[260px] overflow-auto rounded-xl bg-panel px-3 py-2.5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-ink">
-        {empty ? (
+        {loading ? null : empty ? (
           <span className="text-ink-3">Log some hours and the summary writes itself.</span>
         ) : linked ? (
           // Shows the links the copy will carry.
@@ -400,9 +306,10 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
   const [mode, setMode] = useState(() => load('weekMode', 'grid'));
   const q = useWeek(week);
   const setCell = useSetCell();
-  const adjust = useAdjust();
   const addRow = useAddRow();
   const removeRow = useRemoveRow();
+  const restoreRow = useRestoreRow();
+  const { undo: removeEmpty } = useCopyRows();
   const dismiss = useDismissSuggestion();
   const rows = q.data?.rows || [];
   const [flashKey, flashRow] = useRowFlash(rows.map((r) => r.key));
@@ -413,6 +320,9 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
   const total = rows.reduce((a, r) => a + r.total, 0);
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const suggestions = useSuggestions({ focus, rows, week, lookupItem, repo });
+  // Until the week (and today's pushes, for suggestions) are in, "nothing logged" and "nothing waiting" aren't known.
+  const loading = !q.data;
+  const failed = loading && q.isError;
 
   const hasWeekend = rows.some((r) => r.hours.sat || r.hours.sun);
   const hasAny = rows.some((r) => r.hours.any);
@@ -421,41 +331,22 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
   const day = slots.includes(pickedDay) ? pickedDay : slots.includes(todaySlot) ? todaySlot : 'mon';
   const shown = mobile ? [day] : slots;
 
-  // Suggested items with nothing logged this week show as empty rows, ready to type into.
-  // One entry per short reason; branch reasons keep their link.
-  const reasonsOf = (id) => {
-    const seen = new Map();
-    for (const w of suggestions.find((s) => s.id === id)?.why || []) if (!seen.has(w.short)) seen.set(w.short, w);
-    return [...seen.values()];
-  };
+  // Suggested items (pinned, or pushed to today) wait at the top of Add a row until you add or dismiss them.
   const dismissed = new Set(q.data?.dismissed || []);
-  const ghostIds = isThisWeek ? [...new Set(suggestions.map((s) => s.id))].filter((id) => !rows.some((r) => r.key === itemKey(id)) && !dismissed.has(itemKey(id))) : [];
-  const allRows = [
-    ...rows.map((r) => ({ ...r, ghost: false })),
-    ...ghostIds.map((id) => {
-      const i = lookupItem(id);
-      return { key: itemKey(id), meta: { kind: 'item', id, title: i?.title, type: i?.type }, hours: {}, total: 0, ghost: true };
-    }),
-  ];
+  const suggested = isThisWeek && !loading ? suggestions.filter((x) => !dismissed.has(itemKey(x.id))) : [];
+  const empty = !loading && !failed && !rows.length;
+  const addRowProps = {
+    candidates: sprintItems,
+    lookupItem,
+    existingKeys: rows.map((r) => r.key),
+    suggestions: suggested,
+    dismissed: q.data?.dismissed,
+    onDismiss: ({ id, item }) => dismiss({ week, key: itemKey(id), name: item.title }),
+    onAdd: (row) => (flashRow(row.key), addRowUndoable(addRow, removeEmpty, { week, row })),
+  };
   const dayTotal = (s) => rows.reduce((a, r) => a + (r.hours[s] || 0), 0);
 
-  // Items offered when logging from the Log view: pinned first, then anything with hours this week.
   const commit = (row, slot, hours, opts) => setCellUndoable(setCell, { week, row, slot, hours }, opts);
-  const logToday = (item, hours) => {
-    const change = { week: weekOf(), slot: slotOf(), delta: hours };
-    const meta = { kind: 'item', id: item.id, title: item.title, type: item.type };
-    adjust.mutate(
-      { key: itemKey(item.id), meta, changes: [change] },
-      {
-        onSuccess: (r) =>
-          recordLogged(adjust, { key: itemKey(item.id), meta, changes: [change], entryId: r?.entryId }, `Logged ${fmtHours(hours)}h today on ${item.title}`, {
-            title: `Logged ${fmtHours(hours)}h today`,
-            description: item.title,
-          }),
-        onError: (e) => toast.error("Couldn't log time", { description: e.message }),
-      },
-    );
-  };
 
   const cols = mobile ? 'minmax(0,1fr) 76px 52px 36px' : `minmax(260px,1fr) repeat(${slots.length}, minmax(64px,104px)) 84px 116px`;
 
@@ -499,9 +390,15 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
               ]}
             />
             <div className="text-right">
-              <div className="font-display text-[34px] leading-none font-medium text-ink tabular-nums">{fmtHours(total)}h</div>
+              {failed ? (
+                <div className="font-display text-[34px] leading-none font-medium text-ink-3">-</div>
+              ) : loading ? (
+                <Skeleton className="ml-auto h-[34px] w-20" />
+              ) : (
+                <div className="font-display text-[34px] leading-none font-medium text-ink tabular-nums">{fmtHours(total)}h</div>
+              )}
               <div className="mt-1 text-[11.5px] text-ink-3">
-                logged of {target}h · {Math.round((total / target) * 100)}%
+                logged of {target}h{!loading && ` · ${Math.round((total / target) * 100)}%`}
               </div>
             </div>
           </div>
@@ -512,12 +409,12 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
             {mobile ? (
               <DayPicker week={week} rows={rows} dayTarget={target / 5} slots={slots} picked={day} onPick={setPickedDay} />
             ) : (
-              <DayCards week={week} rows={rows} dayTarget={target / 5} />
+              <DayCards week={week} rows={rows} dayTarget={target / 5} loading={loading} failed={failed} />
             )}
           </div>
         )}
 
-        <CopyLastWeek week={week} className="mt-5" />
+        {mode === 'log' && <CopyLastWeek week={week} className="mt-5" />}
         {mode === 'log' ? (
           <div className="mt-5">
             <EntryLog week={week} lookupItem={lookupItem} dayTarget={target / 5} candidates={sprintItems} />
@@ -548,7 +445,9 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                 <span className="text-right">{mobile ? 'Week' : 'Total'}</span>
                 <span />
               </div>
-              {allRows.map((r, ri) => {
+              {/* The dividers come from here: a label row sits in a wrapper div, so a row's own last: border would drop on every label. */}
+              <div className="divide-y divide-line">
+              {rows.map((r, ri) => {
                 const m = r.meta || {};
                 const isLabel = r.key.startsWith('label:');
                 const id = isLabel ? null : m.id || Number(r.key.slice(3));
@@ -556,7 +455,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                 const item = id ? live || { id, title: m.title || rowTitle(r), type: m.type } : null;
                 const group = m.group || (live ? groupNodeOf(live, byId) : null);
                 const row = (
-                  <div data-row-key={r.key} className={cx('group grid items-center border-b border-line px-3 last:border-b-0 max-md:px-2.5', r.ghost ? 'bg-panel/60' : '', r.key === flashKey && 'reveal-flash')} style={{ gridTemplateColumns: cols }}>
+                  <div data-row-key={r.key} className={cx('group grid items-center px-3 max-md:px-2.5', r.key === flashKey && 'reveal-flash')} style={{ gridTemplateColumns: cols }}>
                     <div className="min-w-0 py-2 pr-3">
                       {isLabel ? (
                         <div className="flex items-center gap-1.5 text-[13.5px] font-medium text-ink">
@@ -577,50 +476,24 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                           <div className="text-[13.5px] font-medium text-ink">
                             <ItemLink item={item} iconSize={9} lines={mobile ? 2 : undefined} />
                           </div>
-                          {r.ghost && (
-                            <Truncate as="div" className="text-[11.5px] text-ink-3">
-                              <span className="font-medium text-accent-text">Suggested</span>
-                              {reasonsOf(id).map((w) => (
-                                <span key={w.short}>
-                                  {' · '}
-                                  {w.url ? (
-                                    <Tip content={w.branch}>
-                                      <a href={w.url} target="_blank" rel="noopener noreferrer" className="underline decoration-line-strong underline-offset-2 hover:text-accent-text">
-                                        {w.short}
-                                      </a>
-                                    </Tip>
-                                  ) : (
-                                    w.short
-                                  )}
-                                </span>
-                              ))}
-                            </Truncate>
-                          )}
                         </>
                       )}
                     </div>
                     {shown.map((s, ci) => (
                       <div key={s}>
-                        <Cell boxed value={r.hours[s]} row={ri} col={ci} today={s === todaySlot} ghost={r.ghost} onCommit={(h, o) => commit(r, s, h, o)} />
+                        <Cell boxed value={r.hours[s]} row={ri} col={ci} today={s === todaySlot} onCommit={(h, o) => commit(r, s, h, o)} />
                       </div>
                     ))}
                     <span className="text-right font-mono text-[13px] font-semibold text-ink tabular-nums">{r.total ? `${fmtHours(r.total)}h` : '–'}</span>
                     <span className="flex items-center justify-end gap-0.5 pl-2 max-md:pl-1">
-                      {isThisWeek && !r.ghost && <TimerButton rowKey={r.key} meta={r.meta} compact />}
-                      {r.ghost && (
-                        <IconButton label="Not this week" className="size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100" onClick={() => dismiss({ week, key: r.key, name: item?.title })}>
-                          <X size={13} />
-                        </IconButton>
-                      )}
-                      {!r.ghost && (
-                        <IconButton
-                          label="Remove row from this week"
-                          className="size-7 opacity-0 group-hover:opacity-100 max-md:hidden"
-                          onClick={() => (r.total === 0 || window.confirm(`Remove ${fmtHours(r.total)}h logged on "${item?.title || m.label}" this week?`) ? removeRow.mutate({ week, key: r.key }) : null)}
-                        >
-                          <Trash2 size={13} />
-                        </IconButton>
-                      )}
+                      {isThisWeek && <TimerButton rowKey={r.key} meta={r.meta} compact />}
+                      <IconButton
+                        label="Remove row from this week"
+                        className="size-7 opacity-0 group-hover:opacity-100 max-md:hidden"
+                        onClick={() => (r.total === 0 || window.confirm(`Remove ${fmtHours(r.total)}h logged on "${item?.title || m.label}" this week?`) ? removeRowUndoable(removeRow, restoreRow, { week, row: r }) : null)}
+                      >
+                        <Trash2 size={13} />
+                      </IconButton>
                     </span>
                   </div>
                 );
@@ -632,7 +505,41 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
                   <div key={r.key}>{row}</div>
                 );
               })}
-              {!allRows.length && <div className="px-3 py-8 text-center text-[13px] text-ink-3">Nothing logged {isThisWeek ? 'yet this week' : 'this week'}.</div>}
+              </div>
+              {failed && <Empty title="Couldn't load the timesheet">{q.error.message}</Empty>}
+              {loading && !failed && (
+                <div className="space-y-2 px-3 py-3">
+                  {[0, 1, 2].map((k) => (
+                    <Skeleton key={k} className="h-8 w-full" />
+                  ))}
+                </div>
+              )}
+              {empty && (
+                <>
+                  {/* An empty week keeps the grid's shape: a blank row whose day boxes are where the hours will go. Any of it opens the picker. */}
+                  <AddRow
+                    {...addRowProps}
+                    trigger={
+                      <button type="button" className="group/blank grid w-full items-center px-3 text-left max-md:px-2.5" style={{ gridTemplateColumns: cols }}>
+                        <span className="min-w-0 py-2 pr-3">
+                          <span className="flex h-10 items-center gap-1.5 rounded-lg border border-dashed border-line-strong px-3 text-[13px] text-ink-3 transition-colors group-hover/blank:border-ink-3 group-hover/blank:text-ink">
+                            <Plus size={14} className="shrink-0" />
+                            <Truncate>{mobile ? 'Add a row' : 'Add an item or label to log time'}</Truncate>
+                          </span>
+                        </span>
+                        {shown.map((s) => (
+                          <span key={s} className="px-1 py-1.5">
+                            <span className={cx('block h-10 rounded-lg border border-dashed transition-colors', s === todaySlot ? 'border-accent-text/40' : 'border-line group-hover/blank:border-line-strong')} />
+                          </span>
+                        ))}
+                        <span className="text-right font-mono text-[13px] text-ink-3">–</span>
+                        <span />
+                      </button>
+                    }
+                  />
+                  <CopyLastWeek week={week} inline iconSize={14} className="border-t border-line py-2.5 pr-3 pl-[25px] max-md:pr-2.5 max-md:pl-[23px]" />
+                </>
+              )}
               <div className="grid items-center border-t border-line-strong bg-panel/60 px-3 py-2.5 text-[13px] max-md:px-2.5" style={{ gridTemplateColumns: cols }}>
                 <span className="font-semibold text-ink">Day total</span>
                 {shown.map((s) => (
@@ -647,13 +554,10 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
           </div>
         )}
 
-        {mode === 'grid' && (
+        {mode === 'grid' && !empty && (
           <div className="mt-3 flex items-center gap-3">
             <AddRow
-              candidates={sprintItems}
-              lookupItem={lookupItem}
-              existingKeys={allRows.map((r) => r.key)}
-              onAdd={(row) => (flashRow(row.key), addRow.mutate({ week, ...row }, { onError: (e) => toast.error("Couldn't add row", { description: e.message }) }))}
+              {...addRowProps}
               trigger={
                 <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-dashed border-line-strong px-3 text-[12.5px] font-medium text-ink-2 hover:border-ink hover:text-ink">
                   <Plus size={14} /> Add a row
@@ -666,8 +570,7 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
       </section>
 
       <aside className="space-y-4">
-        {isThisWeek && <WorthLogging suggestions={suggestions} onLog={logToday} />}
-        <SummaryCard rows={rows} sprint={sprint} week={week} />
+        <SummaryCard rows={rows} sprint={sprint} week={week} loading={loading} />
         <section className="shadow-card rounded-2xl border border-line bg-raised p-4">
           <PastWeeks current={week} onPick={(w) => (setWeek(w), setMode('log'), save('weekMode', 'log'))} vertical limit={4} lookupItem={lookupItem} />
         </section>

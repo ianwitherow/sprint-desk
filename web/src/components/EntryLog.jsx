@@ -6,7 +6,8 @@ import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHM, fmtHours, itemKey, labelKey, recordLogged, slotOf, useAdjust, useCopyRows, useEntries, useEntryActions, useWeek, useWeeks, weekOf } from '../lib/time.js';
 import { useDebounced, useFind } from '../lib/api.js';
-import { cx } from '../lib/util.js';
+import { cx, plural } from '../lib/util.js';
+import { opensItem } from '../lib/newTab.js';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { Button, CopyId, Empty, IconButton, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { TimeField } from './DateTime.jsx';
@@ -430,12 +431,17 @@ function LogForm({ day, week, candidates, lookupItem, onCancel }) {
 }
 
 /** On a week with no rows yet: start it with the items the last week with hours had, without the hours. */
-export function CopyLastWeek({ week, className }) {
+/**
+ * Offers to copy the rows of the last week with any onto an empty week. `inline`: as the empty grid's own message,
+ * with `children` shown instead when there's nothing to copy.
+ */
+/** inline: a link-style line for the empty grid; iconSize matches the icon of the field above it. */
+export function CopyLastWeek({ week, className, inline = false, iconSize = 13, children = null }) {
   const rows = useWeek(week).data?.rows;
   const weeks = useWeeks().data || [];
   const { copy, undo } = useCopyRows();
   const from = weeks.filter((w) => w.week < week && w.items.length).sort((a, b) => b.week.localeCompare(a.week))[0];
-  if (!rows || rows.length || !from) return null;
+  if (!rows || rows.length || !from) return children;
   const n = from.items.length;
   const name = from.week === addWeeks(week, -1) ? 'last week' : `the week of ${dayDate(from.week, 'mon').toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
   const run = () =>
@@ -444,12 +450,31 @@ export function CopyLastWeek({ week, className }) {
       {
         onSuccess: (r) =>
           record(
-            `Copied ${r.added.length} items`,
+            `Copied ${plural(r.added.length, 'item')}`,
             { undo: () => undo.mutate({ week, keys: r.added }), redo: () => copy.mutate({ week, from: from.week }) },
             { title: `Added ${r.added.length === 1 ? 'an item' : `${r.added.length} items`} from ${name}`, description: 'No hours yet' },
           ),
         onError: (err) => toast.error("Couldn't copy the items", { description: err.message }),
       },
+    );
+  const list = <CopyList items={from.items} />;
+  if (inline)
+    return (
+      <div className={cx('flex items-center', className)}>
+        <Tip content={list}>
+          <button
+            type="button"
+            onClick={run}
+            disabled={copy.isPending}
+            className="group/copy flex min-w-0 items-center gap-1.5 text-[12.5px] font-medium text-accent-text disabled:opacity-60"
+          >
+            <History size={iconSize} className="shrink-0 -translate-y-px" />
+            <span className="truncate underline-offset-2 group-hover/copy:underline">
+              Copy {n === 1 ? '1 item' : `${n} items`} from {name}
+            </span>
+          </button>
+        </Tip>
+      </div>
     );
   return (
     <div className={cx('flex flex-wrap items-center gap-3 rounded-xl border border-accent-text/40 bg-accent-soft/60 px-4 py-3', className)}>
@@ -460,11 +485,43 @@ export function CopyLastWeek({ week, className }) {
         <span className="block text-[13.5px] font-medium text-ink">Nothing on this week yet</span>
         <span className="mt-0.5 block text-[12px] text-ink-3">{n === 1 ? '1 row' : `${n} rows`}</span>
       </span>
-      <Tip content={from.items.map((i) => i.title).join(', ')}>
+      <Tip content={list}>
         <Button variant="primary" onClick={run} disabled={copy.isPending} className="max-md:w-full max-md:justify-center">
           <Copy size={14} /> Copy items from {name}
         </Button>
       </Tip>
+    </div>
+  );
+}
+
+/** The rows a copy would add, with last week's hours on each; click an item to open it. */
+function CopyList({ items }) {
+  const app = useApp();
+  const line = 'flex w-full min-w-0 items-baseline gap-1.5 rounded-md px-1.5 py-0.5 text-left text-ink-2';
+  return (
+    <div className="-mx-1.5 w-[340px] max-w-full py-0.5">
+      {items.map((i) => {
+        const body = (
+          <>
+            <span className="flex h-[1lh] w-[11px] shrink-0 items-center justify-center self-start">
+              {i.id ? i.type && <TypeIcon type={i.type} size={9} tip={false} /> : <Tag size={11} className="text-ink-3" />}
+            </span>
+            {i.id && <span className="shrink-0 font-mono text-[10.5px] tabular-nums">{i.id}</span>}
+            <span className="min-w-0 flex-1 truncate">{i.title}</span>
+            {i.hours > 0 && <span className="shrink-0 font-mono text-[10.5px] text-ink-3 tabular-nums">{fmtHours(i.hours)}h</span>}
+          </>
+        );
+        return i.id ? (
+          // The tooltip is portaled, but React still bubbles its clicks to the button underneath; stop here.
+          <button key={i.key} type="button" {...opensItem(i.id)} onClick={(e) => (e.stopPropagation(), app?.openItem?.(i.id))} className={cx(line, 'hover:bg-hover hover:text-ink')}>
+            {body}
+          </button>
+        ) : (
+          <div key={i.key} className={line}>
+            {body}
+          </div>
+        );
+      })}
     </div>
   );
 }

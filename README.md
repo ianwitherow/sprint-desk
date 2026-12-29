@@ -17,7 +17,7 @@ A personal desk for any Azure DevOps project: your sprint as a tree, board and f
 
 ## What you need
 
-- [Node.js](https://nodejs.org) 20 or newer
+- Windows 10 or 11, macOS, or Linux. Setup brings its own Node.js (running from source needs [Node.js](https://nodejs.org) 20 or newer).
 - An Azure DevOps **personal access token** (create one at `https://dev.azure.com/<your-org>/_usersSettings/tokens`) with these scopes:
 
 | Scope | Access | Needed? | Used for |
@@ -34,7 +34,60 @@ The optional scopes are for developer features. Without one (left off the token,
 
 A token with Work Items **Read** but not **Write** connects read only: everything shows, editing is hidden (state menus and buttons, assigning, moving between sprints, creating, tags, deleting, attaching, Board drags, carry-over, Settings > Automations), and a **Read only** marker in the top bar leads to the token's scopes. The server refuses edits from such a token with the same reason.
 
-## Setup
+## Install
+
+### Windows
+
+Download **Sprint-Desk-Setup.exe** from the [latest release](https://github.com/ianwitherow/sprint-desk/releases/latest) and run it. Setup isn't signed yet, so Windows may say "Windows protected your PC": choose **More info**, then **Run anyway**.
+
+Setup asks how Sprint Desk should run:
+
+1. **When I sign in** (recommended). In the background for you, at http://localhost:5179. No admin rights needed.
+2. **Windows service**. For everyone on the PC, from startup, at http://localhost:5179. Needs admin.
+3. **IIS** (when IIS is installed). At **http://sprint.localhost**. Uses the ASP.NET Core Module if IIS has it, or installs Microsoft's [HttpPlatformHandler](https://www.iis.net/downloads/microsoft/httpplatformhandler). Needs admin. A site already called Sprint Desk (from `scripts/setup-iis.ps1`) is taken over with its bindings, and its folder's settings come along.
+4. **Console window**. A Start menu entry starts it in a window; closing the window stops it.
+
+Setup downloads the Node.js the release was built with from nodejs.org (checked against its SHA-256), adds a Start menu entry and an Installed apps entry, adds Sprint Desk's tools to Claude Code when the `claude` CLI is installed for Windows, and opens the page. **More options** sets the port, a folder to bring settings and data over from (an earlier source checkout), and whether to add the Claude Code tools.
+
+| | When I sign in, Console | Windows service, IIS |
+| --- | --- | --- |
+| Program | `%LocalAppData%\Programs\Sprint Desk` | `%ProgramFiles%\Sprint Desk` |
+| Settings and data | `%LocalAppData%\Sprint Desk` | `%ProgramData%\Sprint Desk` (open to administrators, you and Sprint Desk's own account only) |
+
+The server's log is in `logs` in the data folder; Setup's own logs are in `%TEMP%\Sprint Desk Setup`.
+
+To change how it runs (from a console window to IIS, say), run Setup again and choose **Advanced**, or **Modify** under Settings > Apps > Installed apps. Uninstall from either; settings and data stay unless you tick **Also delete settings and data**.
+
+Without the window: `Sprint-Desk-Setup.exe /quiet /mode=signin|service|iis|console [/port=5179] [/no-mcp]`, and `Sprint-Desk-Setup.exe /quiet /uninstall [/delete-data]`.
+
+### macOS and Linux
+
+```sh
+curl -fsSL https://github.com/ianwitherow/sprint-desk/releases/latest/download/install.sh | sh
+```
+
+It installs into `~/Library/Application Support/Sprint Desk` (macOS) or `~/.local/share/sprint-desk` (Linux) with its own Node.js, asks whether to start when you log in (a LaunchAgent, or a systemd user service) or only when you run it, adds Sprint Desk's tools to Claude Code, and puts a `sprint-desk` command in `~/.local/bin`: `sprint-desk start`, `stop`, `restart`, `status`, `open`, `logs`, `update` and `uninstall`. Options go after `sh -s --`, e.g. `sh -s -- --yes --mode=login --port=5179`.
+
+### First run
+
+Open the page and it asks for your **organization** (or paste any link from your Azure DevOps project) and your token, then lists the **projects** the token can see to pick from (or fills it in when there's only one). Everything is checked against Azure DevOps before anything is saved; the token goes to `.env` in the data folder. The page asks again if the token expires or is revoked. To switch organization or project later, use Settings → Azure DevOps. The search box at the top of Settings (`/`) finds a setting by name and scrolls to it.
+
+Browser notifications need a secure address. `localhost` and `sprint.localhost` count, so use the address Setup gives; a name like `sprintdesk.local` doesn't.
+
+### Updating
+
+Sprint Desk asks GitHub for a new release every few hours (Settings > Updates > **Check for updates**, on by default). When there is one, the Settings button gets a dot, a notice offers **What's new**, and a page in the background shows a browser notification.
+
+- macOS, Linux, and Windows installs that run as you (When I sign in, Console): **Update now** in Settings > Updates downloads the release, checks it and restarts Sprint Desk; the page reloads itself when the new version answers.
+- Windows service and IIS: **Download Setup**, run it and press **Update** (it needs an administrator). Setup remembers how Sprint Desk runs, so updating is that one button; **Advanced** is there to change it.
+
+A page that was open across an update says "Sprint Desk was updated" with a Reload button (every answer from the server names the build it serves), and after an update the page says what version it's on now. If the page ever crashes, it shows a screen with Reload and Copy details instead of going blank.
+
+### Releasing
+
+See [docs/RELEASING.md](docs/RELEASING.md).
+
+### Running from source
 
 ```sh
 git clone <this repository's URL> SprintDesk
@@ -42,17 +95,9 @@ cd SprintDesk
 npm run setup
 ```
 
-Setup installs packages, builds the UI, registers the `ado` MCP with Claude Code (if the `claude` CLI is installed), and asks how you want to run it:
+`npm run setup` installs packages, builds the UI, registers the `ado` MCP with Claude Code (if the `claude` CLI is installed), and asks how to run it: at login (a hidden Startup entry on Windows, a LaunchAgent on macOS, a systemd user service on Linux; http://sprint.localhost:5179), IIS on Windows (http://sprint.localhost), or a console you start with `npm start`. Settings and data stay in the checkout (gitignored). Run it again to change how it runs; `npm run setup -- --remove-startup` removes the login entry, `scripts/remove-iis.ps1` (elevated) the IIS site; non-interactive: `npm run setup -- --yes --mode=login|iis|console`.
 
-1. **Start when you log in** (default). Windows gets a hidden Startup entry, macOS a LaunchAgent, Linux a systemd user service. Opens at http://sprint.localhost:5179.
-2. **IIS** (Windows). Runs at **http://sprint.localhost** with no port and starts with Windows, before you log in. Needs IIS plus [HttpPlatformHandler](https://www.iis.net/downloads/microsoft/httpplatformhandler) or the .NET Hosting Bundle, and approves one admin prompt.
-3. **Console**. Run `npm start` yourself when you want it.
-
-Open the page and it asks for your **organization** (or paste any link from your Azure DevOps project) and your token, then lists the **projects** the token can see to pick from (or fills it in when there's only one). Everything is checked against Azure DevOps before anything is saved; the token goes to `.env` in this folder (gitignored). The page asks again if the token expires or is revoked. To switch organization or project later, use Settings → Azure DevOps. The search box at the top of Settings (`/`) finds a setting by name and scrolls to it.
-
-Run setup again any time to change how it runs. `npm run setup -- --remove-startup` removes the login entry; `scripts/remove-iis.ps1` (elevated) removes the IIS site. Non-interactive: `npm run setup -- --yes --mode=login|iis|console`.
-
-### Updating
+To update a checkout:
 
 ```sh
 git pull
@@ -63,8 +108,6 @@ npm run restart    # under IIS: restarts the server (no admin needed)
 
 Under the login or console options, restart the server process instead (log out and in, `systemctl --user restart sprint-desk`, or stop and rerun `npm start`).
 
-A page that was open across an update says "Sprint Desk was updated" with a Reload button (every answer from the server names the build it serves). If the page ever crashes, it shows a screen with Reload and Copy details instead of going blank.
-
 ### Working on Sprint Desk
 
 Keep the server running for the API, then `npm run dev` serves the UI with hot reload at http://localhost:5173 (with file polling, since WSL misses Windows file events). The frontend is React + Vite + Tailwind in `web/src`; the server is plain Node in `server.js` and `lib/`.
@@ -74,7 +117,7 @@ Keep the server running for the API, then `npm run dev` serves the UI with hot r
 
 ### Security
 
-The server binds to 127.0.0.1 only and rejects requests whose Host or Origin isn't localhost, since it holds your token. Everything personal stays in this folder and is gitignored: `.env`, `config.json` (team, repo and branch settings), `focus.json`, `timesheet.json`, `feed.json`, `notes.json`, `worklog.json` and `sessions/`.
+The server binds to 127.0.0.1 only and rejects requests whose Host or Origin isn't localhost, since it holds your token. Everything personal stays in the data folder (in a source checkout, the checkout itself, gitignored): `.env`, `config.json` (team, repo and branch settings), `focus.json`, `timesheet.json`, `feed.json`, `notes.json`, `worklog.json` and `sessions/`.
 
 Shortcuts (on a Mac, Cmd stands in for Ctrl and Option for Alt, and the hints in the app say so): `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next (`Shift+N` adds all checked rows), `x` check a row, `Shift+↑`/`Shift+↓` check a range, `Ctrl+A` check every row (once one is checked), `t` timer, `Shift+T` view the open card (or the Board's selected card) in the tree, `w` My week, `a` Activity, `Del` delete (asks first; the checked rows if any), `Ctrl+Z` undo the last action that offered Undo, `Esc` close (or clear the checked rows).
 
@@ -256,7 +299,7 @@ That comment is how the link and the file are tied together, so the mapping live
 
 ## MCP server (Claude Code)
 
-`npm run setup` registers it for you. By hand:
+Setup (or install.sh, or `npm run setup`) registers it for you. By hand:
 
 ```sh
 claude mcp add ado -s user -- node /path/to/SprintDesk/mcp.js
@@ -293,7 +336,7 @@ Tools:
 | `move_to_sprint` | Move items to current/next sprint or back to the backlog |
 | `work_status` | "Where are we with X": full hierarchy, progress, outstanding work by person/sprint, PRs, Drive files, recent discussion |
 
-The MCP reads `.env` and `config.json` from this folder, so it works from any project directory. Its instructions to Claude name your organization, project and team, and its links point at `dashboardUrl` in `config.json` (setup fills it in).
+The MCP reads `.env` and `config.json` from the data folder, so it works from any project directory. Its instructions to Claude name your organization, project and team, and its links point at `dashboardUrl` in `config.json` (setup fills it in).
 
 If your process requires a field on new tasks (a category, say), add it to `config.json` and `create_work_items` will ask Claude for it:
 

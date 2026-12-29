@@ -1,7 +1,7 @@
 import { ScopeNote, SettingsNav } from './ScopeNote.jsx';
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Bell, Check, Code, Rocket, Search, Sparkles, ChevronRight, CircleAlert, CircleCheck, CircleMinus, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X, Zap } from 'lucide-react';
+import { Bell, Check, Code, Rocket, Search, Sparkles, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleMinus, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X, Zap } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, useCan, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
@@ -16,6 +16,7 @@ import { MathInput } from './MathInput.jsx';
 import { DataSettings } from './DataSettings.jsx';
 import { evalMath } from '../lib/math.js';
 import { FeedSettings } from './Feed.jsx';
+import { UpdateSettings } from './Updates.jsx';
 import { ConnectionSettings } from './PatPrompt.jsx';
 import { insecureHint, permission } from '../lib/notify.js';
 import { record } from '../lib/undo.js';
@@ -32,6 +33,7 @@ const TABS = [
   { id: 'connection', label: 'Azure DevOps', icon: KeyRound },
   { id: 'extras', label: 'Extras', icon: Sparkles },
   { id: 'data', label: 'Your data', icon: HardDrive },
+  { id: 'updates', label: 'Updates', icon: CircleArrowUp },
 ];
 // What the search box finds: each setting's label, its tab, the text to scroll to on that tab (the label if left out),
 // and other words people might type for it.
@@ -65,6 +67,7 @@ const SEARCH = [
   { tab: 'branches', label: 'Guidelines for Claude', words: 'branch wiki rules claude' },
   { tab: 'branches', label: 'Tracked branches', words: 'production prod base develop release main master merged deployed live stage' },
   { tab: 'time', label: 'Track time', words: 'time tracking timer timers hours timesheet week log clock' },
+  { tab: 'updates', label: 'Check for updates', words: 'update updates upgrade version release new download setup install' },
   { tab: 'time', label: 'Hours per week', words: 'target week timesheet' },
   { tab: 'time', label: 'Check in after', words: 'timer reminder running' },
   { tab: 'time', label: 'Also at the end of the day', words: 'timer end of day' },
@@ -1051,6 +1054,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
               {tab === 'notifications' && <FeedSettings />}
               {tab === 'extras' && <ExtrasSettings config={config} onDirty={setDirty} />}
               {tab === 'data' && <DataSettings />}
+              {tab === 'updates' && <UpdateSettings config={config} />}
               {tab === 'connection' && (
                 <>
           <div className="flex items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3">

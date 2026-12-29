@@ -14,6 +14,7 @@ import { TREE_TOPS, childrenMap, inScope, isDone, isFiltering, isMine, readyToCl
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
 import { AppContext, Button, Chip, Empty, IconButton, Skeleton, Tip, escapeUsed } from './components/ui.jsx';
 import { TopBar } from './components/TopBar.jsx';
+import { UpdateNotice, useUpdateDot } from './components/Updates.jsx';
 import { FeedButton, useFeedWatcher, useReminderWatcher } from './components/Feed.jsx';
 import { SprintHeader, SprintHeaderSkeleton, SprintLine } from './components/SprintHeader.jsx';
 import { TreeFilterBar } from './components/TreeHeader.jsx';
@@ -205,6 +206,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Settings opened at a tab (the top bar's Read only marker opens Azure DevOps); null keeps the last one.
   const [settingsTab, setSettingsTab] = useState(null);
+  const openUpdates = useCallback(() => (setSettingsTab('updates'), setSettingsOpen(true)), []);
+  const updateDot = useUpdateDot();
   const [pat, setPat] = useState({ open: false, reason: null });
   const [unpinOver, setUnpinOver] = useState(false);
   // Rows checked in the tree for bulk actions; separate from selectedId, which is the keyboard cursor.
@@ -1640,6 +1643,7 @@ export function App() {
       {can.time && <TimerHotkey selected={byId.get(selectedId)} />}
       {flight && <FlightCard key={flight.key} flight={flight} onLand={() => land(flight)} />}
       <PreviewHost />
+      <UpdateNotice onOpen={openUpdates} />
       <div className="relative z-[1] flex h-full flex-col">
         <TopBar
           viewToggle={viewToggle}
@@ -1660,6 +1664,7 @@ export function App() {
           dark={theme.dark}
           onTheme={theme.toggleDark}
           onSettings={() => setSettingsOpen(true)}
+          updateDot={updateDot}
           readOnly={can.readOnly}
           onReadOnly={() => (setSettingsTab('connection'), setSettingsOpen(true))}
           dropZones={

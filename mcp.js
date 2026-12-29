@@ -19,7 +19,9 @@ function bundleIsCurrent() {
   }
 }
 
-if (bundleIsCurrent()) await import(pathToFileURL(bundle).href);
+// An installed copy ships the bundle and no node_modules, so the bundle is all there is.
+const installed = !fs.existsSync(path.join(here, 'node_modules'));
+if (installed || bundleIsCurrent()) await import(pathToFileURL(bundle).href);
 else {
   process.stderr.write('Sprint Desk MCP: starting from source (run npm run build for a faster start)\n');
   await import('./mcp-server.js');

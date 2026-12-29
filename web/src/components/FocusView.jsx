@@ -572,12 +572,12 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
     <LayoutGroup id="now-stack">
       {open ? (
         <section aria-label="Choose what to focus on" className="rounded-3xl border border-dashed border-accent-text/30 p-4">
-          <div className="mb-3 flex items-center gap-3 px-1">
+          <div className="mb-3 flex items-baseline gap-3 px-1">
             <span className="font-display text-[20px] font-medium text-ink">Which one has your focus?</span>
             <span className="text-[12px] text-ink-3">
               Click a card or press {items.map((_, i) => i + 1).join(', ')}. Drag to reorder, or to Next
             </span>
-            <button type="button" onClick={() => setChoosing(false)} aria-label="Close" className="ml-auto flex size-8 items-center justify-center rounded-lg text-ink-3 hover:bg-hover hover:text-ink">
+            <button type="button" onClick={() => setChoosing(false)} aria-label="Close" className="ml-auto flex size-8 items-center justify-center self-center rounded-lg text-ink-3 hover:bg-hover hover:text-ink">
               <X size={16} />
             </button>
           </div>
@@ -732,15 +732,20 @@ function ChoiceCard({ item, group, index, focused, weekHours, onPick, onToNext }
             <Truncate>{group.title}</Truncate>
           </div>
         )}
-        <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 text-[11.5px] opacity-80">
-          <span className="inline-flex items-center gap-1.5">
-            <Dot color={st.color} className="size-1.5" /> {item.state}
+        <div className="mt-auto flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-4 text-[11.5px] opacity-80">
+          <span className="inline-flex items-baseline gap-1.5">
+            <span className="flex h-[1lh] items-center self-start">
+              <Dot color={st.color} className="size-1.5" />
+            </span>
+            {item.state}
           </span>
           <span className="wi-id font-mono">#{item.id}</span>
-          <NotesMark id={item.id} />
+          <NotesMark id={item.id} className="self-center text-accent-text" />
           {running ? (
-            <span className="inline-flex items-center gap-1.5 font-mono font-medium text-accent-text">
-              <span className="size-1.5 animate-pulse rounded-full bg-current" />
+            <span className="inline-flex items-baseline gap-1.5 font-mono font-medium text-accent-text">
+              <span className="flex h-[1lh] items-center self-start">
+                <span className="size-1.5 animate-pulse rounded-full bg-current" />
+              </span>
               {fmtElapsed(total(key, now))}
             </span>
           ) : weekHours ? (

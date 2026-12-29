@@ -28,7 +28,7 @@ export function Brand({ onClick, compact, narrow }) {
   );
 }
 
-export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, onHome, readOnly, onReadOnly, timerPill, personPicker, onReleaseNote, viewToggle, feedButton, dropZones }) {
+export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, updateDot, onHome, readOnly, onReadOnly, timerPill, personPicker, onReleaseNote, viewToggle, feedButton, dropZones }) {
   const mobile = useIsMobile();
   const dated = iterations.filter((i) => i.startDate);
   const undated = iterations.filter((i) => !i.startDate && i.timeFrame !== 'backlog' && i.timeFrame !== 'everything');
@@ -184,8 +184,9 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
       <IconButton label={dark ? 'Light mode' : 'Dark mode'} onClick={onTheme}>
         {dark ? <Sun size={17} /> : <Moon size={17} />}
       </IconButton>
-      <IconButton label="Settings" onClick={onSettings}>
+      <IconButton label={updateDot ? 'Settings (an update is available)' : 'Settings'} onClick={onSettings} className="relative">
         <Settings size={17} />
+        {updateDot && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-accent ring-2 ring-panel" />}
       </IconButton>
     </header>
   );

@@ -2,7 +2,8 @@ import { cleanTags, spellLike } from "./lib/tags.js";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { APP_DIR, getPat, loadConfig, saveConfig, savePat } from "./lib/config.js";
+import { APP_DIR, VERSION, getPat, loadConfig, saveConfig, savePat } from "./lib/config.js";
+import { checkForUpdates, installUpdate, startUpdateChecks, updateStatus } from "./lib/updates.js";
 import { capabilities, cannotWrite, rememberScopes } from "./lib/capabilities.js";
 import { loadFocus, saveFocus } from "./lib/focus.js";
 import * as timesheet from "./lib/timesheet.js";
@@ -101,9 +102,10 @@ function readBody(req, limit) {
 // The server holds the PAT, so only known host names may call it, on this exact origin.
 // Rejecting other host names blocks DNS-rebinding attacks. *.localhost always resolves to this machine
 // (browsers hard-wire it), so names like sprint.localhost are safe. The port varies: none behind IIS.
-// Also allowed: the host name in dashboardUrl (e.g. sprintdesk.local, mapped in the hosts file) and
-// 192.168.x.x addresses, so other devices on the LAN can reach it by IP. Only a literal address
-// counts: a name like 192.168.1.6.evil.com would let DNS rebinding back in.
+// Also allowed: the host name in dashboardUrl (e.g. sprintdesk.local, mapped in the hosts file), the
+// names in allowedHosts (bindings Setup kept from an earlier IIS site) and 192.168.x.x addresses, so
+// other devices on the LAN can reach it by IP. Only a literal address counts: a name like
+// 192.168.1.6.evil.com would let DNS rebinding back in.
 const dashboardHost = (() => {
   try {
     return new URL(cfg.dashboardUrl).hostname.toLowerCase();
@@ -111,6 +113,12 @@ const dashboardHost = (() => {
     return "";
   }
 })();
+const extraHosts = new Set(
+  (Array.isArray(cfg.allowedHosts) ? cfg.allowedHosts : [])
+    .filter((h) => typeof h === "string")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean),
+);
 
 function isLocalHost(host) {
   const m = /^([a-z0-9.-]+)(?::\d+)?$/i.exec(host || "");
@@ -120,6 +128,7 @@ function isLocalHost(host) {
     name === "localhost" ||
     name === "127.0.0.1" ||
     (dashboardHost !== "" && name === dashboardHost) ||
+    extraHosts.has(name) ||
     /^192\.168\.\d{1,3}\.\d{1,3}$/.test(name) ||
     name.endsWith(".localhost")
   );
@@ -184,7 +193,7 @@ async function rowMeta(key, meta) {
   return timesheet.itemMeta(s);
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'baseBranches', 'productionBranches', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures', 'timeTracking', 'reminders'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'baseBranches', 'productionBranches', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures', 'timeTracking', 'updateChecks', 'reminders'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /** When to next ask whether a timer is still running (Settings > Time tracking). */
@@ -722,6 +731,10 @@ function warmTeam(team) {
 }
 
 const routes = [
+  // Settings > Updates (lib/updates.js).
+  ["GET", /^\/api\/updates$/, async () => updateStatus()],
+  ["POST", /^\/api\/updates\/check$/, async () => checkForUpdates()],
+  ["POST", /^\/api\/updates\/install$/, async () => installUpdate()],
   [
     "GET",
     /^\/api\/wiki\/pages$/,
@@ -1546,5 +1559,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(`Sprint Desk listening on 127.0.0.1:${port}`);
+  console.log(`Sprint Desk ${VERSION} listening on 127.0.0.1:${port}`);
+  startUpdateChecks();
 });

@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Sprint Desk Setup: one exe that installs, updates and uninstalls Sprint Desk on Windows, and that the install keeps
+    (as SprintDesk.exe) to run it: /service hosts the Windows service, /run is the background process started at
+    sign-in. See Program.cs.
+
+    - net472 WinForms: runs on any Windows 10 or 11 without installing a .NET runtime.
+    - The app (release/stage/app, made by scripts/release-build.mjs) is zipped and embedded, so the exe is the whole
+      installer. Node.js is fetched from nodejs.org at install time, the version release.json names.
+    - The version comes from package.json.
+    - Release builds copy the exe to release/out/Sprint-Desk-Setup.exe.
+
+    Build:  node scripts/release-build.mjs, then  dotnet build installer/windows -c Release
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>SprintDesk.Setup</RootNamespace>
+    <AssemblyName>SprintDeskSetup</AssemblyName>
+    <AssemblyTitle>Sprint Desk Setup</AssemblyTitle>
+    <Product>Sprint Desk</Product>
+    <Company>Sprint Desk</Company>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>SprintDesk.ico</ApplicationIcon>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <SprintDeskRoot>$(MSBuildThisFileDirectory)..\..\</SprintDeskRoot>
+    <SprintDeskStage>$(SprintDeskRoot)release\stage\</SprintDeskStage>
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(SprintDeskRoot)package.json')), '"version":\s*"(\d+\.\d+\.\d+)').Groups[1].Value)</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.ServiceProcess" />
+    <Reference Include="System.Web.Extensions" />
+    <EmbeddedResource Include="SprintDesk.ico" LogicalName="SprintDesk.ico" />
+    <EmbeddedResource Include="logo.png" LogicalName="logo.png" />
+    <None Include="make-icon.py" />
+  </ItemGroup>
+
+  <!-- The app, zipped from release/stage (its entries start with app/). -->
+  <Target Name="SprintDeskPayload" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(SprintDeskStage)app\server.js')" Text="No app in $(SprintDeskStage)app. Run: node scripts/release-build.mjs" />
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <ZipDirectory SourceDirectory="$(SprintDeskStage)" DestinationFile="$(IntermediateOutputPath)payload.zip" Overwrite="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)payload.zip" LogicalName="payload.zip" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="SprintDeskCopySetup" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(SprintDeskRoot)release\out\Sprint-Desk-Setup.exe" />
+    <Message Importance="high" Text="Sprint Desk Setup $(Version) -> $([System.IO.Path]::GetFullPath('$(SprintDeskRoot)release\out\Sprint-Desk-Setup.exe'))" />
+  </Target>
+</Project>

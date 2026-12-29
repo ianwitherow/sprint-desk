@@ -15,3 +15,6 @@ dist-mcp/
 worklog.json
 capabilities.json
 prwatch.json
+/release/
+installer/windows/bin/
+installer/windows/obj/

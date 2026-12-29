@@ -152,11 +152,13 @@ function describeLead(e, me) {
   const { item } = e;
   const comments = commentsOf(e);
   const attached = filesOf(e);
+  const you = who === 'You' ? 'yourself' : 'you';
   if (e.assignedYou) {
-    const did = e.how === 'created' ? `created ${article(item.type)} ${item.type}` : `added ${article(item.type)} ${item.type} to ${e.iteration.name}`;
-    return [`${who} ${did} and assigned it to you`, `#${item.id} ${item.title}${featureOf(item) ? `\n${featureOf(item).title}` : ''}`];
+    const did = e.how === 'created' ? `created ${article(item.type)} ${item.type}${e.backlog ? ' on the backlog' : ''}` : `added ${article(item.type)} ${item.type} to ${e.iteration.name}`;
+    return [`${who} ${did} and assigned it to ${you}`, `#${item.id} ${item.title}${featureOf(item) ? `\n${featureOf(item).title}` : ''}`];
   }
-  if (e.kind === 'assigned') return [`${who} assigned you #${item.id}`, `${item.title}${featureOf(item) ? `\n${featureOf(item).title}` : ''}`];
+  if (e.kind === 'assigned')
+    return [e.how === 'created' ? `${who} created #${item.id} for ${you}` : `${who} assigned ${you} #${item.id}`, `${item.title}${featureOf(item) ? `\n${featureOf(item).title}` : ''}`];
   if (e.kind === 'mention') return [`${who} mentioned you on #${item.id}`, `${item.title}\n${snippet(comments.at(-1).text)}`];
   if (e.kind === 'comment')
     return [comments.length === 1 ? `${who} commented on #${item.id}` : `${who} left ${comments.length} comments on #${item.id}`, `${item.title}\n${snippet(comments.at(-1).text)}`];
@@ -164,7 +166,8 @@ function describeLead(e, me) {
   if (e.kind === 'attachment') return [`${who} attached ${attached.length === 1 ? attached[0].name : `${attached.length} files`}`, `#${item.id} ${item.title}`];
   if (e.kind === 'removed') return [`${who} took ${article(item.type)} ${item.type} out of ${e.iteration.name}`, `#${item.id} ${item.title}${e.to ? `\nNow in ${e.to}` : ''}`];
   const meta = [featureOf(item)?.title, isMine(me, item.assignedTo) ? 'assigned to you' : item.assignedTo ? `for ${displayName(item.assignedTo.displayName)}` : 'unassigned'];
-  return [`${who} added ${article(item.type)} ${item.type} to ${e.iteration.name}`, `#${item.id} ${item.title}\n${meta.filter(Boolean).join(' · ')}`];
+  const did = e.backlog && e.how === 'created' ? `created ${article(item.type)} ${item.type} on the backlog` : `added ${article(item.type)} ${item.type} to ${e.iteration.name}`;
+  return [`${who} ${did}`, `#${item.id} ${item.title}\n${meta.filter(Boolean).join(' · ')}`];
 }
 
 /** The first two titles of a notification's events (a work item's, or a pull request's), and how many more. */
@@ -202,7 +205,7 @@ export function notifyEvents(events, me, onClick) {
       [count('prDeployed'), 'deployment', 'deployments'],
     ].filter(([n]) => n);
     title =
-      parts.length === 1 && count('added')
+      parts.length === 1 && count('added') && events.every((x) => !!x.backlog === !!events[0].backlog)
         ? `${events.length} items added to ${events[0].iteration.name}`
         : `${events.length} updates: ${parts.map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ')}`;
     // Deployments have no one behind them.

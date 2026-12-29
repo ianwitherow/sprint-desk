@@ -10,17 +10,25 @@ import { Truncate } from './ui.jsx';
  * renderAction(item, highlighted) renders an optional trailing control (e.g. a favorite star).
  * onKeyAction(e, highlightedValue) lets the caller bind extra shortcuts while the list is open.
  */
-/** isSelected: which rows get the check mark, when it's more than the one matching value (several picked at once). */
-export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search...', width = 360, footer, renderAction, onKeyAction, triggerClassName, align = 'start', variant = 'field', isSelected }) {
+/**
+ * isSelected: which rows get the check mark, when it's more than the one matching value (several picked at once).
+ * filter: cmdk's (value, search, keywords) => score, in place of its loose default (letters in order, anywhere).
+ */
+export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search...', width = 360, footer, renderAction, onKeyAction, triggerClassName, align = 'start', variant = 'field', isSelected, filter }) {
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState('');
+  // Opening starts on the current choice, scrolled to, as a select does.
+  const onOpenChange = (o) => {
+    if (o) setHighlighted(value && groups.some((g) => g.items.some((i) => i.value === value)) ? value : '');
+    setOpen(o);
+  };
   const inline = variant === 'inline';
   // An inline picker with nothing else to pick is just a label.
   if (inline && groups.reduce((n, g) => n + g.items.length, 0) <= 1) {
     return <span className={cx('inline-flex h-8 min-w-0 items-center px-2 text-[13.5px] font-medium text-ink', triggerClassName)}>{trigger}</span>;
   }
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Trigger asChild>
         <button
           type="button"
@@ -42,10 +50,11 @@ export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search
         <Popover.Content
           align={align}
           sideOffset={6}
+          collisionPadding={8}
           style={{ width }}
           className="z-[80] overflow-hidden rounded-xl border border-line-strong bg-raised shadow-2xl shadow-black/25 data-[state=open]:animate-rise"
         >
-          <Command value={highlighted} onValueChange={setHighlighted} loop>
+          <Command value={highlighted} onValueChange={setHighlighted} filter={filter} loop>
             <div className="flex items-center gap-2 border-b border-line px-3">
               <Search size={15} className="text-ink-3" />
               <Command.Input
@@ -55,7 +64,11 @@ export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search
                 className="h-11 w-full bg-transparent text-[13.5px] text-ink outline-none placeholder:text-ink-3"
               />
             </div>
-            <Command.List className="max-h-[min(420px,60vh)] overflow-y-auto overscroll-contain p-1.5">
+            {/* Fits the room Radix finds on its side, so the search box isn't pushed off a short window. */}
+            <Command.List
+              style={{ maxHeight: `min(420px, 60vh, calc(var(--radix-popover-content-available-height) - ${footer ? 90 : 50}px))` }}
+              className="overflow-y-auto overscroll-contain p-1.5"
+            >
               <Command.Empty>No matches.</Command.Empty>
               {groups.map((g) =>
                 g.items.length ? (

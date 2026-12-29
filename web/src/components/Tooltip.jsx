@@ -139,9 +139,10 @@ export function TipBubble() {
     floating.style.visibility = 'hidden';
     const before = el.getAttribute('aria-describedby');
     el.setAttribute('aria-describedby', TIP_ID);
+    // A side with no room flips to the other side, then above or below (a narrow window), and stays on screen.
     const place = () => {
       if (!el.isConnected) return store.close();
-      computePosition(el, floating, { strategy: 'fixed', placement: side, middleware: [offset(6), flip(), shift({ padding: 8 })] }).then(({ x, y }) => {
+      computePosition(el, floating, { strategy: 'fixed', placement: side, middleware: [offset(6), flip({ fallbackAxisSideDirection: 'end' }), shift({ padding: 8, crossAxis: true })] }).then(({ x, y }) => {
         Object.assign(floating.style, { left: `${x}px`, top: `${y}px`, visibility: 'visible' });
       });
     };

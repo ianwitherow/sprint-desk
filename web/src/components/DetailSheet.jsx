@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, Eye, EyeOff, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, ListTree, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
-import { useAttach, useWorkItem } from '../lib/api.js';
+import { useAttach, useStages, useWorkItem } from '../lib/api.js';
 import { branchName, copyText, cx, displayName, fmtSize, load, sanitize, save, timeAgo } from '../lib/util.js';
 import { openInNewTab, opensItem } from '../lib/newTab.js';
 import { isDone } from '../lib/workitems.js';
@@ -15,8 +15,10 @@ import { PriorityMenu } from './Priority.jsx';
 import { PointsMenu, takesPoints } from './Points.jsx';
 import { StateAction, StateMenu } from './StateMenu.jsx';
 import { SessionsSection } from './Sessions.jsx';
-import { PrList } from './PullRequests.jsx';
+import { PrList, StageBadge } from './PullRequests.jsx';
+import { tracksStages } from '../lib/stages.js';
 import { ItemWork } from './WorkLog.jsx';
+import { DescriptionEditor, EditDescriptionButton, EditableTitle, descriptionHtml } from './EditText.jsx';
 import { LogHours, TimerButton } from './Time.jsx';
 import { fmtHM, fmtHours, itemKey, useWeekTotals } from '../lib/time.js';
 import { useIsMobile } from '../lib/media.js';
@@ -218,9 +220,9 @@ function Step({ n }) {
   return <span className="flex size-5 items-center justify-center rounded-full border border-line-strong font-mono text-[10.5px] font-semibold text-ink-2">{n}</span>;
 }
 
-function Section({ title, count, children, right }) {
+function Section({ title, count, children, right, className }) {
   return (
-    <section className="mt-8">
+    <section className={cx('mt-8', className)}>
       <SectionLabel right={right} baseline className="mb-3">
         {title}
         {count != null && <span className="rounded-full bg-sunken px-1.5 py-px font-mono text-[10.5px] tracking-normal text-ink-2">{count}</span>}
@@ -281,7 +283,11 @@ function Attachments({ item }) {
 }
 
 function Body({ item, onOpen }) {
-  const { config, types, focusLane, focusInherited, pin, unpin, sessionsIdx, dev } = useApp();
+  const { config, types, focusLane, focusInherited, pin, unpin, sessionsIdx, dev, readOnly } = useApp();
+  // The item whose description is being edited (so moving to another item leaves editing).
+  const [editingDesc, setEditingDesc] = useState(null);
+  // How far its work has gone (Settings > Branches), for the pill by its number and the pull requests' chips.
+  const stages = useStages(dev && tracksStages(config) ? [item.id] : []).data?.[item.id];
   const [hideDoneKids, setHideDoneKids] = useState(() => load('childrenHideDone', false));
   const doneKids = item.children.filter((c) => isDone(types, c)).length;
   const shownKids = hideDoneKids ? item.children.filter((c) => !isDone(types, c)) : item.children;
@@ -360,9 +366,10 @@ function Body({ item, onOpen }) {
           </span>
         </Tip>
         <CopyId id={item.id} />
+        {dev && <StageBadge stages={stages} />}
       </div>
       </ItemContextMenu>
-      <h2 className="mt-2 font-display text-[28px] font-medium leading-[1.15] tracking-[-0.015em] text-ink [font-variation-settings:'opsz'_72]">{item.title}</h2>
+      <EditableTitle key={item.id} item={item} />
       {item.tags.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {item.tags.map((t) => (
@@ -476,7 +483,7 @@ function Body({ item, onOpen }) {
 
       {dev && item.prIds?.length > 0 && (
         <Section title="Pull requests" count={item.prIds.length}>
-          <PrList ids={item.prIds} />
+          <PrList ids={item.prIds} stages={stages} />
         </Section>
       )}
 
@@ -496,8 +503,18 @@ function Body({ item, onOpen }) {
         </Section>
       )}
 
-      <Section title="Description">
-        {item.description ? <div className="rich text-[14px]" onClick={openRef} dangerouslySetInnerHTML={{ __html: sanitize(item.description, { refs: true }) }} /> : <p className="text-ink-3 italic">No description.</p>}
+      <Section title="Description" className="group/desc" right={editingDesc !== item.id && <EditDescriptionButton onClick={() => setEditingDesc(item.id)} />}>
+        {editingDesc === item.id ? (
+          <DescriptionEditor item={item} onDone={() => setEditingDesc(null)} />
+        ) : item.description ? (
+          <div className="rich text-[14px]" onClick={openRef} dangerouslySetInnerHTML={{ __html: descriptionHtml(item) }} />
+        ) : readOnly ? (
+          <p className="text-ink-3 italic">No description.</p>
+        ) : (
+          <button type="button" onClick={() => setEditingDesc(item.id)} className="text-ink-3 italic hover:text-ink hover:underline">
+            Add a description
+          </button>
+        )}
       </Section>
       {item.acceptanceCriteria && (
         <Section title="Acceptance criteria">

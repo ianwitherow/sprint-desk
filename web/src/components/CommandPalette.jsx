@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCan, useDebounced, useFind } from '../lib/api.js';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Command, defaultFilter } from 'cmdk';
-import { ArrowUpRight, CalendarDays, FolderGit2, Hash, Layers, Search, SlidersHorizontal, Star } from 'lucide-react';
+import { Command, defaultFilter, useCommandState } from 'cmdk';
+import { ArrowUpRight, CalendarDays, FolderGit2, Hash, Layers, Loader2, Search, SlidersHorizontal, Star } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS } from '../lib/api.js';
 import { cx, fmtDate, nameFormatter, timeAgo } from '../lib/util.js';
 import { opensItem } from '../lib/newTab.js';
@@ -106,6 +106,21 @@ function WorkItem({ item, chain, value, keywords, onSelect, onDragOut, children 
   );
 }
 
+/**
+ * Elsewhere's heading and spinner while Azure DevOps is searched and the quick answer found nothing, so matches it
+ * adds don't pop in unannounced. Not when nothing else shows either: the list's own "Searching..." says it then.
+ */
+function SearchingElsewhere() {
+  const any = useCommandState((s) => s.filtered.count > 0);
+  if (!any) return null;
+  return (
+    <div cmdk-group-heading="" className="flex items-center gap-1.5">
+      Elsewhere
+      <Loader2 size={11} className="animate-spin" aria-label="Searching" />
+    </div>
+  );
+}
+
 export function CommandPalette({ open, onOpenChange, items, iterations, repos, favorites, actions, onOpenItem, onIteration, onRepo }) {
   const [search, setSearch] = useState('');
   const close = () => onOpenChange(false);
@@ -119,6 +134,8 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
   const idMatch = search.trim().match(idLength > 1 ? new RegExp(`^#?(\\d{${Math.max(2, idLength - 1)},${idLength + 1}})$`) : /^#?(\d{4,7})$/);
   // Project-wide matches appear under sprint items, for work outside the sprint.
   const q = useDebounced(search.trim(), 250);
+  // The server's quick answer comes from memory, so it's asked sooner.
+  const fastQ = useDebounced(search.trim(), 60);
   const { me, sprintPeople } = useApp();
   // The view's own items, best matches first and only the first SHOWN: rendering every item (hundreds in Everything)
   // made the palette take seconds to open.
@@ -146,13 +163,18 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
     <span className="w-[84px] shrink-0 truncate text-[11.5px] text-ink-3 max-md:hidden">{i.assignedTo?.displayName ? firstName(i.assignedTo.displayName) : ''}</span>
   );
   // Every team's work, not just this one's: what you're after may sit in another team's area.
-  const remote = useFind(open && !idMatch ? q : '', '*');
+  const remote = useFind(open && !idMatch ? q : '', '*', open && !idMatch && search.trim().length >= 3 ? fastQ : '');
   const { pushes: code } = useCan();
   const inList = new Set(items.map((i) => i.id));
+  // Matches for what's typed, or, while those load, for the start of it (dimmed): never an earlier, different search.
+  const typed = search.trim().toLowerCase();
+  const answered = (remote.data?.q || '').toLowerCase();
+  const answerFits = !!answered && typed.startsWith(answered);
+  const answerOld = answerFits && answered !== typed;
   // Project matches come already matched by the server (title or description) and sorted newest-changed first.
-  const others = (remote.data?.matches || [])
+  const others = (answerFits ? remote.data?.matches || [] : [])
     .filter((m) => !inList.has(m.id))
-    .sort((a, b) => (b.changedDate || '').localeCompare(a.changedDate || ''))
+    .sort((a, b) => (b.changedDate || '').localeCompare(a.changedDate || '') || b.id - a.id)
     .slice(0, 12);
   // cmdk keeps its highlighted row when results arrive and re-sorts around it, which can leave the list scrolled to
   // the middle. Each new search, and each new set of server matches, starts again from the top result instead.
@@ -200,7 +222,17 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
     </Command.Group>
   );
   const elsewhereGroup = others.length > 0 && (
-    <Command.Group key="elsewhere" heading="Elsewhere">
+    <Command.Group
+      key="elsewhere"
+      className={cx('transition-opacity', answerOld && 'opacity-50')}
+      heading={
+        <span className="flex items-center gap-1.5">
+          Elsewhere
+          {/* Azure DevOps is still being searched: these may change. */}
+          {remote.isFetching && <Loader2 size={11} className="animate-spin" aria-label="Searching" />}
+        </span>
+      }
+    >
       {others.map((i) => (
         <WorkItem
           key={i.id}
@@ -265,6 +297,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                 </Command.Group>
               )}
               {othersFirst ? [elsewhereGroup, hereGroup] : [hereGroup, elsewhereGroup]}
+              {!elsewhereGroup && !idMatch && typed.length >= 3 && remote.isFetching && <SearchingElsewhere />}
               <Command.Group heading="Actions">
                 {actions.map((a) => (
                   <Item key={a.id} value={`action-${a.id}`} keywords={[a.label]} onSelect={run(a.run)}>

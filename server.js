@@ -7,13 +7,15 @@ import { capabilities, cannotWrite, rememberScopes } from "./lib/capabilities.js
 import { loadFocus, saveFocus } from "./lib/focus.js";
 import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
-import { editEntry, loadWorklog, logWork, removeEntry, restoreEntry, setBranches, setNotes, setNotesDone, setReminder, takeDueReminders } from "./lib/worklog.js";
+import { addNote, editEntry, editNote, loadWorklog, logWork, removeEntry, removeNote, restoreEntry, restoreNote, setBranches, takeDueReminders } from "./lib/worklog.js";
 import { forgetSession, listSessions, pingSession, restoreSession } from "./lib/sessions.js";
 import { activitySince, addEvents, addReminders, feedView, knownIds, lastChecked, markSeen, recordCheck, setDismissed } from "./lib/feed.js";
 import { checkPullRequests, reachedEnvs } from "./lib/prwatch.js";
 import { decodeEntities } from "./lib/links.js";
 import { TEXTURES_DIR, addTexture, extractUrl, listTextures, nameFromFile, removeTexture, restoreTexture } from "./lib/textures.js";
 import { Ado, AdoError } from "./lib/ado.js";
+import { forget, lastSynced, markSynced, remember, searchIndex } from "./lib/searchindex.js";
+import { itemStages } from "./lib/stages.js";
 import { exportData, importData, summarize } from "./lib/backup.js";
 
 // Which item types can be created from the Tree, and under which parent types.
@@ -163,7 +165,7 @@ async function rowMeta(key, meta) {
   return timesheet.itemMeta(s);
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures', 'reminders'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'baseBranches', 'productionBranches', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures', 'reminders'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /** When to next ask whether a timer is still running (Settings > Time tracking). */
@@ -257,12 +259,19 @@ async function runSprintCheck(team, force) {
     console.error("Activity check failed:", e.message);
     return null;
   });
+  const backlog = kinds.backlog === false ? [] : await backlogArrivals(a, team, me, activityFrom, checkedAt).catch((e) => {
+    console.error("Backlog check failed:", e.message);
+    return [];
+  });
   const quiet = (e) => ({ ...e, seen: true });
   const { baseline, events } = recordCheck(
     team,
     iteration,
     inSprint,
-    [...[...added, ...removed].filter((e) => kinds.added || (kinds.assigned && e.forMe)), ...(activity || []).map((e) => (prevActivity ? e : quiet(e)))],
+    [
+      ...[...added, ...removed].filter((e) => kinds.added || (kinds.assigned && e.forMe)),
+      ...[...(activity || []), ...backlog].map((e) => (prevActivity ? e : quiet(e))),
+    ],
     // A failed read leaves the old time, so the next check covers the gap.
     { activityAt: activity ? checkedAt : null },
   );
@@ -273,7 +282,7 @@ async function runSprintCheck(team, force) {
   return { baseline, iteration: { id: iteration.id, name: iteration.name }, events: feed.events.filter((e) => (e.ids || [e.id]).some((id) => unseen.has(id))), feed };
 }
 
-const DEFAULT_KINDS = { assigned: true, added: true, mention: true, commentMine: true, commentSprint: false, attachment: true };
+const DEFAULT_KINDS = { assigned: true, added: true, backlog: true, mention: true, commentMine: true, commentSprint: false, attachment: true, own: true };
 
 /** Whether an identity (an object, or "Name <email>" text) is the signed-in user. */
 function isMe(me, p) {
@@ -336,13 +345,16 @@ async function recentActivity(a, me, iteration, from, kinds, batch) {
           out.push({ ...base, id: `c:${item.id}:${cm.id}`, kind: reason === "mention" ? "mention" : "comment", reason, by: person(cm.createdBy), at: cm.createdDate, text: commentText(a.commentHtml(cm), me).slice(0, 600) });
         }
         for (const u of updates?.value || []) {
-          if (mine(u.revisedBy)) continue;
+          const own = mine(u.revisedBy);
           const to = u.fields?.["System.AssignedTo"];
           const changed = u.fields?.["System.ChangedDate"]?.newValue;
+          // Your own assignments are kept too, marked mine: Claude works with your token, so an item it makes for you
+          // is on paper your own. Settings' "Your own changes" decides whether they show (lib/feed.js).
+          const made = u.rev === 1;
           if (kinds.assigned && to && mine(to.newValue) && !mine(to.oldValue) && changed > since) {
-            out.push({ ...base, id: `as:${item.id}:${u.rev}`, kind: "assigned", reason: "assigned", by: person(u.revisedBy), at: changed });
+            out.push({ ...base, id: `as:${item.id}:${u.rev}`, kind: "assigned", reason: "assigned", by: person(u.revisedBy), at: changed, ...(made ? { how: "created" } : {}), ...(own ? { mine: true } : {}) });
           }
-          if (!kinds.attachment) continue;
+          if (own || !kinds.attachment) continue;
           for (const rel of u.relations?.added || []) {
             if (rel.rel !== "AttachedFile") continue;
             const at = rel.attributes?.authorizedDate || u.fields?.["System.ChangedDate"]?.newValue;
@@ -351,6 +363,70 @@ async function recentActivity(a, me, iteration, from, kinds, batch) {
             out.push({ ...base, id: `a:${item.id}:${u.rev}:${name}`, kind: "attachment", reason: "assigned", by: person(u.revisedBy), at, attachment: { name, url: rel.url } });
           }
         }
+      }
+    }),
+  );
+  return out;
+}
+
+/**
+ * Work new on the team's backlog since `from`: created there, or moved there from outside the team (another team's
+ * area or iteration, the project root). Moves back from the team's own sprints are left out: the sprint check reports
+ * those as taken out. Each is an "added" event with `backlog` set, so it reads as added to the backlog.
+ */
+async function backlogArrivals(a, team, me, from, batch) {
+  const [ts, areas, iterations, types] = await Promise.all([a.teamSettings(team), a.teamAreas(team), a.iterations(team), a.workItemTypes()]);
+  const q = (v) => `'${v.replace(/'/g, "''")}'`;
+  const day = new Date(from.getTime() - 86400000).toISOString().slice(0, 10);
+  const res = await a.wiql(
+    `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.ChangedDate] >= '${day}' AND (${ts.backlogPaths.map((p) => `[System.IterationPath] = ${q(p)}`).join(" OR ")})${await a.areaClause(team)}`,
+    200,
+  );
+  const ids = (res.workItems || []).map((w) => w.id);
+  if (!ids.length) return [];
+  const since = from.toISOString();
+  const lower = (p) => (p || "").toLowerCase();
+  const backlogPaths = new Set(ts.backlogPaths.map(lower));
+  const sprints = iterations.map((i) => lower(i.path)).filter((p) => p && !backlogPaths.has(p));
+  const inSprints = (p) => sprints.some((s) => p === s || p.startsWith(`${s}\\`));
+  const inArea = (p) => areas.some((v) => p === lower(v.value) || (v.includeChildren && p.startsWith(`${lower(v.value)}\\`)));
+  const ended = (i) => ["Completed", "Removed"].includes(types[i.type]?.states[i.state]?.category);
+  const iteration = { id: "backlog", name: "the backlog", path: ts.backlogIteration };
+  const person = (p) => ({ id: p?.id || "", displayName: p?.displayName || "Someone", uniqueName: p?.uniqueName || "", imageUrl: p?.imageUrl || "" });
+  const out = [];
+  const queue = (await a.summaries(ids)).filter((i) => !ended(i));
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      for (let item; (item = queue.shift()); ) {
+        const updates = await a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/updates?$top=200&api-version=7.1`).catch(() => null);
+        // The last change to where it sits says how it got there.
+        const u = [...(updates?.value || [])].reverse().find((x) => x.rev === 1 || x.fields?.["System.IterationPath"] || x.fields?.["System.AreaPath"]);
+        if (!u?.revisedBy) continue;
+        const at = u.fields?.["System.ChangedDate"]?.newValue || u.fields?.["System.CreatedDate"]?.newValue;
+        if (!at || at <= since) continue;
+        const it = u.fields?.["System.IterationPath"];
+        const area = u.fields?.["System.AreaPath"];
+        const created = u.rev === 1;
+        const arrived = created || (it ? !backlogPaths.has(lower(it.oldValue)) && !inSprints(lower(it.oldValue)) : !inArea(lower(area?.oldValue)));
+        if (!arrived) continue;
+        const by = person(u.revisedBy);
+        out.push({
+          id: `bl:${item.id}:${u.rev}`,
+          kind: "added",
+          backlog: true,
+          how: created ? "created" : "moved",
+          itemId: item.id,
+          item: { id: item.id, type: item.type, title: item.title, state: item.state, assignedTo: item.assignedTo, path: item.path },
+          team,
+          iteration,
+          by,
+          mine: by.id === me.id,
+          forMe: by.id !== me.id && isMe(me, item.assignedTo),
+          at,
+          batch,
+          seen: false,
+          dismissed: null,
+        });
       }
     }),
   );
@@ -378,6 +454,47 @@ let writeGen = 0;
 // Requests that change work items, or what a sprint answer is made from (settings, the token, the project).
 const CHANGES_WORK = /^\/api\/(workitems?|config|pat|projects|backup\/import)(\/|$)/;
 
+// The search index is per organization and project.
+const indexKey = () => {
+  const c = loadConfig();
+  return `${c.org}|${c.project}`;
+};
+// Learns what was loaded, for instant search; never fails what it's given.
+const learn = (list) => {
+  try {
+    remember(indexKey(), list);
+  } catch {
+    // A cache only.
+  }
+  return list;
+};
+
+// Sweeps the project's work into the search index, so a search finds closed or other teams' work at once too: the
+// last year the first time, then what's changed since. At most every 15 minutes, as the dashboard loads sprints.
+let indexSweep = null;
+let indexSweepAt = 0;
+function sweepIndex() {
+  if (indexSweep || Date.now() - indexSweepAt < 15 * 60000) return;
+  indexSweepAt = Date.now();
+  const key = indexKey();
+  const a = ado();
+  const from = lastSynced(key);
+  const started = new Date().toISOString();
+  // WIQL compares whole days: a day's margin covers time zones.
+  const since = from ? `'${new Date(Date.parse(from) - 86400000).toISOString().slice(0, 10)}'` : "@Today - 365";
+  // Removed items too, so an item removed since is marked so (searches leave those out).
+  indexSweep = a
+    .wiql(`SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.ChangedDate] >= ${since} ORDER BY [System.ChangedDate] DESC`, 5000)
+    .then(async (r) => {
+      const items = (await a.workItems((r.workItems || []).map((w) => w.id))).map((w) => a.summarize(w, null));
+      if (key !== indexKey()) return;
+      remember(key, items);
+      markSynced(key, started);
+    })
+    .catch(() => {})
+    .finally(() => (indexSweep = null));
+}
+
 function loadSprint(team, sel) {
   const key = `${team}|${sel}`;
   const gen = writeGen;
@@ -387,6 +504,7 @@ function loadSprint(team, sel) {
     .sprint(team, sel)
     .then((value) => {
       if (writeGen === gen) sprintCache.set(key, { gen, at: Date.now(), value });
+      learn(value?.items);
       return value;
     })
     .finally(() => {
@@ -402,6 +520,7 @@ async function sprintCached(team, sel) {
   const hit = sprintCache.get(key);
   const age = hit?.value && hit.gen === writeGen ? Date.now() - hit.at : Infinity;
   if (sel !== "backlog" && sel !== "everything") warmTeam(team);
+  sweepIndex();
   if (age < FRESH_MS) return hit.value;
   if (age < STALE_MS) {
     if (!hit.loading) loadSprint(team, sel).catch(() => {});
@@ -638,6 +757,17 @@ const routes = [
       return prs;
     },
   ],
+  // How far items' work has gone: merged into a base branch, or into production (Settings > Branches), by commit.
+  [
+    "GET",
+    /^\/api\/stages$/,
+    (req, url) => {
+      const ids = [...new Set((url.searchParams.get("ids") || "").split(",").map(Number).filter((n) => n > 0))].slice(0, 400);
+      const c = loadConfig();
+      const saved = loadWorklog().items;
+      return itemStages(ado(), ids, { base: c.baseBranches || [], production: c.productionBranches || [] }, (id) => (saved[id]?.branches || []).map((b) => b.name));
+    },
+  ],
   ["POST", /^\/api\/feed\/seen$/, () => markSeen()],
   [
     "POST",
@@ -826,7 +956,7 @@ const routes = [
         .split(",")
         .map(Number)
         .filter((n) => Number.isInteger(n) && n > 0);
-      return ids.length ? ado().summaries(ids.slice(0, 100)) : [];
+      return ids.length ? ado().summaries(ids.slice(0, 100)).then(learn) : [];
     },
   ],
   ["GET", /^\/api\/teams$/, () => ado().teams()],
@@ -855,23 +985,23 @@ const routes = [
     const b = await json(req);
     return setBranches(m[1], b.branches, { title: b.title, type: b.type });
   }],
-  ["PUT", /^\/api\/worklog\/(\d+)\/reminder$/, async (req, url, m) => {
-    const b = await json(req);
-    return setReminder(m[1], b.at, { title: b.title, type: b.type });
-  }],
   // Moves reminders that are due into the feed; the dashboard asks every minute and at each reminder's time.
   ["POST", /^\/api\/reminders\/fire$/, () => {
     const events = addReminders(takeDueReminders());
     return { events, feed: feedView() };
   }],
-  ["PUT", /^\/api\/worklog\/(\d+)\/notes$/, async (req, url, m) => {
+  // Notes: add one ({ text, remindAt? }), or put back a deleted one ({ note }); edit its text, reminder or check it off;
+  // delete it.
+  ["POST", /^\/api\/worklog\/(\d+)\/notes$/, async (req, url, m) => {
     const b = await json(req);
-    return setNotes(m[1], b.notes, { title: b.title, type: b.type });
+    const meta = { title: b.title, type: b.type };
+    return b.note ? restoreNote(m[1], b.note, meta) : addNote(m[1], b.text, meta, { remindAt: b.remindAt });
   }],
-  ["PUT", /^\/api\/worklog\/(\d+)\/notes-done$/, async (req, url, m) => {
+  ["PATCH", /^\/api\/worklog\/(\d+)\/notes\/([0-9a-f]{8})$/, async (req, url, m) => {
     const b = await json(req);
-    return setNotesDone(m[1], !!b.done, { title: b.title, type: b.type });
+    return editNote(m[1], m[2], { text: b.text, done: typeof b.done === "boolean" ? b.done : undefined, remindAt: b.remindAt });
   }],
+  ["DELETE", /^\/api\/worklog\/(\d+)\/notes\/([0-9a-f]{8})$/, (req, url, m) => removeNote(m[1], m[2])],
   ["POST", /^\/api\/worklog\/(\d+)\/log$/, async (req, url, m) => {
     const b = await json(req);
     const meta = { title: b.title, type: b.type };
@@ -906,7 +1036,10 @@ const routes = [
         .detail(Number(m[1]))
         .catch((e) => {
           // Deleted in Azure DevOps since the sprints were cached: drop them, so it's gone from the next load.
-          if (e.status === 404) writeGen++;
+          if (e.status === 404) {
+            writeGen++;
+            forget(indexKey(), m[1]);
+          }
           throw e;
         }),
   ],
@@ -915,8 +1048,19 @@ const routes = [
   [
     "GET",
     /^\/api\/find$/,
-    // team=* searches the whole project, every team's area.
-    (req, url) => ado().findWork(url.searchParams.get("q") || "", 30, { team: url.searchParams.get("team") === "*" ? null : url.searchParams.get("team") || loadConfig().team }),
+    // team=* searches the whole project, every team's area. quick=1 answers at once from the items this server has
+    // seen; without it Azure DevOps is searched, and what it finds goes into that index.
+    async (req, url) => {
+      const q = url.searchParams.get("q") || "";
+      const team = url.searchParams.get("team") === "*" ? null : url.searchParams.get("team") || loadConfig().team;
+      if (url.searchParams.get("quick")) {
+        const areas = team ? await ado().teamAreas(team).catch(() => []) : [];
+        return { matches: searchIndex(indexKey(), q, { areas }), roots: [], quick: true };
+      }
+      const found = await ado().findWork(q, 30, { team });
+      learn(found.matches);
+      return found;
+    },
   ],
   [
     "GET",
@@ -1086,7 +1230,32 @@ const routes = [
       return a.setTags(Number(m[1]), spellLike(cleanTags(tags), await a.projectTags().catch(() => [])));
     },
   ],
+  [
+    // A title and/or description edited on the card. rev (the revision it was based on) guards the description.
+    "POST",
+    /^\/api\/workitem\/(\d+)\/text$/,
+    async (req, url, m) => {
+      const b = await json(req);
+      const edit = {};
+      if (b.title !== undefined) {
+        const t = typeof b.title === "string" ? b.title.replace(/\s+/g, " ").trim() : "";
+        if (!t) throw new AdoError(400, "A title can't be empty.");
+        if (t.length > 255) throw new AdoError(400, "Titles are 255 characters at most.");
+        edit.title = t;
+      }
+      if (b.description !== undefined) {
+        if (typeof b.description !== "string") throw new AdoError(400, "description must be text");
+        if (b.description.length > 1000000) throw new AdoError(413, "That description is too long.");
+        edit.description = b.description;
+        edit.markdown = b.format === "markdown";
+      }
+      if (edit.title == null && edit.description == null) throw new AdoError(400, "Send a title or a description.");
+      return ado().setText(Number(m[1]), edit, { rev: Number.isInteger(b.rev) ? b.rev : null });
+    },
+  ],
   ["GET", /^\/api\/tags$/, () => ado().projectTags()],
+  // Every branch name across the project's repos, for picking the production branch.
+  ["GET", /^\/api\/branch-names$/, () => ado().branchNames()],
   [
     // Into the Recycle Bin; restore brings it back.
     "DELETE",

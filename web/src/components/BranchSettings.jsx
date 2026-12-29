@@ -1,6 +1,6 @@
 import { ScopeNote } from './ScopeNote.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ExternalLink, Plus, X } from 'lucide-react';
+import { BookOpen, ExternalLink, GitMerge, Plus, Rocket, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
 import { api, useCan, useSaveConfig } from '../lib/api.js';
@@ -17,6 +17,8 @@ const pick = (c) => ({
   branchFolder: c.branchFolder || '',
   branchRules: c.branchRules || [],
   branchGuidelines: c.branchGuidelines || '',
+  baseBranches: c.baseBranches || [],
+  productionBranches: c.productionBranches || [],
   branchWiki: c.branchWiki || null,
 });
 /** Tries the folder rules on a typed title: which rule matched, what it matched, and the branch it gives. */
@@ -207,12 +209,80 @@ function WikiPicker({ value, onChange }) {
   );
 }
 
+/** Branch names match on the text typed, in one piece: whole name, then its start, then the start of a part, then anywhere. */
+const byName = (value, search, keywords = []) => {
+  const s = search.trim().toLowerCase();
+  if (!s) return 1;
+  let best = 0;
+  for (const v of [value, ...keywords].map((x) => x.toLowerCase())) {
+    const i = v.indexOf(s);
+    const score = v === s ? 1 : i === 0 ? 0.9 : i > 0 && /[/_\-. ]/.test(v[i - 1]) ? 0.7 : i > 0 ? 0.5 : 0;
+    best = Math.max(best, score);
+  }
+  return best;
+};
+/**
+ * Tracked branches of one stage (base or production): the ones picked, each removable, and a list of every branch
+ * name in the project's repos to add from. A name counts in each repo that has it, so repos that name theirs
+ * differently each get theirs. Base lists the repos' default branches first.
+ */
+function BranchList({ label, icon: Icon, tone, value, onChange, defaultsFirst }) {
+  const names = useQuery({ queryKey: ['branch-names'], queryFn: () => api('/api/branch-names'), staleTime: 10 * 60 * 1000 });
+  const groups = useMemo(() => {
+    const item = (n) => ({
+      value: n.name,
+      label: n.name,
+      hint: n.defaultIn?.length ? `Default in ${n.defaultIn.join(', ')}` : n.repos.length > 3 ? `${n.repos.length} repos` : n.repos.join(', '),
+    });
+    const all = names.data || [];
+    if (!defaultsFirst) return [{ heading: 'Branches', items: all.map(item) }];
+    return [
+      { heading: 'Default branches', items: all.filter((n) => n.defaultIn?.length).map(item) },
+      { heading: 'All branches', items: all.filter((n) => !n.defaultIn?.length).map(item) },
+    ];
+  }, [names.data, defaultsFirst]);
+  const has = (v) => value.some((x) => x.toLowerCase() === v.toLowerCase());
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="flex w-[92px] shrink-0 items-center gap-1.5 text-[12.5px] text-ink-2">
+        <Icon size={13} className={tone} /> {label}
+      </span>
+      {value.map((name) => (
+        <span key={name} className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel pr-0.5 pl-2 font-mono text-[12px] text-ink">
+          {name}
+          <Tip content={`Stop tracking ${name}`} icon>
+            <button
+              type="button"
+              aria-label={`Stop tracking ${name}`}
+              onClick={() => onChange(value.filter((x) => x !== name))}
+              className="flex size-5 items-center justify-center rounded text-ink-3 hover:bg-hover hover:text-ink"
+            >
+              <X size={12} />
+            </button>
+          </Tip>
+        </span>
+      ))}
+      <Picker
+        value=""
+        groups={groups}
+        width={420}
+        placeholder={names.isLoading ? 'Loading branches...' : 'Search branches...'}
+        trigger={<span className="text-ink-3">{names.isError ? 'Branches unavailable' : value.length ? 'Add another' : 'Add a branch'}</span>}
+        triggerClassName="h-7 w-[150px] text-[12.5px]"
+        filter={byName}
+        isSelected={(i) => has(i.value)}
+        onSelect={(v) => onChange(has(v) ? value.filter((x) => x.toLowerCase() !== v.toLowerCase()) : [...value, v])}
+      />
+    </div>
+  );
+}
+
 const normalize = (b) => ({ ...b, branchFormat: b.branchFormat.trim() || PRESETS[0], branchFolder: b.branchFolder.trim(), branchRules: b.branchRules.filter((r) => r.pattern.trim()) });
 
 /** Edits are a draft until Save in the Settings footer; `onDirty` tells the dialog how to save or discard them. */
 export function BranchSettings({ config, sampleItems = [], onDirty }) {
   // Picking a wiki page needs the Wiki scope; the written guidelines work without it.
-  const { wiki } = useCan();
+  const { wiki, code } = useCan();
   const [saved, setSaved] = useState(() => pick(config));
   const [b, setB] = useState(saved);
   const save = useSaveConfig();
@@ -229,7 +299,7 @@ export function BranchSettings({ config, sampleItems = [], onDirty }) {
               await save.mutateAsync(next);
               setSaved(next);
               setB(next);
-              toast.success('Branch name settings saved');
+              toast.success('Branch settings saved');
             },
             discard: () => setB(saved),
           }
@@ -353,6 +423,19 @@ export function BranchSettings({ config, sampleItems = [], onDirty }) {
             <Truncate as="div" className="font-mono text-[12px] text-ink">{branchName(b, x)}</Truncate>
           </div>
         ))}
+      </div>
+
+      <div className="space-y-2 pt-2">
+        <div className="text-[12.5px] font-medium text-ink">Tracked branches</div>
+        <p className="text-[12px] leading-relaxed text-ink-3">Items show when their work is merged into one, with or without a pull request.</p>
+        {code ? (
+          <>
+            <BranchList label="Base" icon={GitMerge} tone="text-info" value={b.baseBranches} onChange={(baseBranches) => set({ baseBranches })} defaultsFirst />
+            <BranchList label="Production" icon={Rocket} tone="text-ok" value={b.productionBranches} onChange={(productionBranches) => set({ productionBranches })} />
+          </>
+        ) : (
+          <ScopeNote scope="code" />
+        )}
       </div>
 
       <div className="space-y-2 pt-2">

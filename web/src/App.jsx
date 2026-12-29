@@ -4,7 +4,8 @@ import { toast } from 'sonner';
 import { Activity, CalendarArrowRight, CalendarClock, ChevronsDownUp, CircleCheck, ChevronsUpDown, Columns3, Crosshair, EyeOff, ListTree, Moon, Paperclip, Pin, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
 import { useIsMobile } from './lib/media.js';
 import { useStable } from './lib/stable.js';
-import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems, useCan, useCarryover, useChildTypes, useFeedActions, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes, usePrStatus } from './lib/api.js';
+import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems, useCan, useCarryover, useChildTypes, useFeedActions, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes, usePrStatus, useStages } from './lib/api.js';
+import { tracksStages } from './lib/stages.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
 import { fmtHours, itemKey, useNow, useWeek, useWeekTotals, weekOf } from './lib/time.js';
@@ -155,9 +156,6 @@ export function App() {
   const reposQ = useRepos(ready);
   // What the token can do: without a scope, what needs it is hidden rather than failing (lib/capabilities.js).
   const can = useCan();
-  // What the loaded items' linked pull requests are, for the marks on rows and cards.
-  const prIds = useMemo(() => (can.dev ? items.flatMap((i) => i.prIds || []) : []), [items, can.dev]);
-  const prStatus = usePrStatus(prIds).data;
   const [repo, setRepo] = useState('');
 
   const [filters, setFilters] = useState(() => ({ hideDone: load('hideDone', false), hideParked: load('hideParked', false), states: null, tags: null, needsDrive: load('needsDrive', false), group: load('group', null), text: '', column: readUrl().column }));
@@ -364,6 +362,14 @@ export function App() {
   const extraIds = useMemo(() => pinnedIds.filter((id) => !byId.has(id)), [pinnedIds, byId]);
   const extraQ = useItems(extraIds);
   const extraItems = extraQ.data;
+  // What the loaded items' linked pull requests are, for the marks on rows and cards; Desk items from other sprints
+  // show in the Tree too.
+  const marked = useMemo(() => [...items, ...(extraItems || [])], [items, extraItems]);
+  const prIds = useMemo(() => (can.dev ? marked.flatMap((i) => i.prIds || []) : []), [marked, can.dev]);
+  const prStatus = usePrStatus(prIds).data;
+  // How far their work has gone, when branches are tracked (Settings > Branches): every item, as work can reach a
+  // branch by commit without a pull request.
+  const stages = useStages(can.dev && tracksStages(config) ? marked.map((i) => i.id).slice(0, 400) : []).data;
   // The Tree's Desk chip: Now and Next lead the tree, each with what's under it, and leave the tree below. Your
   // Desk, so only with your work or everyone's in view. Remembered; off by default.
   const [treeDesk, setTreeDesk] = useState(() => load('treeDesk', false));
@@ -1526,8 +1532,8 @@ export function App() {
     showInTree: useStable(showInTree),
   };
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree, ...stable, readOnly: can.readOnly, dev: can.dev }),
-    [can.readOnly, can.dev, types, me, config, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, stages, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree, ...stable, readOnly: can.readOnly, dev: can.dev }),
+    [can.readOnly, can.dev, types, me, config, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, stages, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.

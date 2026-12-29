@@ -51,7 +51,7 @@ export function CarryOverBanner({ carry, readyCount = 0, onMoveAll, onReview, on
       <span className="flex shrink-0 items-center gap-2">
         {moving > 0 && (
           <Button variant="primary" onClick={moveAll} disabled={busy}>
-            {readyCount ? `Move ${moving} to ${carry.target.name}` : `Move all to ${carry.target.name}`}
+            {n === 1 ? `Move to ${carry.target.name}` : readyCount ? `Move ${moving} to ${carry.target.name}` : `Move all to ${carry.target.name}`}
           </Button>
         )}
         <Button onClick={onReview} disabled={busy}>

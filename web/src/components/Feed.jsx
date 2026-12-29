@@ -19,13 +19,13 @@ const featureOf = (item) => [...(item.path || [])].reverse().find((p) => p.type 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Off unless turned on; every other kind is on unless turned off.
-const OFF_BY_DEFAULT = { feed: new Set(['commentSprint']), notify: new Set(['commentSprint', 'added']) };
+const OFF_BY_DEFAULT = { feed: new Set(['commentSprint']), notify: new Set(['commentSprint', 'added', 'own']) };
 const isOn = (settings, k, which) => (OFF_BY_DEFAULT[which].has(k) ? settings?.[k] === true : settings?.[k] !== false);
 
 /** The Settings rows an event falls under (the server's lib/feed.js has the same rule for the feed). */
 function settingKeys(e) {
   if (e.parts) return [...new Set(e.parts.flatMap(settingKeys))];
-  if (!e.kind || e.kind === 'added' || e.kind === 'removed') return e.forMe ? ['added', 'assigned'] : ['added'];
+  if (!e.kind || e.kind === 'added' || e.kind === 'removed') return e.forMe ? [e.backlog ? 'backlog' : 'added', 'assigned'] : [e.backlog ? 'backlog' : 'added'];
   if (['assigned', 'mention', 'attachment', 'reminder', 'prCreated', 'prMerged', 'prDeployed'].includes(e.kind)) return [e.kind];
   return [e.reason === 'assigned' ? 'commentMine' : 'commentSprint'];
 }
@@ -38,8 +38,11 @@ export const usePrWatch = (config) => {
   return !!config?.notifySprintAdds && can.dev && can.code;
 };
 
-/** Whether an event pops up a notification: some row it falls under has both Feed and Notify on. */
-const alerts = (e, config) => settingKeys(e).some((k) => isOn(config?.notifyKinds, k, 'feed') && isOn(config?.notifyAlerts, k, 'notify'));
+const both = (config, k) => isOn(config?.notifyKinds, k, 'feed') && isOn(config?.notifyAlerts, k, 'notify');
+// A change you made to work, or Claude did with your token (lib/feed.js has the same rule).
+const ownChange = (e) => !!e.mine && ['added', 'removed', 'assigned'].includes(e.kind || 'added');
+/** Whether an event pops up a notification: some row it falls under has both Feed and Notify on (and Your own changes, for yours). */
+const alerts = (e, config) => (!ownChange(e) || both(config, 'own')) && settingKeys(e).some((k) => both(config, k));
 
 /** Checks the team's sprint on the configured interval while any tab is open, and shows notifications. */
 export function useFeedWatcher({ config, team, onNotificationClick }) {
@@ -124,7 +127,7 @@ export function useReminderWatcher() {
   const items = useWorklog().data?.items;
   const next = useMemo(() => {
     let min = null;
-    for (const rec of Object.values(items || {})) if (rec.remindAt && (!min || rec.remindAt < min)) min = rec.remindAt;
+    for (const rec of Object.values(items || {})) for (const n of rec.notes || []) if (n.remindAt && !n.done && (!min || n.remindAt < min)) min = n.remindAt;
     return min;
   }, [items]);
   useEffect(() => {
@@ -214,7 +217,8 @@ function groupEvents(events) {
     const kind = kindOf(e);
     const near = (x) => x.batch === e.batch || Date.parse(x.at) - Date.parse(e.at) <= GROUP_MS;
     const g =
-      (SPRINT_KINDS.has(kind) && groups.find((x) => x.kind === kind && x.by.id === e.by.id && !!x.events[0].assignedYou === !!e.assignedYou && near(x.events[0]))) ||
+      (SPRINT_KINDS.has(kind) &&
+        groups.find((x) => x.kind === kind && x.by.id === e.by.id && !!x.events[0].assignedYou === !!e.assignedYou && !!x.events[0].backlog === !!e.backlog && near(x.events[0]))) ||
       // A release can carry several of your pull requests: one group per environment.
       (PR_KINDS.has(kind) && groups.find((x) => x.kind === kind && x.events[0].env === e.env && near(x.events[0])));
     g ? g.events.push(e) : groups.push({ key: e.id, kind, by: e.by, events: [e] });
@@ -227,16 +231,25 @@ function GroupVerb({ group: { kind, events } }) {
   const e = events[0];
   const n = events.length;
   const did = events.every((x) => x.how === 'created') ? 'created' : 'added';
-  if (n > 1) return e.assignedYou ? `${did} and assigned you ${plural(n, 'item')}` : KIND[kind].verb(n);
+  const you = e.mine ? 'yourself' : 'you';
+  // Sprint adds read as in the sprint the panel names; backlog ones say so.
+  const where = kind === 'added' && e.backlog ? (did === 'created' ? ' on the backlog' : ' to the backlog') : '';
+  if (n > 1) return `${e.assignedYou ? `${did} and assigned ${you} ${plural(n, 'item')}` : KIND[kind].verb(n)}${where}`;
   const lead = e.assignedYou
-    ? `${did} and assigned you an item`
+    ? `${did} ${e.mine ? 'an item for yourself' : 'and assigned you an item'}${where}`
     : kind === 'comment' && commentsOf(e).length > 1
       ? `left ${commentsOf(e).length} comments`
       : kind === 'attachment' && filesOf(e).length > 1
         ? `attached ${filesOf(e).length} files`
         : kind === 'added' && e.how === 'created'
-          ? 'created an item'
-          : KIND[kind].verb(1);
+          ? `created an item${where}`
+          : kind === 'assigned'
+            ? e.how === 'created'
+              ? `created an item for ${you}`
+              : e.mine
+                ? 'assigned yourself an item'
+                : KIND[kind].verb(1)
+            : `${KIND[kind].verb(1)}${where}`;
   const extras = extrasOf(e);
   const reason = kind !== 'mention' && kind !== 'assigned' && REASON[e.reason];
   return (
@@ -511,7 +524,7 @@ export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
                         </Truncate>
                       </>
                     )}
-                    <Tip content={`${when(g.events[0].at)}${g.events[0].how === 'created' ? ' (created in the sprint)' : ''}`}>
+                    <Tip content={`${when(g.events[0].at)}${g.events[0].how === 'created' ? ` (created ${g.events[0].backlog ? 'on the backlog' : 'in the sprint'})` : ''}`}>
                       <span className="ml-auto shrink-0 text-[11.5px] text-ink-3">{when(g.events[0].at)}</span>
                     </Tip>
                     {g.events.length > 1 && (
@@ -576,10 +589,12 @@ const KIND_OPTIONS = [
   ['commentMine', 'Comments on items assigned to you'],
   ['attachment', 'Attachments added to items assigned to you'],
   ['added', 'Anything added to or taken out of the sprint', 'Everyone on the team, any item'],
+  ['backlog', 'New work on the backlog', 'Created there, or moved in from outside the team'],
   ['commentSprint', 'Comments on other items in the sprint'],
   ['prCreated', 'Pull requests you open', 'Including ones Claude opens for you', 'code'],
   ['prMerged', 'Your pull requests merged', null, 'code'],
   ['prDeployed', 'Your merged changes deployed', 'Each environment a release pipeline first puts them on', 'release'],
+  ['own', 'Your own changes', 'Work you add, move or assign, or Claude does as you'],
 ];
 
 export function FeedSettings() {
@@ -619,10 +634,10 @@ export function FeedSettings() {
                 <span className="text-ink-2">{label}</span>
                 {detail && <span className="block text-[11.5px] text-ink-3">{detail}</span>}
               </span>
-              <span role="cell" className="flex h-full justify-center border-t border-line pt-2.5">
+              <span role="cell" className="flex h-full items-start justify-center border-t border-line pt-[11px]">
                 <input type="checkbox" aria-label={`${label}: show in the feed`} checked={isOn(kinds, k, 'feed')} onChange={(e) => setFeed(k, e.target.checked)} className="accent-[var(--accent)]" />
               </span>
-              <span role="cell" className="flex h-full justify-center border-t border-line pt-2.5">
+              <span role="cell" className="flex h-full items-start justify-center border-t border-line pt-[11px]">
                 <input
                   type="checkbox"
                   aria-label={`${label}: send a notification`}

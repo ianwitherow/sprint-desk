@@ -119,6 +119,13 @@ export const usePrStatus = (ids) => {
   return useQuery({ queryKey: ['prs', key], queryFn: () => api(`/api/prs?ids=${key}`), enabled: !!key && code, staleTime: MIN, refetchInterval: 2 * MIN, placeholderData: keepPreviousData });
 };
 
+/** How far items' work has gone (lib/stages.js): { [id]: { base?, production? } }, for tracked branches only. */
+export const useStages = (ids, enabled = true) => {
+  const { code } = useCan();
+  const key = [...new Set(ids || [])].sort((a, b) => a - b).join(',');
+  return useQuery({ queryKey: ['stages', key], queryFn: () => api(`/api/stages?ids=${key}`), enabled: !!key && code && enabled, staleTime: MIN, refetchInterval: 2 * MIN, placeholderData: keepPreviousData });
+};
+
 export const useWorkItem = (id) => {
   const qc = useQueryClient();
   return useQuery({
@@ -268,6 +275,39 @@ export function useSetPoints() {
       qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old ? { ...old, items: old.items.map((i) => (i.id === id ? { ...i, effort: points } : i)) } : old));
       if (detail) qc.setQueryData(['workitem', id], { ...detail, effort: points });
       return { sprints, detail };
+    },
+    onError: (_e, { id }, ctx) => {
+      ctx?.sprints?.forEach(([key, data]) => qc.setQueryData(key, data));
+      if (ctx?.detail) qc.setQueryData(['workitem', id], ctx.detail);
+    },
+    onSettled: (_d, _e, { id }) => {
+      qc.invalidateQueries({ queryKey: ['workitem', id] });
+      qc.invalidateQueries({ queryKey: ['sprint'] });
+      qc.invalidateQueries({ queryKey: ['items'] });
+    },
+  });
+}
+
+/**
+ * Saves a title and/or description edited on the card ({ id, title?, description?, format?, rev? }). A new title shows
+ * everywhere at once; rev makes the server refuse to save over a change made meanwhile (409).
+ */
+export function useSetText() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }) => api(`/api/workitem/${id}/text`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    onMutate: async ({ id, title, description, format }) => {
+      await qc.cancelQueries({ queryKey: ['sprint'] });
+      const sprints = qc.getQueriesData({ queryKey: ['sprint'] });
+      const detail = qc.getQueryData(['workitem', id]);
+      if (title != null) qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old ? { ...old, items: old.items.map((i) => (i.id === id ? { ...i, title } : i)) } : old));
+      if (detail) qc.setQueryData(['workitem', id], { ...detail, ...(title != null && { title }), ...(description != null && { description, descriptionFormat: format || detail.descriptionFormat }) });
+      return { sprints, detail };
+    },
+    // The new revision, so another edit straight after isn't refused as stale.
+    onSuccess: (res, { id }) => {
+      const d = qc.getQueryData(['workitem', id]);
+      if (d) qc.setQueryData(['workitem', id], { ...d, rev: res.rev, title: res.title, description: res.description, descriptionFormat: res.descriptionFormat });
     },
     onError: (_e, { id }, ctx) => {
       ctx?.sprints?.forEach(([key, data]) => qc.setQueryData(key, data));
@@ -558,14 +598,22 @@ export const useFocus = (enabled) => useQuery({ queryKey: ['focus'], queryFn: ()
 
 /** Project-wide title search (any sprint), debounced by the caller. */
 /** Project search, limited to the selected team's area paths (an exact id finds anything). */
-export const useFind = (q, team) =>
-  useQuery({
-    queryKey: ['find', q, team],
-    queryFn: () => api(`/api/find?q=${encodeURIComponent(q)}${team ? `&team=${encodeURIComponent(team)}` : ''}`),
-    enabled: q.trim().length >= 3,
-    staleTime: 60 * 1000,
-    placeholderData: keepPreviousData,
-  });
+/**
+ * Searches the project. The server answers at once from the items it has seen, then Azure DevOps' full search
+ * replaces that answer when it comes back; isFetching stays on until it has. `fastQ`: newer text for the quick answer,
+ * which is cheap enough to ask sooner (the palette debounces it less). No text, no answer: nothing lingers.
+ */
+export const useFind = (q, team, fastQ = q) => {
+  const params = (text) => `q=${encodeURIComponent(text)}${team ? `&team=${encodeURIComponent(team)}` : ''}`;
+  // Each answer carries the text it answers (`q`), so a caller can tell an old one from the current.
+  const quick = useQuery({ queryKey: ['find-quick', fastQ, team], queryFn: () => api(`/api/find?quick=1&${params(fastQ)}`).then((d) => ({ ...d, q: fastQ })), enabled: fastQ.trim().length >= 3, staleTime: 15 * 1000, placeholderData: keepPreviousData });
+  const full = useQuery({ queryKey: ['find', q, team], queryFn: () => api(`/api/find?${params(q)}`).then((d) => ({ ...d, q })), enabled: q.trim().length >= 3, staleTime: 60 * 1000, placeholderData: keepPreviousData });
+  // This search's full answer, else the quick one for the newest text, else the last full one while both load.
+  const current = (r) => r.data && !r.isPlaceholderData;
+  const data =
+    fastQ.trim().length < 3 ? undefined : current(full) && fastQ === q ? full.data : current(quick) ? quick.data : current(full) ? full.data : (full.data ?? quick.data);
+  return { ...full, data, isFetching: full.isFetching || quick.isFetching };
+};
 
 /** Returns `value` once it has stopped changing for `ms`. */
 export function useDebounced(value, ms = 250) {
@@ -618,8 +666,8 @@ export const useWorklog = (enabled = true) => {
   return useQuery({ queryKey: ['worklog'], queryFn: () => api('/api/worklog'), refetchInterval: 20000, enabled: enabled && dev });
 };
 
-const NO_WORK = { branches: [], log: [], notes: '', notesDone: null, remindAt: null };
-/** One item's saved branches, log (newest first) and notes. */
+const NO_WORK = { branches: [], log: [], notes: [] };
+/** One item's saved branches, log (newest first) and notes (oldest first: { id, text, at, updated?, done?, remindAt? }). */
 export function useItemWork(id) {
   const rec = useWorklog().data?.items?.[id];
   return rec ? { ...NO_WORK, ...rec, log: [...(rec.log || [])].sort((a, b) => b.start.localeCompare(a.start)) } : NO_WORK;
@@ -630,7 +678,7 @@ export function useWorklogActions() {
   const qc = useQueryClient();
   const send = (method, path, body) => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const put = (rec) => {
-    qc.setQueryData(['worklog'], (d) => ({ items: { ...d?.items, [rec.id]: { title: rec.title, type: rec.type, branches: rec.branches, log: rec.log, notes: rec.notes, notesAt: rec.notesAt, notesDone: rec.notesDone, remindAt: rec.remindAt } } }));
+    qc.setQueryData(['worklog'], (d) => ({ items: { ...d?.items, [rec.id]: { title: rec.title, type: rec.type, branches: rec.branches, log: rec.log, notes: rec.notes } } }));
     return rec;
   };
   const fail = (what) => (e) => {
@@ -638,9 +686,14 @@ export function useWorklogActions() {
     throw e;
   };
   return {
-    setReminder: (item, at) => send('PUT', `/api/worklog/${item.id}/reminder`, { at, title: item.title, type: item.type }).then(put, fail('set the reminder')),
-    setNotesDone: (item, done) => send('PUT', `/api/worklog/${item.id}/notes-done`, { done, title: item.title, type: item.type }).then(put, fail(done ? 'mark your notes done' : 'reopen your notes')),
-    setNotes: (item, notes) => send('PUT', `/api/worklog/${item.id}/notes`, { notes, title: item.title, type: item.type }).then(put, fail('save your notes')),
+    addNote: (item, text, remindAt) => send('POST', `/api/worklog/${item.id}/notes`, { text, remindAt, title: item.title, type: item.type }).then(put, fail('add the note')),
+    restoreNote: (item, note) => send('POST', `/api/worklog/${item.id}/notes`, { note, title: item.title, type: item.type }).then(put, fail('put the note back')),
+    editNote: (item, noteId, patch) =>
+      send('PATCH', `/api/worklog/${item.id}/notes/${noteId}`, patch).then(
+        put,
+        fail(patch.done === true ? 'check off the note' : patch.done === false ? 'reopen the note' : patch.text === undefined && 'remindAt' in patch ? 'set the reminder' : 'save the note'),
+      ),
+    removeNote: (item, noteId) => send('DELETE', `/api/worklog/${item.id}/notes/${noteId}`).then(put, fail('delete the note')),
     setBranches: (item, branches) => send('PUT', `/api/worklog/${item.id}/branches`, { branches, title: item.title, type: item.type }).then(put, fail('save the branches')),
     addEntry: (item, entry) => send('POST', `/api/worklog/${item.id}/log`, { ...entry, title: item.title, type: item.type }).then(put, fail('add to the log')),
     restoreEntry: (item, entry) => send('POST', `/api/worklog/${item.id}/log`, { entry, title: item.title, type: item.type }).then(put, fail('put the entry back')),

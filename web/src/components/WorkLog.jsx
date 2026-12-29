@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlarmClock, Check, ChevronRight, Copy, GitBranch, Lock, NotebookPen, Pencil, Plus, RotateCcw, Sparkles, StickyNote, X } from 'lucide-react';
+import { AlarmClock, Check, ChevronRight, Copy, GitBranch, Lock, NotebookPen, Pencil, Plus, Sparkles, StickyNote, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useItemWork, useWorklog, useWorklogActions } from '../lib/api.js';
 import { record } from '../lib/undo.js';
+import { findDate } from '../lib/dates.js';
 import { branchName, copyText, cx, dayLabel, load, save } from '../lib/util.js';
 import { Button, IconButton, SectionLabel, Tip, useApp, useCollapsed } from './ui.jsx';
 import { MenuItem, MenuPopover } from './IterationMenu.jsx';
@@ -323,14 +324,14 @@ export function ItemWork({ item }) {
   const [addEntry, setAddEntry] = useState(false);
   const [addNotes, setAddNotes] = useState(false);
   if (worklogQ.data === undefined) return worklogQ.isError ? <p className="mt-3 text-[12px] text-danger">Couldn't load the work log: {worklogQ.error.message}</p> : null;
-  const none = !branches.length && !log.length && !notes && !addBranch && !addEntry && !addNotes;
+  const none = !branches.length && !log.length && !notes.length && !addBranch && !addEntry && !addNotes;
   return (
     <>
       <ItemNotes item={item} adding={addNotes} onAdding={setAddNotes} quiet={none} />
       {none && (
         <div className="mt-3 flex items-center gap-4 text-[12px] text-ink-3">
           <button type="button" onClick={() => setAddNotes(true)} className="inline-flex items-center gap-1.5 hover:text-ink">
-            <StickyNote size={13} /> Add notes
+            <StickyNote size={13} /> Add a note
           </button>
           <button type="button" onClick={() => setAddBranch(true)} className="inline-flex items-center gap-1.5 hover:text-ink">
             <GitBranch size={13} /> Save a branch
@@ -346,41 +347,112 @@ export function ItemWork({ item }) {
   );
 }
 
-/** An item's notes with a draft for editing: `draft` is null when not editing. */
-function useNotesDraft(item) {
-  const { notes } = useItemWork(item.id);
+/** "Today 3:15 PM", "Monday 9:02 AM", "Dec 16 4:40 PM". */
+const stamp = (iso) => `${dayLabel(iso)} ${new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+/** Open notes newest first, and done ones by when they were checked off, newest first. */
+const openNotes = (notes) => notes.filter((n) => !n.done).reverse();
+const doneNotes = (notes) => notes.filter((n) => n.done).sort((a, b) => b.done.localeCompare(a.done));
+
+/** A note's reminder if it's still to come (for Undo, which can't set one in the past). */
+const ahead = (iso) => (iso && Date.parse(iso) > Date.now() ? iso : null);
+
+/**
+ * Adding, editing, checking off, reminding and deleting an item's notes, each with Undo. Each resolves once saved.
+ * Adding or editing can set a reminder at the same time (`remindAt`, from a date in the text).
+ */
+function useNoteActions(item) {
   const actions = useWorklogActions();
-  const [draft, setDraft] = useState(null);
-  const commit = () => {
-    const next = draft.replace(/\s+$/, '');
-    setDraft(null);
-    if (next === notes) return;
-    const prev = notes;
-    actions.setNotes(item, next).then(
-      () => record(next ? 'Edited notes' : 'Cleared notes', { undo: () => actions.setNotes(item, prev), redo: () => actions.setNotes(item, next) }),
-      () => setDraft(next),
-    );
+  const put = (n) => actions.removeNote(item, n.id).then(() => actions.restoreNote(item, n));
+  const reminded = (at) => (at ? { title: `Reminder set for ${remindLabel(at)}` } : undefined);
+  return {
+    add: (text, remindAt) =>
+      actions.addNote(item, text, remindAt).then((r) => {
+        const made = r.note;
+        record('Added a note', { undo: () => actions.removeNote(item, made.id), redo: () => actions.restoreNote(item, made) }, reminded(remindAt));
+      }),
+    // Undo puts the note back exactly as it was, dates included.
+    edit: (n, text, remindAt) =>
+      text.trim() === n.text && !remindAt
+        ? Promise.resolve()
+        : actions
+            .editNote(item, n.id, { text, ...(remindAt ? { remindAt } : {}) })
+            .then(() => record('Edited a note', { undo: () => put(n), redo: () => actions.editNote(item, n.id, { text, ...(remindAt ? { remindAt } : {}) }) }, reminded(remindAt))),
+    // Checking a note off clears its reminder; Undo sets it again.
+    check: (n, done) =>
+      actions.editNote(item, n.id, { done }).then(() =>
+        record(done ? 'Checked off a note' : 'Opened a note again', {
+          undo: () => actions.editNote(item, n.id, { done: !done, ...(done && ahead(n.remindAt) ? { remindAt: n.remindAt } : {}) }),
+          redo: () => actions.editNote(item, n.id, { done }),
+        }),
+      ),
+    remind: (n, at) =>
+      actions.editNote(item, n.id, { remindAt: at }).then(() =>
+        record(
+          at ? 'Set a reminder' : 'Removed the reminder',
+          { undo: () => actions.editNote(item, n.id, { remindAt: ahead(n.remindAt) }), redo: () => actions.editNote(item, n.id, { remindAt: at }) },
+          reminded(at),
+        ),
+      ),
+    remove: (n) =>
+      actions.removeNote(item, n.id).then(() => record('Deleted a note', { undo: () => actions.restoreNote(item, n), redo: () => actions.removeNote(item, n.id) }, { title: 'Deleted a note' })),
   };
-  return { notes, draft, setDraft, editing: draft !== null, commit };
 }
 
-/** The notes editor: Ctrl+Enter saves, Esc cancels without closing what it sits in. */
-function NotesForm({ draft, setDraft, commit, className, hint = 'text-ink-3' }) {
+/**
+ * The note editor: Ctrl+Enter saves, Esc cancels without closing what it sits in. With `offerReminder`, a date in the
+ * text ("on 1/11", "Friday", "tomorrow at 2pm") is offered as the note's reminder, set on save when turned on.
+ */
+function NotesForm({ initial = '', onSave, onCancel, className, hint = 'text-ink-3', placeholder, offerReminder = false, tone = 'card' }) {
+  const { config } = useApp();
+  const [draft, setDraft] = useState(initial);
+  const [remind, setRemind] = useState(false);
+  const found = offerReminder ? findDate(draft, { ...REMINDER_DEFAULTS, ...config?.reminders }) : null;
+  const save = () => (draft.trim() ? onSave(draft, remind && found ? found.at.toISOString() : undefined).catch(() => {}) : onCancel());
   return (
-    <form onSubmit={(e) => (e.preventDefault(), commit())} onKeyDown={escape(() => setDraft(null))} className="space-y-2">
+    <form
+      onSubmit={(e) => (e.preventDefault(), save())}
+      // Ctrl+Enter saves from anywhere in the form (the reminder chip too); Esc cancels.
+      onKeyDown={(e) => (e.key === 'Enter' && (e.ctrlKey || e.metaKey) ? (e.preventDefault(), save()) : escape(onCancel)(e))}
+      className="space-y-2"
+    >
       <textarea
         autoFocus
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && (e.preventDefault(), commit())}
         onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
-        rows={Math.min(16, Math.max(4, draft.split('\n').length + 1))}
-        aria-label="Notes"
-        className={cx('w-full resize-y rounded-lg border px-3 py-2.5 text-[13.5px] leading-relaxed outline-none', className)}
+        rows={Math.min(16, Math.max(3, draft.split('\n').length + 1))}
+        placeholder={placeholder}
+        aria-label="Note"
+        className={cx('w-full resize-y rounded-lg border px-3 py-2.5 text-[13.5px] leading-relaxed outline-none placeholder:opacity-60', className)}
       />
       <div className="flex items-center justify-end gap-2">
-        <span className={cx('mr-auto text-[11.5px]', hint)}>Ctrl+Enter to save, Esc to cancel</span>
-        <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
+        {found ? (
+          <Tip content={`From "${found.text}"`}>
+            <button
+              type="button"
+              aria-pressed={remind}
+              // Clicking it leaves the cursor in the note, so Ctrl+Enter still saves.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setRemind((v) => !v)}
+              className={cx(
+                'mr-auto inline-flex h-6 min-w-0 items-center gap-1 rounded-full border px-2 text-[11.5px] transition-colors',
+                tone === 'hero'
+                  ? remind
+                    ? 'border-hero-ink/40 bg-hero-ink/10'
+                    : 'border-hero-ink/20 opacity-70 hover:opacity-100'
+                  : remind
+                    ? 'border-accent-text/40 bg-accent-soft text-accent-text'
+                    : 'border-line text-ink-3 hover:border-line-strong hover:text-ink',
+              )}
+            >
+              {remind ? <Check size={12} strokeWidth={2.5} className="shrink-0" /> : <AlarmClock size={12} className="shrink-0" />}
+              <span className="truncate">Remind me {remindLabel(found.at.toISOString())}</span>
+            </button>
+          </Tip>
+        ) : (
+          <span className={cx('mr-auto text-[11.5px]', hint)}>Ctrl+Enter to save, Esc to cancel</span>
+        )}
+        <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <Button size="sm" variant="primary" type="submit">
@@ -391,159 +463,220 @@ function NotesForm({ draft, setDraft, commit, className, hint = 'text-ink-3' }) 
   );
 }
 
-/**
- * Your own notes on an item, at the top of its card: kept in Sprint Desk with its branches and log, never written to
- * Azure DevOps. With none, a quiet link to start them, unless `quiet` (ItemWork's row of links offers it, and sets
- * `adding`). Click the text (without selecting any) or the pencil to edit. Notes marked done stay behind a quiet link
- * until asked for, muted, and leave the item's rows and the Now card.
- */
-function ItemNotes({ item, adding, onAdding, quiet }) {
-  const { notes, draft, setDraft, editing, commit } = useNotesDraft(item);
-  const { notesDone, remindAt } = useItemWork(item.id);
-  const actions = useWorklogActions();
-  const [shut, toggle] = useCollapsed('notes');
-  const [showDone, setShowDone] = useState(false);
-  const done = !!notesDone && !!notes;
-  const folded = !done && shut && !editing;
-  const markDone = (to) => {
-    const reminder = remindAt;
-    if (to) setShowDone(false);
-    actions.setNotesDone(item, to).then(
-      () =>
-        record(to ? 'Marked notes done' : 'Reopened notes', {
-          undo: () => actions.setNotesDone(item, !to).then(() => to && reminder && Date.parse(reminder) > Date.now() && actions.setReminder(item, reminder)),
-          redo: () => actions.setNotesDone(item, to),
-        }),
-      () => {},
-    );
-  };
-  useEffect(() => {
-    if (!adding) return;
-    setDraft(notes);
-    onAdding(false);
-  }, [adding]);
-  if (!notes && !editing && quiet) return null;
-  if (!notes && !editing)
-    return (
-      <button type="button" onClick={() => setDraft('')} className="mt-6 inline-flex items-center gap-1.5 text-[12px] text-ink-3 hover:text-ink">
-        <StickyNote size={13} /> Add notes
-      </button>
-    );
-  if (done && !showDone && !editing)
-    return (
-      <Tip content={`Marked done ${new Date(notesDone).toLocaleString()}`}>
-        <button type="button" onClick={() => setShowDone(true)} className="mt-6 inline-flex items-center gap-1.5 text-[12px] text-ink-3 hover:text-ink">
-          <StickyNote size={13} /> Done notes
-          <ChevronRight size={12} />
+/** The round button that checks a note off (or opens it again), centred on the note's first line. */
+function CheckNote({ note, onCheck, tone = 'card' }) {
+  const done = !!note.done;
+  return (
+    <span className="flex h-[1lh] shrink-0 items-center">
+      <Tip content={done ? 'Open it again' : 'Check it off'}>
+        <button
+          type="button"
+          aria-pressed={done}
+          aria-label={done ? 'Open this note again' : 'Check this note off'}
+          onClick={() => onCheck(!done)}
+          className={cx(
+            // A pixel up: centred on the line box it sits a hair below the letters' middle.
+            'flex size-[18px] -translate-y-px items-center justify-center rounded-full border-[1.5px] transition-colors',
+            done
+              ? 'border-ok bg-ok text-white'
+              : tone === 'hero'
+                ? 'border-hero-ink/40 text-transparent hover:border-hero-ink hover:text-hero-ink/70'
+                : 'border-line-strong text-transparent hover:border-ok hover:text-ok',
+          )}
+        >
+          <Check size={11} strokeWidth={3} />
         </button>
       </Tip>
+    </span>
+  );
+}
+
+/**
+ * One note on the item card: check it off, click the text to edit, its dates and reminder under it, Remind me, Edit and
+ * Delete on hover.
+ */
+function NoteRow({ item, note, ops, editing, onEdit, onStop }) {
+  if (editing)
+    return (
+      <li className="py-2.5">
+        <NotesForm
+          initial={note.text}
+          offerReminder={!note.done && !note.remindAt}
+          onSave={(text, remindAt) => ops.edit(note, text, remindAt).then(onStop)}
+          onCancel={onStop}
+          className="border-line-strong bg-panel text-ink focus:border-accent-text"
+        />
+      </li>
     );
+  const done = !!note.done;
+  return (
+    <li className="group/note flex gap-2.5 py-2.5 text-[13.5px] leading-relaxed">
+      <CheckNote note={note} onCheck={(to) => ops.check(note, to).catch(() => {})} />
+      <div className="min-w-0 flex-1">
+        <div onClick={() => !window.getSelection()?.toString() && onEdit()} className={cx('cursor-text whitespace-pre-wrap', done ? 'text-ink-3' : 'text-ink')}>
+          {note.text}
+        </div>
+        <div className="flex min-h-6 items-center gap-1.5 text-[11.5px] leading-snug text-ink-3">
+          {note.at && (
+            <Tip content={new Date(note.at).toLocaleString()}>
+              <span>{stamp(note.at)}</span>
+            </Tip>
+          )}
+          {note.updated && (
+            <Tip content={new Date(note.updated).toLocaleString()}>
+              <span>· edited {stamp(note.updated)}</span>
+            </Tip>
+          )}
+          {done && <span>· done {stamp(note.done)}</span>}
+          {!done && note.remindAt && <ReminderButton item={item} note={note} ops={ops} />}
+          <span className="ml-auto flex shrink-0 items-center opacity-0 transition-opacity group-hover/note:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
+            {!done && !note.remindAt && <ReminderButton item={item} note={note} ops={ops} />}
+            <IconButton label="Edit" onClick={onEdit} className="size-6">
+              <Pencil size={12} />
+            </IconButton>
+            <IconButton label="Delete" onClick={() => ops.remove(note).catch(() => {})} className="size-6">
+              <Trash2 size={12} />
+            </IconButton>
+          </span>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Your own notes on an item, at the top of its card: kept in Sprint Desk with its branches and log, never written to
+ * Azure DevOps. Each is dated (and dated again when edited) and checked off once it's dealt with: done notes stay,
+ * muted, behind "N done", and leave the item's rows and the Now card. Open ones are newest first. With none, a quiet
+ * link to add one, unless `quiet` (ItemWork's row of links offers it, and sets `adding`).
+ */
+function ItemNotes({ item, adding, onAdding, quiet }) {
+  const { notes } = useItemWork(item.id);
+  const ops = useNoteActions(item);
+  const [shut, toggle] = useCollapsed('notes');
+  const [writing, setWriting] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [showDone, setShowDone] = useState(false);
+  const open = openNotes(notes);
+  const done = doneNotes(notes);
+  const folded = shut && !writing && editing === null;
+  useEffect(() => {
+    if (!adding) return;
+    setWriting(true);
+    onAdding(false);
+  }, [adding]);
+  if (!notes.length && !writing)
+    return quiet ? null : (
+      <button type="button" onClick={() => setWriting(true)} className="mt-6 inline-flex items-center gap-1.5 text-[12px] text-ink-3 hover:text-ink">
+        <StickyNote size={13} /> Add a note
+      </button>
+    );
+  const row = (n) => <NoteRow key={n.id} item={item} note={n} ops={ops} editing={editing === n.id} onEdit={() => (setWriting(false), setEditing(n.id))} onStop={() => setEditing(null)} />;
   return (
     <section className="mt-8">
       <SectionLabel
         className={folded ? '' : 'mb-3'}
         collapsed={folded}
-        onToggle={done ? () => setShowDone(false) : toggle}
+        onToggle={toggle}
         right={
           <span className="inline-flex items-center gap-3 text-[11.5px] text-ink-3">
-            {notes && !editing && !done && <ReminderButton item={item} />}
             <Tip content="Kept in Sprint Desk only, never saved to Azure DevOps">
               <span className="inline-flex items-center gap-1">
                 <Lock size={11} /> Only you
               </span>
             </Tip>
-            {!editing && (
-              <span className="inline-flex items-center">
-                {done ? (
-                  <IconButton label="Reopen notes" onClick={() => markDone(false)} className="size-6">
-                    <RotateCcw size={12} />
-                  </IconButton>
-                ) : (
-                  <IconButton label="Mark notes done: kept here for history, hidden from rows and Now" onClick={() => markDone(true)} className="size-6">
-                    <Check size={13} />
-                  </IconButton>
-                )}
-                <IconButton label="Edit notes" onClick={() => setDraft(notes)} className="size-6">
-                  <Pencil size={12} />
-                </IconButton>
-              </span>
+            {!writing && (
+              <button type="button" onClick={() => (setEditing(null), setWriting(true))} className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-3 hover:text-ink">
+                <Plus size={13} /> Add
+              </button>
             )}
           </span>
         }
       >
         <StickyNote size={12} /> Notes
-        {done && <span className="rounded-full bg-sunken px-1.5 py-px text-[10px] tracking-normal normal-case text-ink-3">Done</span>}
+        {open.length > 0 && <span className="rounded-full bg-sunken px-1.5 py-px font-mono text-[10.5px] tracking-normal text-ink-2">{open.length}</span>}
       </SectionLabel>
       {folded ? (
         <button type="button" onClick={toggle} className="mt-1 block w-full truncate text-left text-[12.5px] text-ink-2 hover:text-ink">
-          {notes.split('\n').find((l) => l.trim())?.trim()}
+          {open.length ? open[0].text.split('\n').find((l) => l.trim())?.trim() : `${done.length} done`}
         </button>
-      ) : editing ? (
-        <NotesForm draft={draft} setDraft={setDraft} commit={commit} className="border-line-strong bg-panel text-ink focus:border-accent-text" />
       ) : (
-        <div
-          onClick={() => !window.getSelection()?.toString() && setDraft(notes)}
-          className={cx(
-            'cursor-text rounded-xl border px-4 py-3 text-[13.5px] leading-relaxed whitespace-pre-wrap',
-            done ? 'border-dashed border-line text-ink-2' : 'border-line bg-raised/60 text-ink',
+        <>
+          {(writing || open.length > 0) && (
+            <ol className="divide-y divide-line rounded-xl border border-line bg-raised/60 px-4">
+              {writing && (
+                <li className="py-2.5">
+                  <NotesForm
+                    placeholder="A note for yourself"
+                    offerReminder
+                    onSave={(text, remindAt) => ops.add(text, remindAt).then(() => setWriting(false))}
+                    onCancel={() => setWriting(false)}
+                    className="border-line-strong bg-panel text-ink focus:border-accent-text"
+                  />
+                </li>
+              )}
+              {open.map(row)}
+            </ol>
           )}
-        >
-          {notes}
-        </div>
+          {done.length > 0 && (
+            <>
+              <button type="button" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)} className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-3 hover:text-ink">
+                <ChevronRight size={13} className={cx('transition-transform', showDone && 'rotate-90')} />
+                {done.length} done
+              </button>
+              {showDone && <ol className="mt-1 divide-y divide-line rounded-xl border border-dashed border-line px-4">{done.map(row)}</ol>}
+            </>
+          )}
+        </>
       )}
     </section>
   );
 }
 
-const LONG_NOTES = (notes) => notes.split('\n').length > 3 || notes.length > 280;
+const LONG_NOTES = (text) => text.split('\n').length > 3 || text.length > 280;
 
-/**
- * The notes on the Now card, under its title, in the card's own colours: the first few lines, all of them on More.
- * Click the text (without selecting any) or the pencil to edit them in place. Nothing when there are none.
- */
-export function NowNotes({ item }) {
-  const { notes, draft, setDraft, editing, commit } = useNotesDraft(item);
-  const { remindAt, notesDone } = useItemWork(item.id);
+/** One open note on the Now card: check it off, the first few lines (all on More), click the text or the pencil to edit. */
+function NowNote({ item, note, ops }) {
   const [open, setOpen] = useState(false);
-  if ((!notes || notesDone) && !editing) return null;
+  const [editing, setEditing] = useState(false);
   if (editing)
     return (
-      <div className="relative mt-4">
+      <div className="py-2.5">
         <NotesForm
-          draft={draft}
-          setDraft={setDraft}
-          commit={commit}
+          initial={note.text}
+          offerReminder={!note.remindAt}
+          tone="hero"
+          onSave={(text, remindAt) => ops.edit(note, text, remindAt).then(() => setEditing(false))}
+          onCancel={() => setEditing(false)}
           hint="opacity-60"
-          className="border-hero-ink/25 bg-hero-ink/[0.04] text-hero-ink backdrop-blur-[4px] focus:border-spot"
+          className="border-hero-ink/25 bg-hero-ink/[0.04] text-hero-ink focus:border-spot"
         />
       </div>
     );
   return (
-    <div className="group/notes relative mt-4 flex items-start gap-2.5 rounded-xl border border-hero-ink/15 bg-hero-ink/[0.04] px-3.5 py-2.5 text-[13.5px] backdrop-blur-[4px]">
-      <StickyNote size={14} className="mt-[3px] shrink-0 opacity-60" />
+    <div className="group/notes flex items-start gap-2.5 py-2.5 leading-relaxed">
+      <CheckNote note={note} tone="hero" onCheck={(to) => ops.check(note, to).catch(() => {})} />
       <div className="min-w-0 flex-1">
-        <div
-          onClick={() => !window.getSelection()?.toString() && setDraft(notes)}
-          className={cx('cursor-text leading-relaxed whitespace-pre-wrap', !open && 'line-clamp-3')}
-        >
-          {notes}
+        <div onClick={() => !window.getSelection()?.toString() && setEditing(true)} className={cx('cursor-text whitespace-pre-wrap', !open && 'line-clamp-3')}>
+          {note.text}
         </div>
-        {LONG_NOTES(notes) && (
+        {LONG_NOTES(note.text) && (
           <button type="button" onClick={() => setOpen((v) => !v)} className="mt-1 text-[12px] font-medium opacity-60 hover:opacity-100">
             {open ? 'Less' : 'More'}
           </button>
         )}
       </div>
       {/* One text line tall (the notes' leading), so the controls centre on the first line whatever their size. */}
-      <div className="flex h-[1.625em] shrink-0 items-center gap-1">
-        <div className={cx('flex transition-opacity', !remindAt && 'opacity-0 group-hover/notes:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100')}>
-          <ReminderButton item={item} tone="hero" />
+      <div className="flex h-[1lh] shrink-0 items-center gap-1">
+        {/* Each note's own reminder: shown when set, else on hover. */}
+        <div className={cx('flex transition-opacity', !note.remindAt && 'opacity-0 group-hover/notes:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100')}>
+          <ReminderButton item={item} note={note} ops={ops} tone="hero" />
         </div>
-        <Tip content="Edit notes (only in Sprint Desk)">
+        <Tip content="Edit (only in Sprint Desk)">
           <button
             type="button"
-            aria-label="Edit notes"
-            onClick={() => setDraft(notes)}
+            aria-label="Edit note"
+            onClick={() => setEditing(true)}
             className="-mr-1.5 flex size-7 shrink-0 items-center justify-center rounded-lg opacity-0 transition-opacity group-hover/notes:opacity-60 hover:bg-hero-ink/10 hover:!opacity-100 focus-visible:opacity-100"
           >
             <Pencil size={13} />
@@ -554,32 +687,57 @@ export function NowNotes({ item }) {
   );
 }
 
+/** The open notes on the Now card, under its title, in the card's own colours. Nothing when there are none. */
+export function NowNotes({ item }) {
+  const { notes } = useItemWork(item.id);
+  const ops = useNoteActions(item);
+  const open = openNotes(notes);
+  if (!open.length) return null;
+  return (
+    <div className="relative mt-4 divide-y divide-hero-ink/10 rounded-xl border border-hero-ink/15 bg-hero-ink/[0.04] px-3.5 text-[13.5px] backdrop-blur-[4px]">
+      {open.map((n) => (
+        <NowNote key={n.id} item={item} note={n} ops={ops} />
+      ))}
+    </div>
+  );
+}
+
 /**
- * A note icon on an item's rows and cards when it has notes; hovering shows them. With `excerpt`, the first line
- * follows the icon and takes whatever width the row has left (moving to its own line when that's too little).
+ * A note icon on an item's rows and cards when it has open notes (with how many, past one); hovering shows them. With
+ * `excerpt`, the newest one's first line follows the icon and takes whatever width the row has left (moving to its own
+ * line when that's too little).
  */
 export function NotesMark({ id, excerpt = false, className = 'text-accent-text' }) {
-  const { notes, notesDone, remindAt } = useItemWork(id);
-  if (!notes || notesDone) return null;
-  const first = notes.split('\n').find((l) => l.trim())?.trim() || '';
+  const { notes } = useItemWork(id);
+  const open = openNotes(notes);
+  if (!open.length) return null;
+  const first = open[0].text.split('\n').find((l) => l.trim())?.trim() || '';
   return (
     <Tip
       content={
         <div>
           <div className="mb-1 flex items-center gap-1 text-[10.5px] font-semibold tracking-[0.1em] uppercase opacity-70">
-            <StickyNote size={11} /> Notes
+            <StickyNote size={11} /> {open.length > 1 ? `${open.length} notes` : 'Note'}
           </div>
-          <div className="line-clamp-[14] text-[12.5px] leading-relaxed whitespace-pre-wrap">{notes}</div>
-          {remindAt && (
-            <div className="mt-1.5 flex items-center gap-1 text-[11.5px] opacity-70">
-              <AlarmClock size={11} /> Reminder {remindLabel(remindAt)}
-            </div>
-          )}
+          <div className="max-h-[22em] space-y-2 overflow-hidden">
+            {open.map((n) => (
+              <div key={n.id}>
+                <div className="line-clamp-6 text-[12.5px] leading-relaxed whitespace-pre-wrap">{n.text}</div>
+                {n.at && <div className="text-[11px] opacity-60">{stamp(n.at)}</div>}
+                {n.remindAt && (
+                  <div className="flex items-center gap-1 text-[11px] opacity-70">
+                    <AlarmClock size={10} /> Reminder {remindLabel(n.remindAt)}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       }
     >
-      <span className={cx('inline-flex min-w-0 shrink-0 items-center gap-1', excerpt && 'min-w-[140px] shrink grow basis-0', className)} aria-label="Has notes">
+      <span className={cx('inline-flex min-w-0 shrink-0 items-center gap-1', excerpt && 'min-w-[140px] shrink grow basis-0', className)} aria-label={open.length > 1 ? `${open.length} notes` : 'Has a note'}>
         <StickyNote size={12} className="shrink-0" />
+        {!excerpt && open.length > 1 && <span className="font-mono text-[10.5px]">{open.length}</span>}
         {excerpt && <span className="truncate">{first}</span>}
       </span>
     </Tip>
@@ -624,30 +782,29 @@ function presets(config) {
   ].filter(Boolean);
 }
 
+/** "Today", "Tomorrow", "Friday" within the week, else "Jan 11". */
+const dayOnly = (d) => remindLabel(d.toISOString()).replace(/,? \d{1,2}:\d{2}\s*[AP]M$/i, '');
+
 /**
- * Sets, changes or clears a reminder for an item's notes. When it's due, it shows under the bell and as a browser
- * notification. `tone`: 'card' on the item card, 'hero' on the Now card, which has its own colours.
+ * Sets, changes or clears a note's reminder. When it's due, it shows under the bell and as a browser notification. A
+ * date in the note is offered first. `tone`: 'card' on the item card, 'hero' on the Now card, which has its own colours.
  */
-export function ReminderButton({ item, tone = 'card' }) {
+export function ReminderButton({ note, ops, tone = 'card' }) {
   const { config } = useApp();
-  const { remindAt } = useItemWork(item.id);
-  const actions = useWorklogActions();
+  const remindAt = note.remindAt || null;
   const [open, setOpen] = useState(false);
-  const tomorrow = atTime(new Date(Date.now() + 86400000), { ...REMINDER_DEFAULTS, ...config?.reminders }.morning);
+  const r = { ...REMINDER_DEFAULTS, ...config?.reminders };
+  const tomorrow = atTime(new Date(Date.now() + 86400000), r.morning);
+  const found = remindAt ? null : findDate(note.text, r);
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const set = (at) => {
     setOpen(false);
-    const prev = remindAt;
-    actions.setReminder(item, at).then(
-      () =>
-        record(at ? 'Set a reminder' : 'Removed the reminder', { undo: () => actions.setReminder(item, prev), redo: () => actions.setReminder(item, at) }, at ? { title: `Reminder set for ${remindLabel(at)}` } : undefined),
-      () => {},
-    );
+    ops.remind(note, at).catch(() => {});
   };
   const opening = (v) => {
     if (v) {
-      const base = remindAt ? new Date(remindAt) : tomorrow;
+      const base = remindAt ? new Date(remindAt) : found ? found.at : tomorrow;
       setDate(localDate(base.toISOString()));
       setTime(localTime(base.toISOString()));
     }
@@ -678,11 +835,16 @@ export function ReminderButton({ item, tone = 'card' }) {
             type="button"
             className={cx('inline-flex shrink-0 items-center gap-1 text-[11.5px] normal-case tracking-normal', hero ? 'opacity-60 hover:opacity-100' : 'text-ink-3 hover:text-ink')}
           >
-            <AlarmClock size={12} /> Remind me
+            <AlarmClock size={12} /> {found ? `Remind me ${dayOnly(found.at)}` : 'Remind me'}
           </button>
         )
       }
     >
+      {found && (
+        <MenuItem icon={<Sparkles size={15} className="shrink-0 text-accent-text" />} hint={remindLabel(found.at.toISOString())} onClick={() => set(found.at.toISOString())}>
+          From the note
+        </MenuItem>
+      )}
       {presets(config).map(([label, d]) => (
         <MenuItem key={label} icon={<AlarmClock size={15} className="shrink-0 text-ink-3" />} hint={remindLabel(d.toISOString())} onClick={() => set(d.toISOString())}>
           {label}

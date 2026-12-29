@@ -117,14 +117,14 @@ The item panel's State field has the next step beside the state: **Start** for w
 
 - **Right-click any item** (tree, board, tray, Focus, week grid, item panel) for Open, Open in ADO, Pin to Now / Add to Next / Unpin, start or stop the timer, change state, add to the sprint or move to the backlog, and copy (number and title, branch name, link).
 - **Sprint in or out**: in the item panel, the Iteration field moves an item into the current sprint or back to the backlog (with Undo); items outside the sprint show an "Add to sprint" button there.
-- **Search** (Ctrl+K and "+ Add") covers the selected team's area paths, sprint items first and then the most recently changed. An exact work item number opens anything.
+- **Search** (Ctrl+K and "+ Add") covers the selected team's area paths, sprint items first and then the most recently changed. An exact work item number opens anything. Matches from outside the view show at once from the server's index of items it has seen (the last year of the project's changes, kept in `.cache/`), then Azure DevOps' own search replaces them when it answers.
 - **Feature filter**: the chips above the Board and Tree narrow both to one feature (or Epic, or top-level parent).
 - **Previews**: click an image in a description or comment, or an attachment, to see it full screen without leaving the app (images, PDFs, video, audio, text). Arrows step through the item's images or attachments; click an image for full size. Download is in the preview's top bar, or on an attachment row's hover button to skip the preview. Word, Excel and zip files download as before.
 - **Repro Steps** shows only when it says something: a Bug whose Repro Steps is a placeholder (`.`, where the process requires the field) or a copy of its description shows the description alone.
 
 ## Branch names
 
-Settings → Branch names controls the name Sprint Desk copies and suggests to Claude.
+Settings → Branches controls the name Sprint Desk copies and suggests to Claude, and the branches it tracks work into (below).
 
 - **Format** with tokens `{type}` (feature or bugfix), `{id}`, `{slug}` (the title) and `{folder}`. The token's casing sets the output: `{type}` gives feature, `{Type}` Feature, `{TYPE}` FEATURE (same for `{Slug}`, `{Folder}`).
 - **Words** joined with dashes or underscores, and the title either lowercased or kept as titled.
@@ -145,6 +145,12 @@ Settings → Branch names controls the name Sprint Desk copies and suggests to C
   | #12346 Add truncate option to DataTable | `Feature/Shared/12346_Add_truncate_option_to_DataTable` |
 
 - **Guidelines for Claude**: link a wiki page (search the project's wikis or paste a link) and/or write your own rules. Claude's `branch_name` tool reads them together with the repo's current branches, so it can make the calls a pattern can't (Shared or Maintenance?) and reuse an existing branch for the item. Your text takes priority over the wiki.
+
+### Tracked branches
+
+**Base** and **Production** (Settings → Branches, developer features, Code scope) each take one or more branch names; a name counts in every repo that has it, so repos that name theirs differently each get theirs. An item counts as merged into one once any of its work is in that branch's history in that repo: its pull requests' merge commits, the commits and branches linked to it, and the branches Sprint Desk saved for it. A merge without a pull request counts, and so does work that got there through another branch.
+
+Rows and Board cards show a rocket for production and a merge mark for a base branch (amber when some repos with merged work don't have it yet), the item's card a pill by its number ("In production", "Merged to develop"), and its pull requests a chip for each tracked branch their merge reached past its own target. Dates are when the push that brought the work landed (the last 180 days of each branch's pushes); each branch's history is kept in `.cache/` and grows with each push.
 
 ## Working on (Now / Next)
 
@@ -184,7 +190,7 @@ Settings → Extras holds features some teams use and others don't.
 
 ### Developer features
 
-Branches and a work log on cards (with `b` to copy a branch name), the Work log and Pushes in Activity and Focus, the Pushes column, and Settings → Branch names. On unless turned off; first-time setup asks ("I write code", ticked when the token has the Code scope), so project managers and scrum masters get a quieter app. Pushes also need the Code scope.
+Branches and a work log on cards (with `b` to copy a branch name), the Work log and Pushes in Activity and Focus, the Pushes column, and Settings → Branches. On unless turned off; first-time setup asks ("I write code", ticked when the token has the Code scope), so project managers and scrum masters get a quieter app. Pushes also need the Code scope.
 
 ### Production release notes
 

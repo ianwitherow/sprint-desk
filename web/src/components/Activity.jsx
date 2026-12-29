@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, ChevronDown, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, MessageSquare, NotebookPen, Paperclip, RefreshCw, Rocket, Search, Sparkles, X } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, CircleCheck, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, MessageSquare, NotebookPen, Paperclip, RefreshCw, Rocket, Search, Sparkles, StickyNote, X } from 'lucide-react';
 import { attachmentUrl, useCan, useFeed, usePushes, useWorklog } from '../lib/api.js';
 import { commentsOf, filesOf } from '../lib/notify.js';
 import { cx, dayLabel, displayName, load, save, timeAgo } from '../lib/util.js';
+import { useHighlight } from '../lib/highlight.js';
+import { wordSearch } from '../lib/search.js';
 import { isMine } from '../lib/workitems.js';
 import { CommentText, KIND, PrMeta, kindOf, prHeadline, whoName } from './Feed.jsx';
 import { attachmentFile, previewClick } from './Preview.jsx';
@@ -30,48 +32,79 @@ export const STREAM_KIND = { added: 'added', removed: 'added', mention: 'comment
 /** Which kinds show, shared by the card and the page (and kept between visits). */
 export function useStreamKinds() {
   const [shown, setShown] = useState(() => ({ ...STREAM_ON, ...load('teamFeedKinds', {}) }));
-  const toggle = (k) =>
+  const set = (fn) =>
     setShown((s) => {
-      const next = { ...s, [k]: !s[k] };
+      const next = fn(s);
       save('teamFeedKinds', next);
       return next;
     });
-  return [shown, toggle];
+  const toggle = (k) => set((s) => ({ ...s, [k]: !s[k] }));
+  // Just one kind, or every kind again.
+  const only = (k) => set(() => ({ ...Object.fromEntries(Object.keys(STREAM_ON).map((x) => [x, false])), [k]: true }));
+  const all = () => set(() => ({ ...STREAM_ON }));
+  return [shown, toggle, only, all];
 }
 
-export function StreamChips({ shown, onToggle, counts, className }) {
+export function StreamChips({ shown, onToggle, onOnly, onAll, counts, className }) {
   // No Pushes or Pull requests chip without the Code scope (there would never be any), and no Work log without developer
   // features.
   // The chip stays while the scope check is still out, so the row doesn't shift when it comes back.
   const { known, pushes, dev } = useCan();
+  const chips = STREAM_FILTERS.filter(([k]) => ((k !== 'push' && k !== 'pr') || pushes || !known) && (k !== 'work' || dev));
+  const on = chips.filter(([k]) => shown[k]);
   return (
-    <div role="group" aria-label="Show" className={cx('flex flex-wrap gap-1.5', className)}>
-      {STREAM_FILTERS.filter(([k]) => ((k !== 'push' && k !== 'pr') || pushes || !known) && (k !== 'work' || dev)).map(([k, label, Icon]) => (
-        <button
-          key={k}
-          type="button"
-          aria-pressed={!!shown[k]}
-          onClick={() => onToggle(k)}
-          className={cx(
-            'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11.5px] transition-colors',
-            shown[k] ? 'border-accent-text/40 bg-accent-soft text-accent-text' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink',
+    <div role="group" aria-label="Show" className={cx('flex flex-wrap items-center gap-1.5', className)}>
+      {chips.map(([k, label, Icon]) => (
+        <span key={k} className="group/chip relative inline-flex">
+          <button
+            type="button"
+            aria-pressed={!!shown[k]}
+            onClick={() => onToggle(k)}
+            className={cx(
+              'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11.5px] transition-colors',
+              shown[k] ? 'border-accent-text/40 bg-accent-soft text-accent-text' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink',
+            )}
+          >
+            <Icon size={11} /> {label}
+            {counts?.[k] > 0 && <span className="font-mono text-[10.5px] opacity-70">{counts[k]}</span>}
+          </button>
+          {/* On hover, a badge on the corner shows just this kind (not when it's already the only one). */}
+          {onOnly && !(on.length === 1 && shown[k]) && (
+            <button
+              type="button"
+              onClick={() => onOnly(k)}
+              aria-label={`Show only ${label}`}
+              className="pointer-events-none absolute -top-[11px] -right-1.5 z-[1] rounded-full border border-line-strong bg-raised px-1.5 text-[10px] leading-[14px] font-medium text-ink-2 opacity-0 shadow-sm transition-opacity group-hover/chip:pointer-events-auto group-hover/chip:opacity-100 hover:border-accent-text/50 hover:text-accent-text focus-visible:pointer-events-auto focus-visible:opacity-100"
+            >
+              only
+            </button>
           )}
-        >
-          <Icon size={11} /> {label}
-          {counts?.[k] > 0 && <span className="font-mono text-[10.5px] opacity-70">{counts[k]}</span>}
-        </button>
+        </span>
       ))}
+      {onAll && on.length < chips.length && (
+        <button type="button" onClick={onAll} className="px-1 text-[11.5px] text-ink-3 hover:text-ink hover:underline">
+          Show all
+        </button>
+      )}
     </div>
   );
 }
 
-/** Work log entries and saved branches (lib/worklog.js) as stream rows. A continued entry counts from its latest end. */
+/**
+ * Work log entries, saved branches and your notes (lib/worklog.js) as stream rows. A continued entry counts from its
+ * latest end. A note shows when it was added, and again when it was checked off.
+ */
 export function workStream(data, lookup, since) {
   const out = [];
+  const after = (at) => at && (!since || at >= since);
   for (const [id, rec] of Object.entries(data?.items || {})) {
     const item = lookup?.(Number(id)) || { id: Number(id), title: rec.title || `#${id}`, type: rec.type };
-    for (const e of rec.log || []) if (!since || e.end >= since) out.push({ kind: 'work', at: e.end, key: `w:${e.id}`, item, e });
-    for (const b of rec.branches || []) if (!since || b.at >= since) out.push({ kind: 'branch', at: b.at, key: `b:${id}:${b.label}:${b.name}`, item, b });
+    for (const e of rec.log || []) if (after(e.end)) out.push({ kind: 'work', at: e.end, key: `w:${e.id}`, item, e });
+    for (const b of rec.branches || []) if (after(b.at)) out.push({ kind: 'branch', at: b.at, key: `b:${id}:${b.label}:${b.name}`, item, b });
+    for (const n of Array.isArray(rec.notes) ? rec.notes : []) {
+      if (after(n.at)) out.push({ kind: 'note', at: n.at, key: `n:${id}:${n.id}`, item, n });
+      if (after(n.done)) out.push({ kind: 'note', at: n.done, key: `nd:${id}:${n.id}`, item, n, checked: true });
+    }
   }
   return out;
 }
@@ -154,7 +187,11 @@ function ItemUpdateRow({ event: e, full }) {
       : kind === 'removed'
         ? 'Took out'
         : kind === 'assigned'
-          ? 'Assigned you'
+          ? e.how === 'created'
+            ? `Created for ${e.mine ? 'yourself' : 'you'}`
+            : e.mine
+              ? 'Assigned yourself'
+              : 'Assigned you'
           : kind === 'mention'
             ? 'Mentioned you on'
             : kind === 'comment'
@@ -197,7 +234,7 @@ function ItemUpdateRow({ event: e, full }) {
         ))}
         {kind === 'added' && (
           <Truncate as="div" className="text-[11px] text-ink-3">
-            {e.how === 'created' ? 'in' : 'to'} {e.iteration.name}
+            {e.how === 'created' ? (e.backlog ? 'on' : 'in') : 'to'} {e.iteration.name}
             {e.assignedYou ? ', assigned to you' : ''}
           </Truncate>
         )}
@@ -213,9 +250,10 @@ function ItemUpdateRow({ event: e, full }) {
 }
 
 /** A work log entry or a saved branch, by Claude or by you. The card shows a note's newest lines; the page, all of it. */
-export function WorkRow({ row: { kind, item, e, b, at }, full = false }) {
+export function WorkRow({ row: { kind, item, e, b, n, checked, at }, full = false }) {
   const { me } = useApp();
-  const claude = (e || b).by === 'claude';
+  // Notes are always yours.
+  const claude = (e || b)?.by === 'claude';
   const lines = e ? e.note.split('\n').filter((l) => l.trim()) : [];
   const shown = full ? lines : lines.slice(-2);
   return (
@@ -227,11 +265,24 @@ export function WorkRow({ row: { kind, item, e, b, at }, full = false }) {
           <When at={at} full={full} />
         </div>
         <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
-          {kind === 'work' ? <NotebookPen size={13} className="shrink-0 text-ink-3" /> : <GitBranch size={13} className="shrink-0 text-ink-3" />}
-          <span className="shrink-0 text-ink-3">{kind === 'work' ? 'Worked on' : b.created ? 'Created a branch for' : 'Saved a branch for'}</span>
+          {kind === 'work' ? (
+            <NotebookPen size={13} className="shrink-0 text-ink-3" />
+          ) : kind === 'note' ? (
+            checked ? <CircleCheck size={13} className="shrink-0 text-ok" /> : <StickyNote size={13} className="shrink-0 text-ink-3" />
+          ) : (
+            <GitBranch size={13} className="shrink-0 text-ink-3" />
+          )}
+          <span className="shrink-0 text-ink-3">
+            {kind === 'work' ? 'Worked on' : kind === 'note' ? (checked ? 'Checked off a note on' : 'Added a note to') : b.created ? 'Created a branch for' : 'Saved a branch for'}
+          </span>
           <ItemLink item={item} iconSize={9} tip={<ItemHierarchy item={item} />} className="min-w-0 text-ink-2 hover:text-ink" />
         </div>
-        {kind === 'work' ? (
+        {kind === 'note' ? (
+          <>
+            <div className={cx('mt-0.5 leading-relaxed whitespace-pre-wrap', full ? 'text-[12.5px] text-ink-2' : 'line-clamp-2 text-[12px] text-ink-3', checked && 'line-clamp-2')}>{n.text}</div>
+            {n.updated && !checked && <div className="text-[11px] text-ink-3">Edited {timeAgo(n.updated)}</div>}
+          </>
+        ) : kind === 'work' ? (
           <>
             <NoteText note={shown.join('\n')} className={cx('mt-0.5 leading-relaxed', full ? 'text-[12.5px] text-ink-2' : 'text-[12px] text-ink-3')} />
             <div className="text-[11px] text-ink-3">
@@ -289,15 +340,17 @@ function useRows({ repo, lookup, shown }) {
         key: `u:${e.id}`,
         e,
         who: { key: pkey(e.by), name: e.mine || isMine(me, e.by) ? 'You' : displayName(e.by?.displayName), person: e.by },
-        text: [e.by?.displayName, e.item?.title, e.item?.id, e.pr?.title, e.pr && `PR ${e.pr.id}`, e.pr?.repo, e.env, ...commentsOf(e).map((c) => c.text), ...filesOf(e).map((f) => f.name)].join(' '),
+        // A pull request's row lists every item linked to it, so all of them are searched.
+        // The sprint line ("to Sprint 4", "now in ...") is searched too, as it's on the row.
+        text: [e.by?.displayName, e.item?.title, e.item?.id, ...(e.items || []).flatMap((i) => [i.title, i.id]), e.iteration?.name, e.to, e.pr?.title, e.pr && `PR ${e.pr.id}`, e.pr?.repo, e.env, ...commentsOf(e).map((c) => c.text), ...filesOf(e).map((f) => f.name)].join(' '),
       });
     }
     for (const r of workStream(worklog, lookup)) {
-      const claude = (r.e || r.b).by === 'claude';
+      const claude = (r.e || r.b)?.by === 'claude';
       out.push({
         ...r,
         who: claude ? { key: 'claude', name: 'Claude', claude: true } : { key: pkey(me), name: 'You', person: me },
-        text: [claude ? 'Claude' : 'You', r.item.title, r.item.id, r.e?.note, r.b?.label, r.b?.name].join(' '),
+        text: [claude ? 'Claude' : 'You', r.item.title, r.item.id, r.e?.note, r.b?.label, r.b?.name, r.n?.text].join(' '),
       });
     }
     return out.sort((a, b) => b.at.localeCompare(a.at));
@@ -348,7 +401,7 @@ function PeopleMenu({ people, value, onChange }) {
 export function ActivityView({ repo, lookup }) {
   const qc = useQueryClient();
   const { openItem } = useApp();
-  const [shown, toggle] = useStreamKinds();
+  const [shown, toggle, showOnly, showAll] = useStreamKinds();
   const [who, setWho] = useState(null);
   const [query, setQuery] = useState('');
   const [days, setDays] = useState(PAGE_DAYS);
@@ -376,8 +429,20 @@ export function ActivityView({ repo, lookup }) {
     return c;
   }, [all, since]);
 
-  const q = query.trim().toLowerCase();
-  const matching = rows.filter((r) => (!who || r.who.key === who) && (!q || r.text.toLowerCase().includes(q)));
+  const q = query.trim();
+  // Each word on its own, in any order, typos allowed (lib/search.js). What matched is marked in the rows shown, so
+  // it's clear why each one is there.
+  const search = useMemo(() => wordSearch(q), [q]);
+  const hits = new Set();
+  const matching = rows.filter((r) => {
+    if (who && r.who.key !== who) return false;
+    if (!search) return true;
+    const found = search(r.text);
+    if (found && r.at >= since) for (const h of found) hits.add(h);
+    return !!found;
+  });
+  const listRef = useRef(null);
+  useHighlight(listRef, [...hits].sort());
   const inRange = matching.filter((r) => r.at >= since);
   const older = matching.length - inRange.length;
   const groups = useMemo(() => {
@@ -410,7 +475,7 @@ export function ActivityView({ repo, lookup }) {
       </header>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <StreamChips shown={shown} onToggle={toggle} counts={counts} className="mr-auto" />
+        <StreamChips shown={shown} onToggle={toggle} onOnly={showOnly} onAll={showAll} counts={counts} className="mr-auto" />
         <PeopleMenu people={people} value={who} onChange={setWho} />
         <label className="relative">
           <Search size={13} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
@@ -430,6 +495,7 @@ export function ActivityView({ repo, lookup }) {
         </label>
       </div>
 
+      <div ref={listRef}>
       {loading ? (
         <div className="mt-6 space-y-4">
           {[0, 1, 2, 3].map((i) => (
@@ -477,6 +543,7 @@ export function ActivityView({ repo, lookup }) {
           </section>
         ))
       )}
+      </div>
 
       {!loading && older > 0 && (
         <div className="mt-6 text-center">

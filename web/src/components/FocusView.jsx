@@ -821,60 +821,30 @@ function EmptyHero() {
   );
 }
 
-/** Nothing in Now, but Next has items: start one from right here. */
-function ReadyHero({ next, groupFor, weekTotal, onStart, onRemove }) {
-  const { types } = useApp();
+/**
+ * Nothing in Now, but Next has items: a short, empty Now slot (drop an item on it to start on it), with the first in
+ * Next a click away. Next itself is the usual list below, which reorders.
+ */
+function NowSlot({ first, onStart }) {
   return (
-    <section className="relative overflow-hidden rounded-3xl border border-accent-text/25 bg-hero p-7 text-hero-ink shadow-card max-md:p-5">
-      <HeroDecor />
-      <EmptyChip>Now is empty</EmptyChip>
-      <h2 className="relative mt-4 font-display text-[34px] leading-tight font-medium max-md:text-[27px]">Ready for the next one?</h2>
-      <p className="relative mt-1 text-[14px] opacity-75">You lined these up as Next. Start one and the clock begins.</p>
-      <div className="relative mt-6 font-mono text-[10.5px] font-semibold tracking-[0.12em] text-spot uppercase">
-        Next · {next.length} pinned
+    <section className="flex items-center gap-4 rounded-3xl border-2 border-dashed border-accent-text/30 bg-hero/70 px-6 py-5 text-hero-ink max-md:flex-wrap max-md:px-4 max-md:py-4">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-spot/12 text-spot">
+        <Pin size={18} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2 className="font-display text-[26px] leading-tight font-medium max-md:text-[22px]">Nothing in Now</h2>
+        <p className="mt-0.5 flex min-w-0 items-baseline gap-1.5 text-[13.5px]">
+          <span className="shrink-0 opacity-70">First in Next:</span>
+          <ItemLink item={first} className="font-medium" />
+        </p>
       </div>
-      {/* Frosted: the rings behind show through softened, so they don't run sharp through the buttons. A light blur, or
-          they vanish. */}
-      <ol className="relative mt-2 divide-y divide-hero-ink/10 overflow-hidden rounded-xl border border-hero-ink/15 bg-hero-ink/5 backdrop-blur-[4px]">
-        {next.map((item, i) => (
-          <ItemContextMenu key={item.id} item={item}>
-          <li {...dragProps(item.id, 'next')} className="flex cursor-grab items-center gap-3 px-4 py-2.5 active:cursor-grabbing max-md:gap-2.5 max-md:px-3">
-            <span className="w-5 shrink-0 text-center font-display text-[20px] text-spot italic">{i + 1}</span>
-            <div className="min-w-0 flex-1">
-              <ItemLink item={item} className="text-[14px] font-medium" />
-              <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 text-[11.5px] opacity-75">
-                {/* Same icon size as the title above, so the icons and the text line up. */}
-                {groupFor(item) && <ItemLink item={groupFor(item)} iconSize={10} />}
-                <CopyId id={item.id} />
-                <NotesMark id={item.id} excerpt />
-                <span className="inline-flex items-center gap-1.5">
-                  <Dot color={stateInfo(types, item).color} className="size-1.5" /> {item.state}
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onStart(item.id)}
-              className={cx(
-                'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold transition-opacity hover:opacity-90',
-                i === 0 ? 'bg-spot text-spot-ink' : 'border border-hero-ink/30 hover:bg-hero-ink/10',
-              )}
-            >
-              <Play size={12} className="fill-current" /> {i === 0 ? 'Start it' : 'Start'}
-            </button>
-            <Tip content="Unpin from Next" icon>
-              <button type="button" aria-label="Unpin from Next" onClick={() => onRemove(item.id)} className="rounded-md p-1 opacity-60 hover:bg-hero-ink/10 hover:opacity-100">
-                <X size={14} />
-              </button>
-            </Tip>
-          </li>
-          </ItemContextMenu>
-        ))}
-      </ol>
-      <div className="relative mt-5 flex items-baseline gap-3">
-        <span className="font-mono text-[30px] leading-none tracking-tight tabular-nums opacity-40">00:00:00</span>
-        <span className="text-[12px] opacity-70">{fmtHM(weekTotal)} logged this week</span>
-      </div>
+      <button
+        type="button"
+        onClick={() => onStart(first.id)}
+        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-spot px-4 text-[13px] font-semibold text-spot-ink transition-opacity hover:opacity-90 max-md:w-full max-md:justify-center"
+      >
+        <Play size={12} className="fill-current" /> Start it
+      </button>
     </section>
   );
 }
@@ -1139,7 +1109,7 @@ function TeamFeed({ repo, lookup, onSeeAll }) {
   const { openItem } = useApp();
   const q = usePushes(repo);
   const can = useCan();
-  const [shown, toggle] = useStreamKinds();
+  const [shown, toggle, showOnly, showAll] = useStreamKinds();
   const pushes = shown.push && can.pushes ? (q.data?.pushes || []).filter((p) => !p.refs.every((r) => r.deleted)).slice(0, 8) : [];
   // Sprint additions, comments and attachments from the bell's feed share the stream with pushes, newest first.
   // A squashed entry shows when any of its updates would (an assignment alone has no chip and stays out).
@@ -1168,11 +1138,12 @@ function TeamFeed({ repo, lookup, onSeeAll }) {
       ) : (
         <Truncate as="div" className="text-[11.5px] text-ink-3">{q.data?.repo?.name}</Truncate>
       )}
-      <StreamChips shown={shown} onToggle={toggle} className="mt-3" />
+      <StreamChips shown={shown} onToggle={toggle} onOnly={showOnly} onAll={showAll} className="mt-3" />
       <ul className="mt-2 divide-y divide-line">
         {stream.map((row, i) => {
           const { kind, p, e } = row;
-          return kind === 'work' || kind === 'branch' ? (
+          // Work log entries, branches and notes are WorkRows; only pushes reach the last branch.
+          return kind === 'work' || kind === 'branch' || kind === 'note' ? (
             <WorkRow key={row.key} row={row} />
           ) : kind === 'update' ? (
             <UpdateRow key={e.id} event={e} />
@@ -1243,7 +1214,8 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
   // Changing what's in Now leaves the timer alone: a clock running on something else says so on the Now card, which
   // offers to switch it over or stop it.
   const onFocus = (id) => swapIn(id);
-  // From the "Now is empty" card, starting an item also starts its clock, unless one is running on something else.
+  // With Now empty, starting an item (from the Now slot or Next) also starts its clock, unless one is running on
+  // something else.
   const startNow = (id) => {
     swapIn(id);
     const item = lookupItem(id).item;
@@ -1388,7 +1360,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
             ) : nowItem
               ? `${doing} ${doing === 1 ? 'thing' : 'things'} in progress and ${todo} to do. Start with the one below.`
               : upNext.length
-                ? 'Now is empty, but your next item is ready to go.'
+                ? `${doing} ${doing === 1 ? 'thing' : 'things'} in progress and ${todo} to do.`
                 : 'Nothing pinned yet. Pick one thing to focus on and the rest can wait.'}
           </p>
         </header>
@@ -1415,7 +1387,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
             )}
           />
         ) : upNext.length ? (
-          <ReadyHero next={upNext} groupFor={groupFor} weekTotal={weekTotal} onStart={startNow} onRemove={unpin} />
+          <NowSlot first={upNext[0]} onStart={startNow} />
         ) : (
           <EmptyHero />
         )}
@@ -1427,7 +1399,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
             <h2 className="mb-3 font-display text-[24px] font-medium text-ink">Next</h2>
             <ListSkeleton />
           </section>
-        ) : (nowItem || !upNext.length) && (
+        ) : (
           <section>
             <div className="mb-3 flex items-baseline gap-2 whitespace-nowrap">
               <h2 className="truncate font-display text-[24px] font-medium text-ink max-md:text-[21px]">Next</h2>
@@ -1461,7 +1433,7 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
               >
                 {nextShown.map((item, i) => (
                   <ItemContextMenu key={item.id} item={item}>
-                  <li {...dragProps(item.id, 'next')} data-next-id={item.id} className="relative flex cursor-grab items-center gap-4 px-5 py-3.5 active:cursor-grabbing max-md:gap-3 max-md:px-3.5">
+                  <li {...dragProps(item.id, 'next')} data-next-id={item.id} className="group/next relative flex cursor-grab items-center gap-4 px-5 py-3.5 active:cursor-grabbing max-md:gap-3 max-md:px-3.5">
                     {reorderBefore === item.id && <span className="absolute -top-px right-3 left-3 h-0.5 rounded-full bg-accent" />}
                     {reorderBefore === nextTail && i === nextShown.length - 1 && <span className="absolute right-3 -bottom-px left-3 h-0.5 rounded-full bg-accent" />}
                     <span className="w-6 shrink-0 text-center font-display text-[26px] text-accent-text italic max-md:w-4 max-md:text-[22px]">{i + 1}</span>
@@ -1469,7 +1441,17 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
                       <ItemLink item={item} lines={mobile ? 2 : undefined} className="text-[14.5px] font-medium text-ink" />
                       <ItemMeta item={item} group={groupFor(item)} />
                     </div>
-                    <StartButton onClick={() => onFocus(item.id)} />
+                    <StartButton onClick={() => (nowItem ? onFocus(item.id) : startNow(item.id))} />
+                    <Tip content="Unpin from Next" icon>
+                      <button
+                        type="button"
+                        aria-label={`Unpin #${item.id} from Next`}
+                        onClick={() => unpin(item.id)}
+                        className="-ml-2 rounded-md p-1 text-ink-3 opacity-0 transition-opacity group-hover/next:opacity-100 hover:bg-hover hover:text-ink focus-visible:opacity-100 max-md:-ml-1 [@media(hover:none)]:opacity-100"
+                      >
+                        <X size={14} />
+                      </button>
+                    </Tip>
                   </li>
                   </ItemContextMenu>
                 ))}

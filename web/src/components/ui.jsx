@@ -330,8 +330,8 @@ export function SectionLabel({ children, className, right, baseline = false, col
 }
 
 /** Whether a card section is folded, remembered per section (the same on every card): [collapsed, toggle]. */
-export function useCollapsed(id) {
-  const [collapsed, setCollapsed] = useState(() => load(`collapsed:${id}`, false));
+export function useCollapsed(id, folded = false) {
+  const [collapsed, setCollapsed] = useState(() => load(`collapsed:${id}`, folded));
   const toggle = () =>
     setCollapsed((v) => {
       save(`collapsed:${id}`, !v);

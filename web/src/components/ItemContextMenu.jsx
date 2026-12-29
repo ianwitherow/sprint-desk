@@ -420,7 +420,7 @@ function MenuBody({ item, app, origin }) {
           Pause timer
         </Item>
       )}
-      {!onSheet && (
+      {!onSheet && app.time && (
         <Item icon={CalendarPlus} onSelect={addToSheet}>
           Add to timesheet
         </Item>

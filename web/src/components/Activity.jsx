@@ -1,13 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, ChevronDown, CircleCheck, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, MessageSquare, NotebookPen, Paperclip, RefreshCw, Rocket, Search, Sparkles, StickyNote, X } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, CircleArrowRight, CircleCheck, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, MessageSquare, NotebookPen, Paperclip, RefreshCw, Rocket, Search, Sparkles, StickyNote, X } from 'lucide-react';
 import { attachmentUrl, useCan, useFeed, usePushes, useWorklog } from '../lib/api.js';
-import { commentsOf, filesOf } from '../lib/notify.js';
+import { commentsOf, filesOf, samePerson, stageHeadline } from '../lib/notify.js';
 import { cx, dayLabel, displayName, load, save, timeAgo } from '../lib/util.js';
 import { useHighlight } from '../lib/highlight.js';
 import { wordSearch } from '../lib/search.js';
 import { isMine } from '../lib/workitems.js';
-import { CommentText, KIND, PrMeta, kindOf, prHeadline, whoName } from './Feed.jsx';
+import { CommentText, KIND, PrMeta, StageIcon, kindOf, prHeadline, whoName } from './Feed.jsx';
 import { attachmentFile, previewClick } from './Preview.jsx';
 import { Push, groupPushes } from './PushFeed.jsx';
 import { NoteText, timeRange } from './WorkLog.jsx';
@@ -22,12 +22,30 @@ export const STREAM_FILTERS = [
   ['push', 'Pushes', GitCommitHorizontal],
   ['pr', 'Pull requests', GitPullRequest],
   ['added', 'Sprint', ArrowLeftRight],
+  ['change', 'Changes', CircleArrowRight],
   ['comment', 'Comments', MessageSquare],
   ['attachment', 'Files', Paperclip],
   ['work', 'Work log', NotebookPen],
 ];
-const STREAM_ON = { push: true, pr: true, added: true, comment: true, attachment: true, work: true };
-export const STREAM_KIND = { added: 'added', removed: 'added', mention: 'comment', comment: 'comment', attachment: 'attachment', prCreated: 'pr', prMerged: 'pr', prDeployed: 'pr' };
+const STREAM_ON = { push: true, pr: true, added: true, change: true, comment: true, attachment: true, work: true };
+export const STREAM_KIND = {
+  added: 'added',
+  removed: 'added',
+  state: 'change',
+  reassigned: 'change',
+  mention: 'comment',
+  comment: 'comment',
+  attachment: 'attachment',
+  prCreated: 'pr',
+  prMerged: 'pr',
+  prDeployed: 'pr',
+  prReview: 'pr',
+  stage: 'pr',
+};
+
+// A review's vote, as its row says it.
+const VOTE = { 10: ['Approved', 'text-ok'], 5: ['Approved with suggestions', 'text-ok'], [-5]: ['Waiting for author', 'text-warn'], [-10]: ['Rejected', 'text-danger'] };
+const nameOf = (p) => displayName(p?.displayName || '');
 
 /** Which kinds show, shared by the card and the page (and kept between visits). */
 export function useStreamKinds() {
@@ -81,8 +99,15 @@ export function StreamChips({ shown, onToggle, onOnly, onAll, counts, className 
           )}
         </span>
       ))}
-      {onAll && on.length < chips.length && (
-        <button type="button" onClick={onAll} className="px-1 text-[11.5px] text-ink-3 hover:text-ink hover:underline">
+      {/* Its space is kept while every kind shows, so what follows doesn't jump when it appears. */}
+      {onAll && (
+        <button
+          type="button"
+          onClick={onAll}
+          tabIndex={on.length < chips.length ? undefined : -1}
+          aria-hidden={on.length < chips.length ? undefined : true}
+          className={cx('px-1 text-[11.5px] text-ink-3 hover:text-ink hover:underline', on.length === chips.length && 'invisible')}
+        >
           Show all
         </button>
       )}
@@ -129,10 +154,35 @@ function When({ at, full }) {
   );
 }
 
-/** One of your pull requests opened, merged (by whoever completed it), or deployed to an environment. */
+/** An item's work reaching a tracked branch (Settings > Branches): merged to a base branch, or in production. */
+function StageRow({ event: e, full }) {
+  const { me } = useApp();
+  const branches = e.branches || [];
+  const meta = [e.stage === 'production' || branches.length > 1 ? branches.join(', ') : null, e.by && (isMine(me, e.by) ? 'Yours' : nameOf(e.by))].filter(Boolean);
+  return (
+    <li className="flex gap-3 py-3">
+      <StageIcon event={e} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <Truncate className="text-[13px] font-medium text-ink">{stageHeadline(e)}</Truncate>
+          <When at={e.at} full={full} />
+        </div>
+        <ItemLink item={e.item} iconSize={9} tip={e.item && <ItemHierarchy item={e.item} />} className="max-w-full text-[12.5px] text-ink-2 hover:text-ink" />
+        {meta.length > 0 && (
+          <Truncate as="div" className="text-[11px] text-ink-3">
+            {meta.join(' · ')}
+          </Truncate>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** One of your pull requests opened, merged (by whoever completed it), deployed to an environment, or reviewed. */
 function PrUpdateRow({ event: e, full }) {
   const { me } = useApp();
   const merged = e.kind === 'prMerged';
+  const review = e.kind === 'prReview' && (e.requested ? ['Review requested', 'text-ink-3'] : VOTE[e.vote] || ['Reviewed', 'text-ink-3']);
   // Opened and merged have someone behind them; deployments don't.
   const who = e.kind !== 'prDeployed' && e.by;
   const Icon = e.kind === 'prCreated' ? GitPullRequestCreate : merged ? GitMerge : Rocket;
@@ -154,7 +204,11 @@ function PrUpdateRow({ event: e, full }) {
           <span className="flex h-[1lh] shrink-0 items-center self-start">
             <GitPullRequest size={13} className="text-ink-3" />
           </span>
-          <span className="shrink-0 text-ink-3">{who ? (merged ? 'Merged' : 'Opened') : 'Your pull request'}</span>
+          {review ? (
+            <span className={cx('shrink-0', review[1])}>{review[0]}</span>
+          ) : (
+            <span className="shrink-0 text-ink-3">{who ? (merged ? 'Merged' : 'Opened') : 'Your pull request'}</span>
+          )}
           <Truncate as="a" href={e.pr.url} target="_blank" rel="noopener noreferrer" className="min-w-0 text-ink-2 hover:text-ink hover:underline">
             {e.pr.title}
           </Truncate>
@@ -171,7 +225,20 @@ function PrUpdateRow({ event: e, full }) {
 /** A sprint change, comment or attachment from the bell's feed, with whatever squashed into it. */
 export function UpdateRow({ event: e, full = false }) {
   if (e.pr) return <PrUpdateRow event={e} full={full} />;
+  if (e.kind === 'stage') return <StageRow event={e} full={full} />;
   return <ItemUpdateRow event={e} full={full} />;
+}
+
+/** What a row says was done to its item, before the item's title. */
+function rowLabel(e, kind, self) {
+  if (kind === 'state') return 'Moved';
+  if (kind === 'reassigned') return !e.to ? 'Unassigned' : self ? 'Picked up' : e.from ? 'Reassigned' : 'Assigned';
+  if (kind === 'added') return e.how === 'created' ? 'Created' : 'Added';
+  if (kind === 'removed') return 'Took out';
+  if (kind === 'assigned') return e.how === 'created' ? `Created for ${e.mine ? 'yourself' : 'you'}` : e.mine ? 'Assigned yourself' : 'Assigned you';
+  if (kind === 'mention') return 'Mentioned you on';
+  if (kind === 'comment') return 'Commented on';
+  return 'Attached to';
 }
 
 function ItemUpdateRow({ event: e, full }) {
@@ -179,24 +246,14 @@ function ItemUpdateRow({ event: e, full }) {
   const kind = kindOf(e);
   const Icon = KIND[kind].icon;
   const files = filesOf(e);
-  const label =
-    kind === 'added'
-      ? e.how === 'created'
-        ? 'Created'
-        : 'Added'
-      : kind === 'removed'
-        ? 'Took out'
-        : kind === 'assigned'
-          ? e.how === 'created'
-            ? `Created for ${e.mine ? 'yourself' : 'you'}`
-            : e.mine
-              ? 'Assigned yourself'
-              : 'Assigned you'
-          : kind === 'mention'
-            ? 'Mentioned you on'
-            : kind === 'comment'
-              ? 'Commented on'
-              : 'Attached to';
+  // A hand-off: to someone, to nobody, or to the person who made it.
+  const self = kind === 'reassigned' && e.to && samePerson(e.by, e.to);
+  const was = kind === 'reassigned' && e.from ? (e.fromYou ? 'you' : nameOf(e.from)) : null;
+  const handed =
+    kind === 'reassigned' && (!e.to ? (was ? `was ${was}` : null) : self ? (was ? `from ${was}` : null) : `${was ? `from ${was} ` : ''}to ${nameOf(e.to)}`);
+  // What else the entry did, when a state change or hand-off folded into it (lib/feed.js).
+  const also = [e.stateTo && `Now ${e.stateTo}`, e.handedTo !== undefined && (e.handedTo ? `Assigned to ${nameOf(e.handedTo)}` : 'Unassigned')].filter(Boolean);
+  const label = rowLabel(e, kind, self);
   return (
     <li className="flex gap-3 py-3">
       <Avatar person={e.by} size={30} ring={false} />
@@ -242,6 +299,21 @@ function ItemUpdateRow({ event: e, full }) {
           <Truncate as="div" className="text-[11px] text-ink-3">
             of {e.iteration.name}
             {e.to ? `, now in ${e.to}` : ''}
+          </Truncate>
+        )}
+        {kind === 'state' && (
+          <Truncate as="div" className="text-[11px] text-ink-3">
+            {e.from} → <span className="text-ink-2">{e.to}</span>
+          </Truncate>
+        )}
+        {handed && (
+          <Truncate as="div" className="text-[11px] text-ink-3">
+            {handed}
+          </Truncate>
+        )}
+        {also.length > 0 && (
+          <Truncate as="div" className="text-[11px] text-ink-3">
+            {also.join(' · ')}
           </Truncate>
         )}
       </div>
@@ -339,10 +411,33 @@ function useRows({ repo, lookup, shown }) {
         at: e.at,
         key: `u:${e.id}`,
         e,
-        who: { key: pkey(e.by), name: e.mine || isMine(me, e.by) ? 'You' : displayName(e.by?.displayName), person: e.by },
+        who: e.by ? { key: pkey(e.by), name: e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName), person: e.by } : { key: null },
         // A pull request's row lists every item linked to it, so all of them are searched.
         // The sprint line ("to Sprint 4", "now in ...") is searched too, as it's on the row.
-        text: [e.by?.displayName, e.item?.title, e.item?.id, ...(e.items || []).flatMap((i) => [i.title, i.id]), e.iteration?.name, e.to, e.pr?.title, e.pr && `PR ${e.pr.id}`, e.pr?.repo, e.env, ...commentsOf(e).map((c) => c.text), ...filesOf(e).map((f) => f.name)].join(' '),
+        // So are a move's states, a hand-off's people, a review's vote and the branches work reached.
+        text: [
+          e.by?.displayName,
+          e.item?.title,
+          e.item?.id,
+          ...(e.items || []).flatMap((i) => [i.title, i.id]),
+          e.iteration?.name,
+          typeof e.to === 'string' ? e.to : e.to?.displayName,
+          typeof e.from === 'string' ? e.from : e.from?.displayName,
+          e.stateTo,
+          e.handedTo?.displayName,
+          e.kind === 'stage' && stageHeadline(e),
+          ...(e.branches || []),
+          e.kind === 'prReview' && (e.requested ? 'Review requested' : VOTE[e.vote]?.[0]),
+          e.author?.displayName,
+          e.pr?.title,
+          e.pr && `PR ${e.pr.id}`,
+          e.pr?.repo,
+          e.env,
+          ...commentsOf(e).map((c) => c.text),
+          ...filesOf(e).map((f) => f.name),
+        ]
+          .filter(Boolean)
+          .join(' '),
       });
     }
     for (const r of workStream(worklog, lookup)) {

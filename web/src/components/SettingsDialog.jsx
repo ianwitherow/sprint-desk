@@ -64,6 +64,7 @@ const SEARCH = [
   { tab: 'branches', label: 'Folder rules', words: 'branch feature bugfix prefix' },
   { tab: 'branches', label: 'Guidelines for Claude', words: 'branch wiki rules claude' },
   { tab: 'branches', label: 'Tracked branches', words: 'production prod base develop release main master merged deployed live stage' },
+  { tab: 'time', label: 'Track time', words: 'time tracking timer timers hours timesheet week log clock' },
   { tab: 'time', label: 'Hours per week', words: 'target week timesheet' },
   { tab: 'time', label: 'Check in after', words: 'timer reminder running' },
   { tab: 'time', label: 'Also at the end of the day', words: 'timer end of day' },
@@ -180,6 +181,7 @@ const START_VIEWS = [
 
 /** Where a new visit opens (this browser). */
 function StartViewSetting() {
+  const { time } = useCan();
   const [start, setStart] = useState(() => load('startView', 'last'));
   const choose = (v) => (setStart(v), save('startView', v));
   return (
@@ -187,7 +189,7 @@ function StartViewSetting() {
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-[13px] font-medium text-ink">Start on</span>
         <div role="radiogroup" aria-label="Start on" className="inline-flex rounded-lg border border-line bg-sunken p-0.5">
-          {START_VIEWS.map((v) => (
+          {START_VIEWS.filter((v) => time || v.id !== 'week').map((v) => (
             <button
               key={v.id}
               type="button"
@@ -411,6 +413,7 @@ function ExtrasSettings({ config, onDirty }) {
           </ScopeNote>
         )}
       </section>
+
       <section className="rounded-xl border border-line px-4 py-3.5">
         <label className={cx('flex items-start gap-3', release ? 'cursor-pointer' : 'opacity-55')}>
           <input type="checkbox" disabled={!release} checked={x.releaseNotes && release} onChange={(e) => setX({ ...x, releaseNotes: e.target.checked })} className="mt-1 accent-[var(--accent)]" />
@@ -446,6 +449,7 @@ function TimeSettings({ config }) {
   const [target, setTarget] = useState(() => String(config.weekTargetHours ?? 40));
   const hours = config.timerCheckInHours ?? 2;
   const insecure = permission() === 'insecure';
+  const tracking = config.timeTracking !== false;
   const toggleNotify = async (on) => {
     if (on && 'Notification' in window && Notification.permission !== 'granted') {
       const p = await Notification.requestPermission();
@@ -456,7 +460,17 @@ function TimeSettings({ config }) {
   };
   return (
     <div className="space-y-5 text-[13px]">
-      <p className="text-[12.5px] leading-relaxed text-ink-3">
+      {/* Off for people who plan and assign work but don't log time: the rest of the tab goes with it. */}
+      <label className="flex cursor-pointer items-start gap-3">
+        <input type="checkbox" checked={tracking} onChange={(e) => saveConfig.mutate({ timeTracking: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" />
+        <span>
+          <span className="text-ink-2">Track time</span>
+          <span className="block text-[12px] text-ink-3">Timers, logged hours and the Week page.</span>
+        </span>
+      </label>
+      {tracking && (
+      <>
+      <p className="border-t border-line pt-4 text-[12.5px] leading-relaxed text-ink-3">
         A running timer checks in so a forgotten one doesn't log a whole afternoon.
       </p>
       <div className="flex flex-wrap items-center gap-3">
@@ -503,6 +517,8 @@ function TimeSettings({ config }) {
       </label>
       {insecure && <p className="-mt-2 pl-7 text-[12px] leading-relaxed text-ink-3">{insecureHint()}</p>}
       <p className="text-[12px] text-ink-3">New settings apply from the next check-in or the next timer you start.</p>
+      </>
+      )}
     </div>
   );
 }
@@ -728,7 +744,7 @@ function UnsavedDialog({ open, section, onCancel, onDiscard, onSave }) {
 
 export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat, team, sprintPeople = [], sampleItems = [], startTab = null }) {
   const [tab, setTab] = useState(() => load('settingsTab', 'appearance'));
-  const { dev, readOnly } = useCan();
+  const { dev, readOnly, time } = useCan();
   // Opened at a tab (the top bar's Read only marker), or off a tab that's gone (Branch names, without developer features).
   useEffect(() => {
     if (open && startTab) setTab(startTab);
@@ -783,7 +799,8 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
   }, [dirty]);
   const tabLabel = TABS.find((t) => t.id === tab)?.label;
   const [query, setQuery] = useState('');
-  const results = searchSettings(query).filter((r) => dev || r.tab !== 'branches');
+  // With time tracking off, its tab holds only the switch, and the timer automations are hidden.
+  const results = searchSettings(query).filter((r) => (dev || r.tab !== 'branches') && (time || (r.tab === 'time' ? r.label === 'Track time' : !/timer/.test(r.find || r.label))));
   const [shown, setShown] = useState(null);
   const searchRef = useRef(null);
   const paneRef = useRef(null);

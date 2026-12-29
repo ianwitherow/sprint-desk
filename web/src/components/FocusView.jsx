@@ -313,7 +313,7 @@ function ClockMenu({ item, paused, weekHours, className }) {
  */
 function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
   const [titleBox, titleMeasure, titleFit] = useFitTitle(item.title);
-  const { types, config } = useApp();
+  const { types, config, time } = useApp();
   const timer = useTimerControl();
   const key = itemKey(item.id);
   const running = timer?.isRunning(key);
@@ -374,7 +374,7 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
         <ItemLink item={item} iconSize={16} lines={titleFit.lines} className="gap-3 font-display leading-tight font-medium" style={{ fontSize: titleFit.size }} />
       </div>
       <NowNotes item={item} />
-      {other && (
+      {time && other && (
         <div className="relative mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-spot/40 bg-hero-ink/[0.04] px-3.5 py-2.5 text-[13px] backdrop-blur-[4px]">
           <span className="live-dot size-2 shrink-0 rounded-full bg-spot" />
           <span className="min-w-0 flex-1">
@@ -389,6 +389,8 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
           </button>
         </div>
       )}
+      {/* The clock: left out with time tracking off. */}
+      {time && (
       <div className="relative mt-5 flex items-center gap-4 border-t border-hero-ink/15 pt-4 max-md:flex-wrap max-md:gap-y-3">
         {running ? <span className="live-dot -mr-1.5 size-2 shrink-0 rounded-full bg-spot" /> : paused ? <Pause size={12} className="-mr-1.5 shrink-0 fill-current opacity-50" /> : null}
         {/* The clock and its details share a baseline. */}
@@ -437,6 +439,7 @@ function NowCard({ item, path, weekHours, onDone, onShowLog, reveal, stack }) {
           </span>
         )}
       </div>
+      )}
       </motion.div>
     </section>
     </ItemContextMenu>

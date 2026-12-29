@@ -231,6 +231,8 @@ export function PatForm({ reason, onDone }) {
   // First setup asks whether you write code (Settings > Extras' developer features); it follows the Code scope until you choose.
   const [devChoice, setDev] = useState(null);
   const devOn = devChoice ?? check.scopes.some((r) => r.id === 'code' && r.ok);
+  // And whether you track your time (Settings > Time tracking): on unless you say otherwise.
+  const [timeOn, setTime] = useState(true);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -239,7 +241,7 @@ export function PatForm({ reason, onDone }) {
     try {
       const body = askPlace ? { pat, ...place } : { pat };
       const res = await api('/api/pat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (askPlace) await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ devFeatures: devOn }) }).catch(() => {});
+      if (askPlace) await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ devFeatures: devOn, timeTracking: timeOn }) }).catch(() => {});
       toast.success(`Connected as ${displayName(res.me.displayName)}`);
       setPat('');
       onDone?.();
@@ -365,6 +367,15 @@ export function PatForm({ reason, onDone }) {
           <span>
             <span className="font-medium text-ink">I write code</span>
             <span className="block text-ink-3">Adds branches and a work log to cards, and pushes from your repositories.</span>
+          </span>
+        </label>
+      )}
+      {askPlace && (
+        <label className="mt-2 flex cursor-pointer items-start gap-2.5 rounded-lg border border-line px-3 py-2.5 text-[12.5px]">
+          <input type="checkbox" checked={timeOn} onChange={(e) => setTime(e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
+          <span>
+            <span className="font-medium text-ink">I track my time</span>
+            <span className="block text-ink-3">Adds timers, logged hours and a Week page.</span>
           </span>
         </label>
       )}

@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { forget, record } from './undo.js';
 import { isDone, readyToClose, stateInfo } from './workitems.js';
 import { finishState } from './workflow.js';
+import { noteBuild } from './update.js';
 
 export const ALL_REPOS = '*';
 export const FAVORITE_REPOS = '*favorites';
@@ -15,6 +16,7 @@ export const joinRepos = (names) => [...new Set(names)].sort((a, b) => a.localeC
 
 export async function api(path, opts = {}) {
   const res = await fetch(path, opts);
+  noteBuild(res.headers.get('X-Build'));
   let body = null;
   try {
     body = await res.json();
@@ -67,20 +69,27 @@ export const useCarryover = (team, enabled = true) =>
     staleTime: MIN,
   });
 
+/** A work item's history for its card's Activity section (lib/itemactivity.js); asked again when the item changes. */
+export const useItemActivity = (id, changed, enabled = true) =>
+  useQuery({ queryKey: ['item-activity', id, changed], queryFn: () => api(`/api/workitem/${id}/activity`), enabled: !!id && enabled, staleTime: MIN, placeholderData: keepPreviousData });
+
 /**
  * What the saved token can do (lib/capabilities.js), for hiding what needs a scope it lacks. Each flag is false until
  * the answer is in, and true when the token couldn't be checked (as before there was a check). write is true until a
  * check says otherwise, so editing never flickers off; readOnly is its opposite, only once a check has said so.
  * dev: Settings > Extras' developer features (branches, work log, pushes); pushes also needs the Code scope.
+ * time: Settings > Time tracking's Track time (timers, logged hours, the Week page).
  */
 export function useCan() {
   const q = useQuery({ queryKey: ['capabilities'], queryFn: () => api('/api/capabilities'), staleTime: 10 * MIN, retry: 1 });
-  const dev = useConfig().data?.devFeatures !== false;
+  const cfg = useConfig().data;
+  const dev = cfg?.devFeatures !== false;
+  const time = cfg?.timeTracking !== false;
   const known = q.isSuccess || q.isError;
   const can = q.data?.can;
   const has = (k) => known && (can ? !!can[k] : true);
   const code = has('code');
-  return { known, checked: !!can, write: can ? !!can.write : true, readOnly: !!can && !can.write, code, release: has('release'), wiki: has('wiki'), dev, pushes: code && dev };
+  return { known, checked: !!can, write: can ? !!can.write : true, readOnly: !!can && !can.write, code, release: has('release'), wiki: has('wiki'), dev, time, pushes: code && dev };
 }
 
 /** Why a feature is off when the token lacks its scope, for greyed-out settings. */

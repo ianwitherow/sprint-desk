@@ -56,13 +56,19 @@ function lastAt(value) {
 const TimerCtx = createContext(null);
 export const useTimerControl = () => useContext(TimerCtx);
 
-/** Owns the single running timer: start/stop/pause, undo toasts, and the "left it running?" check. */
-export function TimerProvider({ enabled, titleFor, lookupItem, switchTargets = [], children }) {
-  const timer = useTimer(enabled).data || null;
+/**
+ * Owns the single running timer: start/stop/pause, undo toasts, and the "left it running?" check. With time tracking
+ * off (`off`, Settings > Time tracking) there's no timer to reach, so every timer control hides.
+ */
+export function TimerProvider({ enabled, off = false, titleFor, lookupItem, switchTargets = [], children }) {
+  // Off: a timer left from before is kept, but nothing asks about it.
+  const timerQ = useTimer(enabled);
+  const timer = off ? null : timerQ.data || null;
   const app = useApp();
   const changeState = useChangeState();
   // A pause belongs to its day: the next morning the top bar goes back to its usual resume button.
-  const pausedRaw = usePaused(enabled).data || null;
+  const pausedQ = usePaused(enabled);
+  const pausedRaw = off ? null : pausedQ.data || null;
   const paused = !timer && pausedRaw && new Date(pausedRaw.at).toDateString() === new Date().toDateString() ? pausedRaw : null;
   const { start, stop, discard, restore, restoreListed, snooze, shift, remove, startAt } = useTimerActions();
   const tick = useNow(!!timer, 15000);
@@ -257,7 +263,7 @@ export function TimerProvider({ enabled, titleFor, lookupItem, switchTargets = [
   );
 
   return (
-    <TimerCtx.Provider value={value}>
+    <TimerCtx.Provider value={off ? null : value}>
       {children}
       <TimerCheckIn
         open={!!timer && (due || !!sleep)}

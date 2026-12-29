@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlarmClock, AtSign, Bell, BellOff, CircleCheck, GitMerge, GitPullRequest, GitPullRequestCreate, ListMinus, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, Rocket, UserCheck, X } from 'lucide-react';
+import { AlarmClock, AtSign, Bell, BellOff, CircleArrowRight, CircleCheck, Eye, GitMerge, GitPullRequest, GitPullRequestCreate, ListMinus, ListPlus, MessageSquare, Paperclip, Pin, PinOff, RefreshCw, Rocket, UserCheck, UserRoundPen, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { api, attachmentUrl, useCan, useFeed, useFeedActions, useSaveConfig, useWorklog } from '../lib/api.js';
 import { attachmentFile, previewClick } from './Preview.jsx';
-import { TAB_ID, announceNew, askOnFirstClick, commentsOf, extrasOf, filesOf, idsOf, insecureHint, joinAnd, notifyEvents, onFeedMessage, permission, trackTab } from '../lib/notify.js';
+import { TAB_ID, announceNew, askOnFirstClick, commentsOf, extrasOf, filesOf, handOff, idsOf, insecureHint, joinAnd, notifyEvents, onFeedMessage, permission, reviewVerb, stageHeadline, trackTab } from '../lib/notify.js';
+import { STAGES, tracksStages } from '../lib/stages.js';
 import { cx, dayLabel, displayName } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
 import { Avatar, Button, CopyId, Empty, IconButton, ItemLink, Skeleton, StateLabel, Tip, Truncate, useApp } from './ui.jsx';
@@ -19,14 +20,17 @@ const featureOf = (item) => [...(item.path || [])].reverse().find((p) => p.type 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Off unless turned on; every other kind is on unless turned off.
-const OFF_BY_DEFAULT = { feed: new Set(['commentSprint']), notify: new Set(['commentSprint', 'added', 'own']) };
+const OFF_BY_DEFAULT = { feed: new Set(['commentSprint']), notify: new Set(['commentSprint', 'added', 'own', 'state', 'reassigned', 'stage']) };
 const isOn = (settings, k, which) => (OFF_BY_DEFAULT[which].has(k) ? settings?.[k] === true : settings?.[k] !== false);
 
 /** The Settings rows an event falls under (the server's lib/feed.js has the same rule for the feed). */
 function settingKeys(e) {
   if (e.parts) return [...new Set(e.parts.flatMap(settingKeys))];
-  if (!e.kind || e.kind === 'added' || e.kind === 'removed') return e.forMe ? [e.backlog ? 'backlog' : 'added', 'assigned'] : [e.backlog ? 'backlog' : 'added'];
-  if (['assigned', 'mention', 'attachment', 'reminder', 'prCreated', 'prMerged', 'prDeployed'].includes(e.kind)) return [e.kind];
+  if (!e.kind || e.kind === 'added' || e.kind === 'removed') {
+    if (e.elsewhere) return ['own'];
+    return e.forMe ? [e.backlog ? 'backlog' : 'added', 'assigned'] : [e.backlog ? 'backlog' : 'added'];
+  }
+  if (['assigned', 'mention', 'attachment', 'reminder', 'prCreated', 'prMerged', 'prDeployed', 'prReview', 'state', 'reassigned', 'stage'].includes(e.kind)) return [e.kind];
   return [e.reason === 'assigned' ? 'commentMine' : 'commentSprint'];
 }
 
@@ -40,7 +44,7 @@ export const usePrWatch = (config) => {
 
 const both = (config, k) => isOn(config?.notifyKinds, k, 'feed') && isOn(config?.notifyAlerts, k, 'notify');
 // A change you made to work, or Claude did with your token (lib/feed.js has the same rule).
-const ownChange = (e) => !!e.mine && ['added', 'removed', 'assigned'].includes(e.kind || 'added');
+const ownChange = (e) => !!e.mine && ['added', 'removed', 'assigned', 'state', 'reassigned', 'prReview'].includes(e.kind || 'added');
 /** Whether an event pops up a notification: some row it falls under has both Feed and Notify on (and Your own changes, for yours). */
 const alerts = (e, config) => (!ownChange(e) || both(config, 'own')) && settingKeys(e).some((k) => both(config, k));
 
@@ -196,8 +200,15 @@ export const KIND = {
   prCreated: { icon: GitPullRequestCreate, verb: () => 'opened a pull request' },
   prMerged: { icon: GitMerge, verb: () => 'merged your pull request' },
   prDeployed: { icon: Rocket, verb: () => 'deployed' },
+  prReview: { icon: Eye, verb: () => 'reviewed a pull request' },
+  state: { icon: CircleArrowRight, verb: () => 'moved an item' },
+  reassigned: { icon: UserRoundPen, verb: () => 'reassigned an item' },
+  stage: { icon: GitMerge, verb: () => 'reached a tracked branch' },
 };
-export const PR_KINDS = new Set(['prCreated', 'prMerged', 'prDeployed']);
+// Pull request updates: their rows show the pull request rather than a work item.
+export const PR_KINDS = new Set(['prCreated', 'prMerged', 'prDeployed', 'prReview']);
+// Updates nobody in particular made: a pull request moving on, work reaching a branch. Their header has an icon and a headline.
+const BY_NOBODY = new Set(['prCreated', 'prMerged', 'prDeployed', 'stage']);
 export const kindOf = (e) => e.kind || 'added';
 const REASON = { assigned: 'on your item', sprint: 'in the sprint' };
 const SPRINT_KINDS = new Set(['added', 'removed']);
@@ -220,10 +231,25 @@ function groupEvents(events) {
       (SPRINT_KINDS.has(kind) &&
         groups.find((x) => x.kind === kind && x.by.id === e.by.id && !!x.events[0].assignedYou === !!e.assignedYou && !!x.events[0].backlog === !!e.backlog && near(x.events[0]))) ||
       // A release can carry several of your pull requests: one group per environment.
-      (PR_KINDS.has(kind) && groups.find((x) => x.kind === kind && x.events[0].env === e.env && near(x.events[0])));
+      (BY_NOBODY.has(kind) && kind !== 'stage' && groups.find((x) => x.kind === kind && x.events[0].env === e.env && near(x.events[0]))) ||
+      // Items reaching the same branch together.
+      (kind === 'stage' && groups.find((x) => x.kind === kind && x.events[0].stage === e.stage && x.events[0].branches?.[0] === e.branches?.[0] && near(x.events[0])));
     g ? g.events.push(e) : groups.push({ key: e.id, kind, by: e.by, events: [e] });
   }
   return groups;
+}
+
+/** What one update's header says they did, without the extras. */
+function leadVerb(e, kind, { did, you, where }) {
+  if (kind === 'state') return `moved an item to ${e.to}`;
+  if (kind === 'reassigned') return handOff(e);
+  if (e.elsewhere) return `created an item in ${e.iteration.name}`;
+  if (e.assignedYou) return `${did} ${e.mine ? 'an item for yourself' : 'and assigned you an item'}${where}`;
+  if (kind === 'comment' && commentsOf(e).length > 1) return `left ${commentsOf(e).length} comments`;
+  if (kind === 'attachment' && filesOf(e).length > 1) return `attached ${filesOf(e).length} files`;
+  if (kind === 'added' && e.how === 'created') return `created an item${where}`;
+  if (kind === 'assigned') return e.how === 'created' ? `created an item for ${you}` : e.mine ? 'assigned yourself an item' : KIND[kind].verb(1);
+  return `${KIND[kind].verb(1)}${where}`;
 }
 
 /** What a group's header says they did: "created and assigned you an item", "commented and attached 2 files". */
@@ -235,21 +261,8 @@ function GroupVerb({ group: { kind, events } }) {
   // Sprint adds read as in the sprint the panel names; backlog ones say so.
   const where = kind === 'added' && e.backlog ? (did === 'created' ? ' on the backlog' : ' to the backlog') : '';
   if (n > 1) return `${e.assignedYou ? `${did} and assigned ${you} ${plural(n, 'item')}` : KIND[kind].verb(n)}${where}`;
-  const lead = e.assignedYou
-    ? `${did} ${e.mine ? 'an item for yourself' : 'and assigned you an item'}${where}`
-    : kind === 'comment' && commentsOf(e).length > 1
-      ? `left ${commentsOf(e).length} comments`
-      : kind === 'attachment' && filesOf(e).length > 1
-        ? `attached ${filesOf(e).length} files`
-        : kind === 'added' && e.how === 'created'
-          ? `created an item${where}`
-          : kind === 'assigned'
-            ? e.how === 'created'
-              ? `created an item for ${you}`
-              : e.mine
-                ? 'assigned yourself an item'
-                : KIND[kind].verb(1)
-            : `${KIND[kind].verb(1)}${where}`;
+  if (kind === 'prReview') return reviewVerb(e);
+  const lead = leadVerb(e, kind, { did, you, where });
   const extras = extrasOf(e);
   const reason = kind !== 'mention' && kind !== 'assigned' && REASON[e.reason];
   return (
@@ -339,6 +352,17 @@ function FeedRow({ event, lookup, onDismiss }) {
   );
 }
 
+/** A tracked-branch stage's mark, the size of an avatar. */
+export function StageIcon({ event: e, size = 30 }) {
+  const s = STAGES[e.stage] || STAGES.base;
+  const Icon = s.icon;
+  return (
+    <span className={cx('flex shrink-0 items-center justify-center rounded-full', s.pill)} style={{ width: size, height: size }}>
+      <Icon size={Math.round(size / 2)} />
+    </span>
+  );
+}
+
 /** What a group of pull request updates says: "Pull request merged", "3 pull requests deployed to UAT". */
 export function prHeadline(kind, events) {
   const n = events.length;
@@ -359,7 +383,9 @@ export function PrMeta({ event: e, className }) {
         <>
           <Truncate className="min-w-0">into {e.pr.target}</Truncate>
           {e.draft && <span className="shrink-0">draft</span>}
-          {e.by && !e.mine && !isMine(me, e.by) && <span className="shrink-0">by {displayName(e.by.displayName)}</span>}
+          {e.kind === 'prReview'
+            ? !e.yours && e.author && <span className="shrink-0">by {displayName(e.author.displayName)}</span>
+            : e.by && !e.mine && !isMine(me, e.by) && <span className="shrink-0">by {displayName(e.by.displayName)}</span>}
         </>
       ) : (
         pipes.length > 0 && (
@@ -509,7 +535,15 @@ export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
                         </span>
                         <span className="text-[12.5px] font-medium text-ink">Reminder</span>
                       </>
-                    ) : PR_KINDS.has(g.kind) ? (
+                    ) : g.kind === 'stage' ? (
+                      <>
+                        <StageIcon event={g.events[0]} size={22} />
+                        <Truncate className="min-w-0 text-[12.5px] font-medium text-ink">
+                          {stageHeadline(g.events[0])}
+                          {g.events.length > 1 && <span className="font-normal text-ink-3"> · {plural(g.events.length, 'item')}</span>}
+                        </Truncate>
+                      </>
+                    ) : BY_NOBODY.has(g.kind) ? (
                       <>
                         <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-ok-soft text-ok">
                           {g.kind === 'prCreated' ? <GitPullRequestCreate size={13} /> : g.kind === 'prMerged' ? <GitMerge size={13} /> : <Rocket size={13} />}
@@ -589,12 +623,16 @@ const KIND_OPTIONS = [
   ['commentMine', 'Comments on items assigned to you'],
   ['attachment', 'Attachments added to items assigned to you'],
   ['added', 'Anything added to or taken out of the sprint', 'Everyone on the team, any item'],
+  ['state', 'State changes', 'Sprint items moving between states'],
+  ['reassigned', 'Assignment changes', 'Sprint items handed to someone else'],
   ['backlog', 'New work on the backlog', 'Created there, or moved in from outside the team'],
   ['commentSprint', 'Comments on other items in the sprint'],
   ['prCreated', 'Pull requests you open', 'Including ones Claude opens for you', 'code'],
+  ['prReview', 'Pull request reviews', 'Votes on yours, and reviews asked of you', 'code'],
   ['prMerged', 'Your pull requests merged', null, 'code'],
   ['prDeployed', 'Your merged changes deployed', 'Each environment a release pipeline first puts them on', 'release'],
-  ['own', 'Your own changes', 'Work you add, move or assign, or Claude does as you'],
+  ['stage', 'Work reaching tracked branches', 'Settings > Branches', 'stages'],
+  ['own', 'Your own changes', 'Work you create, move, assign or review, or Claude does as you'],
 ];
 
 export function FeedSettings() {
@@ -628,7 +666,7 @@ export function FeedSettings() {
             <span role="columnheader" className="pb-1.5 text-center">Feed</span>
             <span role="columnheader" className="pb-1.5 text-center">Notify</span>
           </div>
-          {KIND_OPTIONS.filter(([, , , needs]) => !needs || (can.dev && can.code && (needs !== 'release' || can.release))).map(([k, label, detail]) => (
+          {KIND_OPTIONS.filter(([, , , needs]) => !needs || (can.dev && can.code && (needs !== 'release' || can.release) && (needs !== 'stages' || tracksStages(config)))).map(([k, label, detail]) => (
             <div key={k} role="row" className="contents">
               <span role="cell" className="border-t border-line py-2 pr-2">
                 <span className="text-ink-2">{label}</span>

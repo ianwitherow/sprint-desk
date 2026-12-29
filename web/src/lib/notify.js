@@ -112,15 +112,42 @@ export const commentsOf = (e) => e.comments || (e.kind === 'comment' || e.kind =
 export const filesOf = (e) => e.files || (e.kind === 'attachment' ? [e.attachment] : []);
 const files = (n) => (n === 1 ? 'a file' : `${n} files`);
 
-/** What an entry says someone did besides its lead update: "commented", "attached 2 files". */
+/** What an entry says someone did besides its lead update: "commented", "attached 2 files", "moved it to Resolved". */
 export function extrasOf(e) {
   const kind = e.kind || 'added';
   const comments = commentsOf(e);
   const out = [];
   if (comments.length && kind !== 'comment' && kind !== 'mention') out.push(comments.some((c) => c.kind === 'mention') ? 'mentioned you' : comments.length === 1 ? 'commented' : `left ${comments.length} comments`);
   if (filesOf(e).length && kind !== 'attachment') out.push(`attached ${files(filesOf(e).length)}`);
+  if (e.stateTo) out.push(`moved it to ${e.stateTo}`);
+  if (e.handedTo !== undefined) out.push(e.handedTo ? `assigned it to ${personName(e.handedTo)}` : 'unassigned it');
   return out;
 }
+
+const personName = (p) => displayName(p?.displayName || '');
+/** Whether two people are the same one, by email or name. */
+export const samePerson = (a, b) => !!a && !!b && ((!!a.uniqueName && a.uniqueName.toLowerCase() === (b.uniqueName || '').toLowerCase()) || (!!a.displayName && a.displayName === b.displayName));
+
+/** A hand-off as a verb phrase: "assigned an item to Dana", "took you off an item", "picked up an item". */
+export function handOff(e, thing = 'an item') {
+  if (!e.to) return e.fromYou ? `took you off ${thing}` : `unassigned ${thing}`;
+  if (e.fromYou) return `handed your item to ${personName(e.to)}`;
+  if (samePerson(e.by, e.to)) return `picked up ${thing}`;
+  return `assigned ${thing} to ${personName(e.to)}`;
+}
+
+/** What a pull request review says, as a verb phrase: "approved your pull request", "asked you to review a pull request". */
+export function reviewVerb(e) {
+  if (e.requested) return 'asked you to review a pull request';
+  const pr = e.yours ? 'your pull request' : 'a pull request';
+  if (e.vote === 5) return `approved ${pr} with suggestions`;
+  if (e.vote === -5) return `set ${pr} to waiting for author`;
+  if (e.vote === -10) return `rejected ${pr}`;
+  return `approved ${pr}`;
+}
+
+/** Where an item's work got to: "Merged to develop", "In production". */
+export const stageHeadline = (e) => (e.stage === 'production' ? 'In production' : `Merged to ${(e.branches || [])[0] || 'a base branch'}${(e.branches || []).length > 1 ? ` +${e.branches.length - 1}` : ''}`);
 
 /** "a", "a and b", "a, b and c". */
 export const joinAnd = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
@@ -145,6 +172,11 @@ function describe(e, me) {
 }
 
 function describeLead(e, me) {
+  if (e.kind === 'stage') return [`${stageHeadline(e)}: #${e.item.id}`, `${e.item.title}${e.stage === 'production' && e.branches?.length ? `\n${e.branches.join(', ')}` : ''}`];
+  if (e.kind === 'prReview') {
+    const by = e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName);
+    return [`${by} ${reviewVerb(e)}`, `${e.pr.title}\nPR ${e.pr.id} in ${e.pr.repo}${!e.yours && e.author && !e.requested ? ` by ${displayName(e.author.displayName)}` : ''}`];
+  }
   if (e.kind === 'prCreated') return [`Pull request opened into ${e.pr.target}`, `${e.pr.title}\nPR ${e.pr.id} in ${e.pr.repo}${e.draft ? ' (draft)' : ''}`];
   if (e.kind === 'prMerged') return [`Merged into ${e.pr.target}`, `${e.pr.title}\nPR ${e.pr.id} in ${e.pr.repo}`];
   if (e.kind === 'prDeployed') return [`Deployed to ${e.env}`, `${e.pr.title}\nPR ${e.pr.id} in ${e.pr.repo}`];
@@ -165,6 +197,9 @@ function describeLead(e, me) {
   if (e.kind === 'reminder') return [`Reminder: ${item.title}`, `#${item.id}${e.text ? `\n${snippet(e.text, 200)}` : ''}`];
   if (e.kind === 'attachment') return [`${who} attached ${attached.length === 1 ? attached[0].name : `${attached.length} files`}`, `#${item.id} ${item.title}`];
   if (e.kind === 'removed') return [`${who} took ${article(item.type)} ${item.type} out of ${e.iteration.name}`, `#${item.id} ${item.title}${e.to ? `\nNow in ${e.to}` : ''}`];
+  if (e.kind === 'state') return [`${who} moved #${item.id} to ${e.to}`, `${item.title}\nWas ${e.from}`];
+  if (e.kind === 'reassigned') return [`${who} ${handOff(e, `#${item.id}`)}`, `${item.title}${e.from && !e.fromYou ? `\nWas ${displayName(e.from.displayName)}` : ''}`];
+  if (e.elsewhere) return [`${who} created ${article(item.type)} ${item.type}`, `#${item.id} ${item.title}\nIn ${e.iteration.name}`];
   const meta = [featureOf(item)?.title, isMine(me, item.assignedTo) ? 'assigned to you' : item.assignedTo ? `for ${displayName(item.assignedTo.displayName)}` : 'unassigned'];
   const did = e.backlog && e.how === 'created' ? `created ${article(item.type)} ${item.type} on the backlog` : `added ${article(item.type)} ${item.type} to ${e.iteration.name}`;
   return [`${who} ${did}`, `#${item.id} ${item.title}\n${meta.filter(Boolean).join(' · ')}`];
@@ -203,13 +238,17 @@ export function notifyEvents(events, me, onClick) {
       [count('prCreated'), 'pull request opened', 'pull requests opened'],
       [count('prMerged'), 'pull request merged', 'pull requests merged'],
       [count('prDeployed'), 'deployment', 'deployments'],
+      [count('prReview'), 'review', 'reviews'],
+      [count('state'), 'state change', 'state changes'],
+      [count('reassigned'), 'hand-off', 'hand-offs'],
+      [count('stage'), 'item merged', 'items merged'],
     ].filter(([n]) => n);
     title =
       parts.length === 1 && count('added') && events.every((x) => !!x.backlog === !!events[0].backlog)
         ? `${events.length} items added to ${events[0].iteration.name}`
         : `${events.length} updates: ${parts.map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ')}`;
-    // Deployments have no one behind them.
-    const people = [...new Set(events.filter((e) => e.by).map((e) => (e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName))))];
+    // Deployments and merges have no one behind them.
+    const people = [...new Set(events.filter((e) => e.by && e.kind !== 'stage').map((e) => (e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName))))];
     body = `${people.length ? `From ${people.slice(0, 3).join(', ')}${people.length > 3 ? ` and ${people.length - 3} more` : ''}\n` : ''}${titlesOf(events)}`;
   }
   const n = new Notification(title, { body, tag: 'sprint-desk-feed', renotify: true, requireInteraction: true });

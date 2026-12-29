@@ -20,6 +20,7 @@ import { tracksStages } from '../lib/stages.js';
 import { ItemWork } from './WorkLog.jsx';
 import { DescriptionEditor, EditDescriptionButton, EditableTitle, descriptionHtml } from './EditText.jsx';
 import { LogHours, TimerButton } from './Time.jsx';
+import { ItemActivity } from './ItemActivity.jsx';
 import { fmtHM, fmtHours, itemKey, useWeekTotals } from '../lib/time.js';
 import { useIsMobile } from '../lib/media.js';
 
@@ -283,7 +284,7 @@ function Attachments({ item }) {
 }
 
 function Body({ item, onOpen }) {
-  const { config, types, focusLane, focusInherited, pin, unpin, sessionsIdx, dev, readOnly } = useApp();
+  const { config, types, focusLane, focusInherited, pin, unpin, sessionsIdx, dev, readOnly, time } = useApp();
   // The item whose description is being edited (so moving to another item leaves editing).
   const [editingDesc, setEditingDesc] = useState(null);
   // How far its work has gone (Settings > Branches), for the pill by its number and the pull requests' chips.
@@ -468,14 +469,16 @@ function Body({ item, onOpen }) {
             </MenuPopover>
           </span>
         )}
-        <span className="flex items-center gap-1 rounded-lg border border-line-strong bg-raised px-1">
-          <TimerButton rowKey={itemKey(item.id)} meta={rowMeta(item)} />
-          <LogHours targets={logTargets} weekHours={familyHours}>
-            <button type="button" className="h-7 rounded-md px-2 font-mono text-[12px] text-ink-2 hover:bg-hover hover:text-ink">
-              {familyHours ? `${fmtHM(familyHours)} this week` : 'Log time'}
-            </button>
-          </LogHours>
-        </span>
+        {time && (
+          <span className="flex items-center gap-1 rounded-lg border border-line-strong bg-raised px-1">
+            <TimerButton rowKey={itemKey(item.id)} meta={rowMeta(item)} />
+            <LogHours targets={logTargets} weekHours={familyHours}>
+              <button type="button" className="h-7 rounded-md px-2 font-mono text-[12px] text-ink-2 hover:bg-hover hover:text-ink">
+                {familyHours ? `${fmtHM(familyHours)} this week` : 'Log time'}
+              </button>
+            </LogHours>
+          </span>
+        )}
       </div>
 
       {/* Notes, branches and the work log are developer features (Settings > Extras). */}
@@ -591,6 +594,8 @@ function Body({ item, onOpen }) {
           <p className="flex items-center gap-2 text-ink-3"><MessageSquare size={14} /> No comments yet.</p>
         )}
       </Section>
+
+      <ItemActivity item={item} />
     </>
   );
 }

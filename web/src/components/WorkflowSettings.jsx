@@ -549,7 +549,7 @@ const DESK_TYPES = [...SHOWN_TYPES, 'Feature', 'Epic'];
 
 /** Settings > Automations: state changes made for you as work moves around the Desk. Saved as soon as they change. */
 export function AutomationSettings({ config }) {
-  const { types } = useApp();
+  const { types, time } = useApp();
   const save = useSaveConfig();
   const rules = automations(config);
   const deskTypes = DESK_TYPES.filter((t) => types?.[t]);
@@ -609,7 +609,7 @@ export function AutomationSettings({ config }) {
       <div className="border-t border-line pt-4">
         <div className="text-ink">When...</div>
         <div className="mt-2 grid max-w-[540px] grid-cols-[minmax(0,auto)_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5">
-          {RULES.map((r) => (
+          {RULES.filter((r) => time || r.key !== 'timerStart').map((r) => (
             <Fragment key={r.key}>
               <label htmlFor={`auto-${r.key}`}>{r.label}</label>
               {ruleSelect(r.key)}
@@ -665,15 +665,15 @@ export function AutomationSettings({ config }) {
             <input type="checkbox" checked={rules.claudePin} onChange={(e) => set('claudePin', e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
             <span className="text-ink">Pin it to Now</span>
           </label>
-          <label className="flex items-start gap-3">
-            <input type="checkbox" checked={rules.claudeTimer} onChange={(e) => set('claudeTimer', e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
-            <span>
-              <span className="text-ink">Start a timer on it</span>
-              <span className="mt-0.5 block text-[12px] text-ink-3">
-                Stops and logs any timer already running.
+          {time && (
+            <label className="flex items-start gap-3">
+              <input type="checkbox" checked={rules.claudeTimer} onChange={(e) => set('claudeTimer', e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
+              <span>
+                <span className="text-ink">Start a timer on it</span>
+                <span className="mt-0.5 block text-[12px] text-ink-3">Stops and logs any timer already running.</span>
               </span>
-            </span>
-          </label>
+            </label>
+          )}
         </div>
       </div>
       <p className="border-t border-line pt-4 text-[12px] text-ink-3">

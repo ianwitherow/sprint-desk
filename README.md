@@ -63,6 +63,8 @@ npm run restart    # under IIS: restarts the server (no admin needed)
 
 Under the login or console options, restart the server process instead (log out and in, `systemctl --user restart sprint-desk`, or stop and rerun `npm start`).
 
+A page that was open across an update says "Sprint Desk was updated" with a Reload button (every answer from the server names the build it serves). If the page ever crashes, it shows a screen with Reload and Copy details instead of going blank.
+
 ### Working on Sprint Desk
 
 Keep the server running for the API, then `npm run dev` serves the UI with hot reload at http://localhost:5173 (with file polling, since WSL misses Windows file events). The frontend is React + Vite + Tailwind in `web/src`; the server is plain Node in `server.js` and `lib/`.
@@ -119,6 +121,7 @@ The item panel's State field has the next step beside the state: **Start** for w
 - **Sprint in or out**: in the item panel, the Iteration field moves an item into the current sprint or back to the backlog (with Undo); items outside the sprint show an "Add to sprint" button there.
 - **Search** (Ctrl+K and "+ Add") covers the selected team's area paths, sprint items first and then the most recently changed. An exact work item number opens anything. Matches from outside the view show at once from the server's index of items it has seen (the last year of the project's changes, kept in `.cache/`), then Azure DevOps' own search replaces them when it answers.
 - **Feature filter**: the chips above the Board and Tree narrow both to one feature (or Epic, or top-level parent).
+- **Activity on the card**: the item panel's Activity section (folded until opened, remembered) is its whole history, newest first: created, state and assignment changes, moves, edits, links, attachments and comments, and with developer features its pull requests, deployments, tracked-branch stages and saved branches. One person's changes a few minutes apart read as one entry; the links Azure DevOps adds by itself when a pull request opens or merges are left out.
 - **Previews**: click an image in a description or comment, or an attachment, to see it full screen without leaving the app (images, PDFs, video, audio, text). Arrows step through the item's images or attachments; click an image for full size. Download is in the preview's top bar, or on an attachment row's hover button to skip the preview. Word, Excel and zip files download as before.
 - **Repro Steps** shows only when it says something: a Bug whose Repro Steps is a placeholder (`.`, where the process requires the field) or a copy of its description shows the description alone.
 
@@ -163,6 +166,8 @@ A private tray above the sprint tree. Drag rows into **Now** or **Next**, or sel
 **In the Tree:** the **Desk** chip (remembered) puts Now and Next at the top of the tree, on a tint under their labels, each item with what's under it and its parent named beside it. They leave the tree below, so nothing shows twice, and parents left with nothing in them go too. Items from other sprints show there with their sprint; filters and folding apply as usual. It shows with your work or everyone's in view, not a teammate's.
 
 ## Time tracking (My week)
+
+On unless *Track time* is turned off in Settings → Time tracking (first-time setup asks: "I track my time"). With it off there are no timers, hours or Week page, and Claude's time tools say it's off.
 
 - **Timer**: the play button on any Now row, child, week row or item panel (or `t` on the selected row). One timer at a time; it shows in the top bar. Stopping logs to the day(s) it ran, with Undo; a timer left running over 10 hours asks how much to log. Clocks show the item's time today (logged plus running), so it adds up across pauses and switches.
 - **Pause**: beside Stop in the top bar, on Focus's Stop clock, and in the right-click menu. Pausing logs the stretch like Stop, but keeps the item in the top bar (⏸ and its time today) and on Focus as Resume clock. Each stretch is its own entry in the Log, with its own times. A pause lasts the day: the next morning the item resumes from zero for that day. A pause also keeps the seconds too few to log yet, so the clock picks up where it stopped.
@@ -214,9 +219,13 @@ Sprint Desk collects what others do that concerns you into Focus's "On the team"
 - **Comments that mention you**, on any item (Azure DevOps keeps 30 days of these).
 - **Comments on items assigned to you**, and optionally on every item in the sprint (off by default).
 - **Attachments** added to items assigned to you.
+- **State changes** and **assignment changes** on the sprint's items, by anyone (yours too, under Your own changes). Assignments to you are their own kind. Shown under the **Changes** chip; Notify is off for these by default.
+- **New items you create** anywhere (or Claude creates as you), under Your own changes, saying where they went.
+- **Pull request reviews** (developer features, Code scope): votes on your pull requests, your votes on other people's, and reviews asked of you.
+- **Work reaching tracked branches** (Settings → Branches): an item from this sprint, the last one or your Desk merging to a base branch or reaching production, dated when its work landed. The first look only records where things stand.
 - **Your pull requests** (developer features, Code scope): when you open one (or Claude opens one for you), when it's merged, then the first time a classic release pipeline deploys its merge commit to each environment, even after the branch it went into is merged on. Environments are named from the pipelines: the stage ("Dev", "UAT", "Prod"), with a word many pipeline names share before it ("Acme Dev" from `..._Acme_Dev`). A merged pull request is followed for 90 days or until it reaches production. Deployments need the Release (Read) scope; these checks run every 5 minutes, and show in "On the team" and Activity under their own **Pull requests** chip, with each linked work item. Rows and Board cards mark items with a linked pull request (green when open), and the item's card lists them with where yours have been deployed.
 
-Your own comments and attachments are ignored. Updates stay under the bell until you dismiss them (with Undo / Ctrl+Z); dismissing leaves them in "On the team", which has toggles for pushes, sprint changes, comments and files. Choose what to watch, and what to be notified about, in Settings → Notifications (Feed and Notify columns).
+Your own comments and attachments are ignored. Updates stay under the bell until you dismiss them (with Undo / Ctrl+Z); dismissing leaves them in "On the team", which has toggles for pushes, pull requests, sprint changes, other changes, comments and files. Choose what to watch, and what to be notified about, in Settings → Notifications (Feed and Notify columns).
 
 Checks run every 30 minutes while any Sprint Desk tab is open. Comments and attachments are read back from Azure DevOps since the last check (up to two weeks), so nothing is missed while the app is closed; the very first check quietly fills in the last three days. With several tabs open, only the one you used last shows the notification; **Check now** skips the tab you clicked it in, so you can demo it from Settings in a second tab. The browser asks for permission on your first click in the app.
 

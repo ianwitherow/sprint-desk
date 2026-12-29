@@ -59,6 +59,7 @@ function capNow(lanes, keepId) {
 const EMPTY_PEOPLE = [];
 const NO_ITERATIONS = [];
 const NO_ITEMS = [];
+const NO_TOTALS = new Map();
 const BACKLOG_ITERATION = { id: 'backlog', name: 'Team backlog', timeFrame: 'backlog', startDate: null, finishDate: null };
 const EVERYTHING_ITERATION = { id: 'everything', name: 'Everything', timeFrame: 'everything', startDate: null, finishDate: null };
 const hashId = () => Number(location.hash.match(/^#item=(\d+)$/)?.[1]) || null;
@@ -831,7 +832,9 @@ export function App() {
         .map((i) => ({ key: itemKey(i.id), title: i.title, meta: { kind: 'item', id: i.id, title: i.title, type: i.type } })),
     [focus, lookupItem],
   );
-  const weekTotals = useWeekTotals();
+  // With time tracking off (Settings > Time tracking), nothing shows hours.
+  const loggedTotals = useWeekTotals();
+  const weekTotals = can.time ? loggedTotals : NO_TOTALS;
   const weekTotal = [...weekTotals.values()].reduce((a, b) => a + b, 0);
   const timesheetWeek = useWeek(weekOf()).data;
   const titleFor = useCallback(
@@ -861,7 +864,7 @@ export function App() {
       const i = lookupItem(e.id).item;
       add(e.id, i?.title, i?.type, 90, 'Next');
     });
-    for (const r of timesheetWeek?.rows || []) {
+    for (const r of (can.time && timesheetWeek?.rows) || []) {
       if (!r.key.startsWith('wi:') || !r.total) continue;
       const id = Number(r.key.slice(3));
       add(id, r.meta?.title || lookupItem(id).item?.title, r.meta?.type, 80, `${fmtHours(r.total)}h this week`);
@@ -871,7 +874,7 @@ export function App() {
       else add(i.id, i.title, i.type, 30, i.type);
     }
     return [...m.values()].sort((a, b) => b.score - a.score || b.id - a.id);
-  }, [focus, timesheetWeek, items, me, lookupItem]);
+  }, [focus, timesheetWeek, items, me, lookupItem, can.time]);
   const sessions = useSessions(ready).data;
   // Off while sharing your screen, say: no session marks on rows and no sessions on cards. Kept in this browser.
   const [showSessions, setShowSessionsState] = useState(() => load('showSessions', true));
@@ -968,6 +971,11 @@ export function App() {
     setView(v);
     save('view', v);
   }, []);
+  // No Week page without time tracking: a bookmark or a saved view that names it opens Focus.
+  const timeOff = !!config && !can.time;
+  useEffect(() => {
+    if (timeOff && view === 'week') switchView('focus');
+  }, [timeOff, view]);
 
   // "View in tree": the Tree, on the item's sprint, with only the filters that hide it turned off, its parents open,
   // and its row selected and flashed.
@@ -1406,7 +1414,7 @@ export function App() {
           else if (sel) togglePin(sel.id, 'next');
           break;
         case 'w':
-          switchView(view === 'week' ? 'sprint' : 'week');
+          if (can.time) switchView(view === 'week' ? 'sprint' : 'week');
           break;
         case 'a':
           switchView(view === 'activity' ? 'focus' : 'activity');
@@ -1421,7 +1429,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull, checked, check, extendCheck, bulk, can.readOnly, can.dev, showInTree]);
+  }, [paletteOpen, settingsOpen, full, drawerId, selectedId, byId, rows, collapsed, step, toggle, openItem, closeItem, copyBranch, togglePin, view, weekFull, switchView, toggleWeekFull, checked, check, extendCheck, bulk, can.readOnly, can.dev, can.time, showInTree]);
 
   // From a column count (Focus tiles, header legends): the Tree filters to that column's items; the Board opens
   // unfiltered, since its columns already sort the items by status and the others are useful context.
@@ -1532,8 +1540,8 @@ export function App() {
     showInTree: useStable(showInTree),
   };
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, stages, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree, ...stable, readOnly: can.readOnly, dev: can.dev }),
-    [can.readOnly, can.dev, types, me, config, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, stages, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, stages, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree, ...stable, readOnly: can.readOnly, dev: can.dev, time: can.time }),
+    [can.readOnly, can.dev, can.time, types, me, config, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, stages, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
@@ -1598,7 +1606,9 @@ export function App() {
         ['sprint', 'Tree'],
         ['week', 'Week'],
         ['activity', 'Activity'],
-      ].map(([v, l]) => (
+      ]
+        .filter(([v]) => v !== 'week' || can.time)
+        .map(([v, l]) => (
         <button
           key={v}
           type="button"
@@ -1626,8 +1636,8 @@ export function App() {
 
   return (
     <AppContext.Provider value={ctx}>
-      <TimerProvider enabled={ready} titleFor={titleFor} lookupItem={lookupWeekItem} switchTargets={timerTargets}>
-      <TimerHotkey selected={byId.get(selectedId)} />
+      <TimerProvider enabled={ready && can.time} off={!can.time} titleFor={titleFor} lookupItem={lookupWeekItem} switchTargets={timerTargets}>
+      {can.time && <TimerHotkey selected={byId.get(selectedId)} />}
       {flight && <FlightCard key={flight.key} flight={flight} onLand={() => land(flight)} />}
       <PreviewHost />
       <div className="relative z-[1] flex h-full flex-col">
@@ -1635,7 +1645,7 @@ export function App() {
           viewToggle={viewToggle}
           onHome={() => switchView('focus')}
           feedButton={config && <FeedButton feed={feed} open={feedOpen} onOpenChange={setFeedOpen} lookup={lookupWeekItem} onSeeAll={() => (setFeedOpen(false), switchView('activity'))} />}
-          timerPill={<TimerPill titleFor={titleFor} />}
+          timerPill={can.time ? <TimerPill titleFor={titleFor} /> : null}
           onReleaseNote={config?.releaseNotes && can.release ? () => setReleaseOpen(true) : null}
           personPicker={
             config && <PersonPicker me={me} people={people} value={scopeKey} onChange={changeScope} onManage={() => setSettingsOpen(true)} />
@@ -1968,7 +1978,7 @@ export function App() {
             ))}
         </main>
         )}
-        {mobile && <MobileNav view={view} onView={switchView} />}
+        {mobile && <MobileNav view={view} onView={switchView} time={can.time} />}
       </div>
 
       {weekFull && view === 'week' && (
@@ -2027,10 +2037,10 @@ const MOBILE_VIEWS = [
 ];
 
 /** A phone's view switch: a tab bar along the bottom, in thumb reach, clear of the home indicator. */
-function MobileNav({ view, onView }) {
+function MobileNav({ view, onView, time }) {
   return (
     <nav aria-label="View" className="relative z-10 flex shrink-0 border-t border-line/70 bg-panel/85 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
-      {MOBILE_VIEWS.map(([v, label, Icon]) => (
+      {MOBILE_VIEWS.filter(([v]) => v !== 'week' || time).map(([v, label, Icon]) => (
         <button
           key={v}
           type="button"

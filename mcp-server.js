@@ -658,6 +658,7 @@ server.registerTool(
   },
   ({ week, history }) =>
     run(async () => {
+      if (loadConfig().timeTracking === false) return TIME_OFF;
       if (history) {
         const weeks = timesheet.listWeeks();
         if (!weeks.length) return 'No hours logged yet.';
@@ -820,6 +821,9 @@ async function pinToDesk(ado, item, into) {
 const LONG_TIMER_HOURS = 10;
 
 /** Starts the timer on an item (an Ado summary with its current state). The timer rule may move its state. */
+// What the time tools say with time tracking turned off.
+const TIME_OFF = 'Time tracking is turned off in Sprint Desk (Settings > Time tracking), so there are no hours to read or log.';
+
 async function startTimerOn(ado, cfg, item) {
   const key = `wi:${item.id}`;
   const running = timesheet.getTimer();
@@ -892,8 +896,10 @@ server.registerTool(
         else done.push(`${r.already ? 'It was already in Now.' : 'Pinned it to Now.'}${r.moved}`);
         state = r.state;
       }
-      if (rules.claudeTimer) done.push(await startTimerOn(ado, cfg, { ...item, state }));
-      if (!rules.claudePin && !rules.claudeTimer && !to) done.push('Pinning, the timer and the state change are turned off for Claude in Settings > Automations, so nothing else changed.');
+      // No timer with time tracking off (Settings > Time tracking).
+      const timerOn = rules.claudeTimer && cfg.timeTracking !== false;
+      if (timerOn) done.push(await startTimerOn(ado, cfg, { ...item, state }));
+      if (!rules.claudePin && !timerOn && !to) done.push('Pinning, the timer and the state change are turned off for Claude in Settings > Automations, so nothing else changed.');
       const before = itemWork(id);
       const notes = [];
       if (branch) {

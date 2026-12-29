@@ -9,13 +9,14 @@ import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
 import { addNote, editEntry, editNote, loadWorklog, logWork, removeEntry, removeNote, restoreEntry, restoreNote, setBranches, takeDueReminders } from "./lib/worklog.js";
 import { forgetSession, listSessions, pingSession, restoreSession } from "./lib/sessions.js";
-import { activitySince, addEvents, addReminders, feedView, knownIds, lastChecked, markSeen, recordCheck, setDismissed } from "./lib/feed.js";
+import { activitySince, addEvents, addReminders, feedView, knownIds, lastChecked, markSeen, recordCheck, saveStagesSeen, setDismissed, stagesSeen } from "./lib/feed.js";
 import { checkPullRequests, reachedEnvs } from "./lib/prwatch.js";
 import { decodeEntities } from "./lib/links.js";
 import { TEXTURES_DIR, addTexture, extractUrl, listTextures, nameFromFile, removeTexture, restoreTexture } from "./lib/textures.js";
-import { Ado, AdoError } from "./lib/ado.js";
+import { Ado, AdoError, mapLimit } from "./lib/ado.js";
 import { forget, lastSynced, markSynced, remember, searchIndex } from "./lib/searchindex.js";
 import { itemStages } from "./lib/stages.js";
+import { itemActivity } from "./lib/itemactivity.js";
 import { exportData, importData, summarize } from "./lib/backup.js";
 
 // Which item types can be created from the Tree, and under which parent types.
@@ -49,13 +50,31 @@ function ado() {
   return new Ado(loadConfig());
 }
 
+// Which build of the page is served: its hashed script's name. Every answer carries it, so a page that's been open
+// across an update can offer to reload (lib/update.js). Read again when index.html changes.
+let built = { at: 0, mtime: 0, id: "" };
+function buildId() {
+  if (Date.now() - built.at < 5000) return built.id;
+  built.at = Date.now();
+  try {
+    const file = path.join(PUBLIC_DIR, "index.html");
+    const { mtimeMs } = fs.statSync(file);
+    if (mtimeMs !== built.mtime) built = { at: built.at, mtime: mtimeMs, id: fs.readFileSync(file, "utf8").match(/\/assets\/index-([\w-]+)\.js/)?.[1] || "" };
+  } catch {
+    built.id = "";
+  }
+  return built.id;
+}
+
 function send(res, status, body, headers = {}) {
   const isBuf = Buffer.isBuffer(body);
+  const build = buildId();
   res.writeHead(status, {
     "Content-Type": isBuf
       ? "application/octet-stream"
       : "application/json; charset=utf-8",
     "Cache-Control": "no-store",
+    ...(build ? { "X-Build": build } : {}),
     ...headers,
   });
   res.end(isBuf ? body : JSON.stringify(body));
@@ -165,7 +184,7 @@ async function rowMeta(key, meta) {
   return timesheet.itemMeta(s);
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'baseBranches', 'productionBranches', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures', 'reminders'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'baseBranches', 'productionBranches', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures', 'timeTracking', 'reminders'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /** When to next ask whether a timer is still running (Settings > Time tracking). */
@@ -263,6 +282,29 @@ async function runSprintCheck(team, force) {
     console.error("Backlog check failed:", e.message);
     return [];
   });
+  // Each item's place in the tree, for the entries below.
+  const withPath = (item) => {
+    const path = [];
+    for (let p = byId.get(item.parentId); p && path.length < 8; p = byId.get(p.parentId)) path.unshift({ id: p.id, type: p.type, title: p.title });
+    return { ...item, path };
+  };
+  const changes = await sprintChanges(a, me, team, iteration, inSprint.map(withPath), activityFrom, kinds, checkedAt).catch((e) => {
+    console.error("State check failed:", e.message);
+    return [];
+  });
+  // What you (or Claude, as you) created anywhere else: the sprint and backlog checks have the rest, and the team's
+  // sprint items are the sprint check's to report.
+  const covered = new Set([...added, ...backlog].map((e) => e.itemId).concat(inSprint.map((i) => i.id)));
+  const created = kinds.own === false ? [] : await ownCreations(a, me, team, activityFrom, checkedAt, covered).catch((e) => {
+    console.error("New items check failed:", e.message);
+    return [];
+  });
+  // Tracked branches are a developer feature, and need a token that can read code.
+  const codeOk = c.devFeatures !== false && (await capabilities(a).then((r) => r.can?.code !== false).catch(() => true));
+  const stages = kinds.stage === false || !codeOk ? [] : await stageChanges(a, c, team, me, sprint, activityFrom, checkedAt).catch((e) => {
+    console.error("Branch check failed:", e.message);
+    return [];
+  });
   const quiet = (e) => ({ ...e, seen: true });
   const { baseline, events } = recordCheck(
     team,
@@ -270,7 +312,7 @@ async function runSprintCheck(team, force) {
     inSprint,
     [
       ...[...added, ...removed].filter((e) => kinds.added || (kinds.assigned && e.forMe)),
-      ...[...(activity || []), ...backlog].map((e) => (prevActivity ? e : quiet(e))),
+      ...[...(activity || []), ...backlog, ...changes, ...created, ...stages].map((e) => (prevActivity ? e : quiet(e))),
     ],
     // A failed read leaves the old time, so the next check covers the gap.
     { activityAt: activity ? checkedAt : null },
@@ -282,7 +324,151 @@ async function runSprintCheck(team, force) {
   return { baseline, iteration: { id: iteration.id, name: iteration.name }, events: feed.events.filter((e) => (e.ids || [e.id]).some((id) => unseen.has(id))), feed };
 }
 
-const DEFAULT_KINDS = { assigned: true, added: true, backlog: true, mention: true, commentMine: true, commentSprint: false, attachment: true, own: true };
+const DEFAULT_KINDS = { assigned: true, added: true, backlog: true, mention: true, commentMine: true, commentSprint: false, attachment: true, own: true, state: true, reassigned: true, stage: true };
+
+const person = (p) => ({ id: p?.id || "", displayName: p?.displayName || "Someone", uniqueName: p?.uniqueName || "", imageUrl: p?.imageUrl || "" });
+/** An identity as an update has it: an object, or "Name <email>" text. */
+const ident = (v) =>
+  !v ? null : typeof v === "string" ? { id: "", displayName: v.replace(/\s*<[^>]*>\s*$/, ""), uniqueName: (v.match(/<([^>]+)>/) || [])[1] || "", imageUrl: "" } : person(v);
+const snapOf = (item) => ({ id: item.id, type: item.type, title: item.title, state: item.state, assignedTo: item.assignedTo, path: item.path || [] });
+
+/**
+ * State changes and hand-offs on the sprint's items since `from`, by anyone (yours marked mine). Assignments to you are
+ * recentActivity's. Changes in an item's first revision are its creation, which the sprint check reports.
+ */
+async function sprintChanges(a, me, team, iteration, items, from, kinds, batch) {
+  if (kinds.state === false && kinds.reassigned === false) return [];
+  const since = from.toISOString();
+  const out = [];
+  await mapLimit(
+    items.filter((i) => (i.changedDate || "") > since),
+    6,
+    async (item) => {
+      const updates = await a.request(`/${a.proj}/_apis/wit/workItems/${item.id}/updates?$top=200&api-version=7.1`).catch(() => null);
+      for (const u of updates?.value || []) {
+        const at = u.fields?.["System.ChangedDate"]?.newValue;
+        if (u.rev === 1 || !at || at <= since || !u.revisedBy) continue;
+        const own = isMe(me, u.revisedBy);
+        const base = {
+          itemId: item.id,
+          item: snapOf(item),
+          team,
+          iteration: { id: iteration.id, name: iteration.name, path: iteration.path },
+          by: person(u.revisedBy),
+          mine: own,
+          forMe: !own && isMe(me, item.assignedTo),
+          at,
+          batch,
+          seen: false,
+          dismissed: null,
+        };
+        const st = u.fields?.["System.State"];
+        if (kinds.state !== false && st?.oldValue && st.newValue && st.oldValue !== st.newValue) out.push({ ...base, id: `st:${item.id}:${u.rev}`, kind: "state", from: st.oldValue, to: st.newValue });
+        const as = u.fields?.["System.AssignedTo"];
+        if (kinds.reassigned !== false && as && !isMe(me, as.newValue)) {
+          const was = ident(as.oldValue);
+          const now = ident(as.newValue);
+          const key = (p) => (p ? (p.uniqueName || p.displayName).toLowerCase() : "");
+          if (key(was) !== key(now)) out.push({ ...base, id: `ra:${item.id}:${u.rev}`, kind: "reassigned", from: was, to: now, fromYou: isMe(me, as.oldValue), forMe: base.forMe || isMe(me, as.oldValue) });
+        }
+      }
+    },
+  );
+  return out;
+}
+
+/**
+ * Work items you created since `from` (Claude, with your token, counts as you) that the sprint and backlog checks
+ * didn't report (`covered`): an "added" entry marked `elsewhere`, saying where it went.
+ */
+async function ownCreations(a, me, team, from, batch, covered) {
+  const day = new Date(from.getTime() - 86400000).toISOString().slice(0, 10);
+  const res = await a.wiql(`SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.CreatedBy] = @Me AND [System.CreatedDate] >= '${day}'`, 200);
+  const ids = (res.workItems || []).map((w) => w.id).filter((id) => !covered.has(id));
+  if (!ids.length) return [];
+  const since = from.toISOString();
+  // The query goes by day: only what was created since the last look counts.
+  const createdAt = new Map((await a.workItems(ids)).map((w) => [w.id, w.fields["System.CreatedDate"]]));
+  const fresh = ids.filter((id) => (createdAt.get(id) || "") > since);
+  if (!fresh.length) return [];
+  return (await a.summaries(fresh)).map((item) => {
+    const it = item.iterationPath || "";
+    // An iteration path with no sprint under the project is the backlog.
+    const sprint = it.includes("\\") ? it.split("\\").pop() : null;
+    return {
+      id: `cr:${item.id}`,
+      kind: "added",
+      how: "created",
+      elsewhere: true,
+      backlog: !sprint,
+      itemId: item.id,
+      item: snapOf(item),
+      team,
+      iteration: { id: "elsewhere", name: sprint || "the backlog", path: it },
+      by: person(me),
+      mine: true,
+      forMe: false,
+      at: createdAt.get(item.id),
+      batch,
+      seen: false,
+      dismissed: null,
+    };
+  });
+}
+
+/**
+ * Items whose work newly reached a tracked branch (Settings > Branches): this sprint's, the last one's (production
+ * often comes after), and your Desk's. The first look records where things stand; an item new to the watch counts only
+ * if it got there since the last look. Each is dated when its work landed, when that's known.
+ */
+async function stageChanges(a, c, team, me, sprint, from, batch) {
+  const wanted = { base: c.baseBranches || [], production: c.productionBranches || [] };
+  if (!wanted.base.length && !wanted.production.length) return [];
+  const prev = await a.sprint(team, "previous").catch(() => null);
+  const pool = new Map();
+  for (const i of [...sprint.items, ...(prev?.items || [])]) if (i.inSprint && !pool.has(i.id)) pool.set(i.id, i);
+  const focus = loadFocus();
+  const pinned = [...(focus.now || []), ...(focus.next || [])].map((e) => e.id).filter((id) => !pool.has(id));
+  if (pinned.length) for (const i of await a.summaries(pinned.slice(0, 50)).catch(() => [])) pool.set(i.id, i);
+  const ids = [...pool.keys()].slice(0, 400);
+  const saved = loadWorklog().items;
+  const found = await itemStages(a, ids, wanted, (id) => (saved[id]?.branches || []).map((b) => b.name));
+  const seen = stagesSeen(team);
+  const next = { ...(seen || {}) };
+  const since = from.toISOString();
+  const out = [];
+  for (const id of ids) {
+    const s = found[id] || {};
+    const now = ["base", "production"].filter((k) => s[k]);
+    const had = seen?.[id];
+    delete next[id];
+    next[id] = now;
+    if (!seen) continue;
+    for (const k of now) {
+      if (had?.includes(k) || (!had && !(s[k].at && s[k].at > since))) continue;
+      const item = pool.get(id);
+      out.push({
+        id: `sg:${id}:${k}`,
+        kind: "stage",
+        stage: k,
+        branches: s[k].branches,
+        itemId: id,
+        item: snapOf(item),
+        team,
+        // Whose work it is, for Activity's people filter; nobody "did" it.
+        by: item.assignedTo ? person(item.assignedTo) : null,
+        mine: false,
+        forMe: isMe(me, item.assignedTo),
+        at: s[k].at || batch,
+        batch,
+        seen: false,
+        dismissed: null,
+      });
+    }
+  }
+  saveStagesSeen(team, next);
+  return out;
+}
 
 /** Whether an identity (an object, or "Name <email>" text) is the signed-in user. */
 function isMe(me, p) {
@@ -323,7 +509,6 @@ async function recentActivity(a, me, iteration, from, kinds, batch) {
   const items = await a.summaries(ids);
   const since = from.toISOString();
   const mine = (p) => isMe(me, p);
-  const person = (p) => ({ id: p?.id || "", displayName: p?.displayName || "Someone", uniqueName: p?.uniqueName || "", imageUrl: p?.imageUrl || "" });
   const out = [];
   const queue = [...items];
   await Promise.all(
@@ -392,7 +577,6 @@ async function backlogArrivals(a, team, me, from, batch) {
   const inArea = (p) => areas.some((v) => p === lower(v.value) || (v.includeChildren && p.startsWith(`${lower(v.value)}\\`)));
   const ended = (i) => ["Completed", "Removed"].includes(types[i.type]?.states[i.state]?.category);
   const iteration = { id: "backlog", name: "the backlog", path: ts.backlogIteration };
-  const person = (p) => ({ id: p?.id || "", displayName: p?.displayName || "Someone", uniqueName: p?.uniqueName || "", imageUrl: p?.imageUrl || "" });
   const out = [];
   const queue = (await a.summaries(ids)).filter((i) => !ended(i));
   await Promise.all(
@@ -1042,6 +1226,27 @@ const routes = [
           }
           throw e;
         }),
+  ],
+  // The item's history for its card's Activity section (lib/itemactivity.js): Azure DevOps' revisions, and for developers
+  // its pull requests, deployments, tracked-branch stages and saved branches.
+  [
+    "GET",
+    /^\/api\/workitem\/(\d+)\/activity$/,
+    async (req, url, m) => {
+      const c = loadConfig();
+      const a = ado();
+      const id = Number(m[1]);
+      const dev = c.devFeatures !== false && (await capabilities(a).then((r) => r.can?.code !== false).catch(() => true));
+      return itemActivity(a, id, {
+        dev,
+        stages: { base: c.baseBranches || [], production: c.productionBranches || [] },
+        saved: loadWorklog().items[id]?.branches || [],
+        reached: dev ? reachedEnvs() : {},
+        itemStages,
+        // So a move to the team's backlog reads as one.
+        backlogPaths: c.team ? await a.teamSettings(c.team).then((ts) => ts.backlogPaths || []).catch(() => []) : [],
+      });
+    },
   ],
   // Which team and sprint show the item, for "View in tree".
   ["GET", /^\/api\/workitem\/(\d+)\/place$/, (req, url, m) => ado().placeOf(m[1], url.searchParams.get("team") || loadConfig().team)],

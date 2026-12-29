@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster, toast } from 'sonner';
 import { App } from './App.jsx';
+import { CrashGuard } from './components/CrashScreen.jsx';
 import './index.css';
 import { redoAction, undoAction } from './lib/undo.js';
 import { installNewTabLinks } from './lib/newTab.js';
@@ -71,7 +72,9 @@ document.addEventListener('click', (e) => {
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <App />
+      <CrashGuard>
+        <App />
+      </CrashGuard>
       <Toaster
         position="bottom-center"
         // Above a phone's bottom tab bar.

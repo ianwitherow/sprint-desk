@@ -52,6 +52,8 @@ namespace SprintDesk.Setup
         private int _port = Places.DefaultPort;
         private string _import;
         private bool _mcp = true;
+        private bool _startMenu = true;
+        private bool _desktop;
         private bool _more;
         private bool _deleteData;
         private bool _busy;
@@ -110,6 +112,8 @@ namespace SprintDesk.Setup
                 _mode = _installed.Mode;
                 _port = _installed.Port;
                 _mcp = _installed.Mcp;
+                _startMenu = _installed.StartMenu;
+                _desktop = _installed.Desktop;
                 _import = null;
             }
             else if (!_iis)
@@ -158,6 +162,7 @@ namespace SprintDesk.Setup
             _subtitle.Text = $"Setup for version {Payload.Version}";
             int y = Heading("How should Sprint Desk run?", 0) + S(12);
             var cards = new List<ModeCard>();
+            CheckBox menuBox = null;
             void Add(Mode m, string heading, string detail, bool usable, bool recommended)
             {
                 var card = new ModeCard(_k)
@@ -178,6 +183,7 @@ namespace SprintDesk.Setup
                     foreach (var c in cards) { c.Selected = c == card; c.Invalidate(); }
                     _primary.Shield = NeedsAdmin(_mode);
                     _primary.Invalidate();
+                    ShowMenuBox(menuBox);
                     if (_more) ShowChooseKeep();
                 };
                 cards.Add(card);
@@ -189,6 +195,15 @@ namespace SprintDesk.Setup
             Add(Mode.Iis, "IIS", _iis ? $"At http://{Places.IisHost}, served by IIS. Needs admin." : "IIS isn't installed on this PC.", _iis, false);
             Add(Mode.Console, "Console window", "Start it from the Start menu; closing the window stops it.", true, false);
 
+            menuBox = new CheckBox { Text = "Start menu shortcut", AutoSize = true, Location = new Point(0, y + S(2)), ForeColor = Ink };
+            ShowMenuBox(menuBox);
+            menuBox.CheckedChanged += (s, e) => { if (menuBox.Enabled) _startMenu = menuBox.Checked; };
+            var desk = new CheckBox { Text = "Desktop shortcut", Checked = _desktop, AutoSize = true, Location = new Point(S(190), y + S(2)), ForeColor = Ink };
+            desk.CheckedChanged += (s, e) => _desktop = desk.Checked;
+            _body.Controls.Add(menuBox);
+            _body.Controls.Add(desk);
+            y += S(30);
+
             if (_more) y = MoreOptions(y + S(6));
 
             string action = _installed == null ? "Install" : Versions.Compare(Payload.Version, _installed.Version) > 0 ? "Update" : Versions.Compare(Payload.Version, _installed.Version) == 0 ? "Reinstall" : "Go back";
@@ -197,6 +212,14 @@ namespace SprintDesk.Setup
             else Links(_more ? "Fewer options" : "More options", () => { _more = !_more; ShowChoose(); }, "Uninstall", ShowUninstall);
             AcceptButton = _primary;
             Fit(y / _k + 4);
+        }
+
+        /// <summary>A console window starts from its Start menu shortcut, so that mode keeps it (ticked and greyed).</summary>
+        private void ShowMenuBox(CheckBox box)
+        {
+            if (box == null) return;
+            box.Enabled = _mode != Mode.Console;
+            box.Checked = _startMenu || _mode == Mode.Console;
         }
 
         private void ShowChooseKeep()
@@ -344,6 +367,8 @@ namespace SprintDesk.Setup
             plan.Port = _port;
             plan.ImportFrom = _import;
             plan.Mcp = _mcp;
+            plan.StartMenu = _startMenu;
+            plan.Desktop = _desktop;
             plan.TakeOver = _import != null && Installer.Same(_import, _checkout) ? _checkout : null;
             _lastPlan = plan;
             ShowProgress(_installed == null ? "Installing Sprint Desk" : Versions.Compare(Payload.Version, _installed.Version) > 0 ? $"Updating to {Payload.Version}" : $"Installing {Payload.Version}");

@@ -78,6 +78,9 @@ namespace SprintDesk.Setup
         public string InstalledAt;
         /// <summary>Whether Setup adds Sprint Desk's tools to Claude Code (asked under More options; updates keep the answer).</summary>
         public bool Mcp = true;
+        /// <summary>Where Setup put shortcuts (asked under the modes; updates keep the answer).</summary>
+        public bool StartMenu = true;
+        public bool Desktop;
 
         public static Installed Read(string root)
         {
@@ -97,6 +100,9 @@ namespace SprintDesk.Setup
                 Node = Json.Str(d, "node"),
                 InstalledAt = Json.Str(d, "installedAt"),
                 Mcp = !(d.TryGetValue("mcp", out var mcp) && mcp is bool b && !b),
+                // Installs from before these were asked had the Start menu shortcut only.
+                StartMenu = !(d.TryGetValue("startMenu", out var menu) && menu is bool m && !m),
+                Desktop = Json.Bool(d, "desktop"),
             };
         }
 
@@ -120,6 +126,8 @@ namespace SprintDesk.Setup
                 ["version"] = Version,
                 ["node"] = nodeVersion,
                 ["mcp"] = Mcp,
+                ["startMenu"] = StartMenu,
+                ["desktop"] = Desktop,
                 ["installedAt"] = InstalledAt ?? DateTime.UtcNow.ToString("o"),
                 ["updatedAt"] = DateTime.UtcNow.ToString("o"),
             };

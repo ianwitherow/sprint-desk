@@ -47,7 +47,9 @@ Setup asks how Sprint Desk should run:
 3. **IIS** (when IIS is installed). At **http://sprint.localhost**. Uses the ASP.NET Core Module if IIS has it, or installs Microsoft's [HttpPlatformHandler](https://www.iis.net/downloads/microsoft/httpplatformhandler). Needs admin. A site already called Sprint Desk (from `scripts/setup-iis.ps1`) is taken over with its bindings, and its folder's settings come along.
 4. **Console window**. A Start menu entry starts it in a window; closing the window stops it.
 
-Setup downloads the Node.js the release was built with from nodejs.org (checked against its SHA-256), adds a Start menu entry and an Installed apps entry, adds Sprint Desk's tools to Claude Code when the `claude` CLI is installed for Windows, and opens the page. **More options** sets the port, a folder to bring settings and data over from (an earlier source checkout), and whether to add the Claude Code tools.
+When I sign in and Console window install for you alone and need no admin rights, so they work on a PC where you aren't an administrator. Under the choices, **Start menu shortcut** (on) and **Desktop shortcut** (off) set where Setup puts shortcuts; updates keep your choice.
+
+Setup downloads the Node.js the release was built with from nodejs.org (checked against its SHA-256), adds the shortcuts and an Installed apps entry, adds Sprint Desk's tools to Claude Code when the `claude` CLI is installed for Windows, and opens the page. **More options** sets the port, a folder to bring settings and data over from (an earlier source checkout), and whether to add the Claude Code tools.
 
 | | When I sign in, Console | Windows service, IIS |
 | --- | --- | --- |
@@ -58,7 +60,7 @@ The server's log is in `logs` in the data folder; Setup's own logs are in `%TEMP
 
 To change how it runs (from a console window to IIS, say), run Setup again and choose **Advanced**, or **Modify** under Settings > Apps > Installed apps. Uninstall from either; settings and data stay unless you tick **Also delete settings and data**.
 
-Without the window: `Sprint-Desk-Setup.exe /quiet /mode=signin|service|iis|console [/port=5179] [/no-mcp]`, and `Sprint-Desk-Setup.exe /quiet /uninstall [/delete-data]`.
+Without the window: `Sprint-Desk-Setup.exe /quiet /mode=signin|service|iis|console [/port=5179] [/no-mcp] [/shortcuts=start,desktop|none]`, and `Sprint-Desk-Setup.exe /quiet /uninstall [/delete-data]`.
 
 ### macOS and Linux
 

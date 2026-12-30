@@ -27,6 +27,9 @@ namespace SprintDesk.Setup
         public string ImportFrom;
         /// <summary>Add Sprint Desk's tools to Claude Code.</summary>
         public bool Mcp = true;
+        /// <summary>Shortcuts: in the Start menu (always for a console window, which starts from there) and on the desktop.</summary>
+        public bool StartMenu = true;
+        public bool Desktop;
         public bool DeleteData;
         /// <summary>A source checkout that `npm run setup` starts at sign-in: its startup entry is turned off, as this replaces it.</summary>
         public string TakeOver;
@@ -52,6 +55,8 @@ namespace SprintDesk.Setup
                 DataDir = same && previous.DataDir != null ? previous.DataDir : Layout.Data(scope),
                 Port = previous != null && previous.Mode != Mode.Iis ? previous.Port : Layout.DefaultPort,
                 Mcp = previous?.Mcp ?? true,
+                StartMenu = previous?.StartMenu ?? true,
+                Desktop = previous?.Desktop ?? false,
             };
         }
 
@@ -70,6 +75,8 @@ namespace SprintDesk.Setup
             ["setupExe"] = SetupExe,
             ["previous"] = Previous?.Root,
             ["mcp"] = Mcp,
+            ["startMenu"] = StartMenu,
+            ["desktop"] = Desktop,
         };
 
         public static Plan FromJson(Dictionary<string, object> d)
@@ -90,6 +97,8 @@ namespace SprintDesk.Setup
                 Previous = prev != null ? Installed.Read(prev) : null,
                 // Recorded in install.json; the elevated copy never touches Claude Code (that's this user's).
                 Mcp = Json.Bool(d, "mcp"),
+                StartMenu = Json.Bool(d, "startMenu"),
+                Desktop = Json.Bool(d, "desktop"),
             };
         }
     }
@@ -200,7 +209,7 @@ namespace SprintDesk.Setup
                 Access.LockDataFolder(plan.DataDir, plan.UserSid, WinService.Account);
                 WinService.Start();
             }
-            Entries.AddShortcuts(Scope.Machine, root, plan.Mode, plan.Url);
+            Entries.AddShortcuts(Scope.Machine, root, plan.Mode, plan.Url, plan.StartMenu, plan.Desktop);
             Entries.AddUninstall(Scope.Machine, root, Payload.Version);
         }
 
@@ -253,6 +262,8 @@ namespace SprintDesk.Setup
                 DataDir = data,
                 Version = Payload.Version,
                 Mcp = plan.Mcp,
+                StartMenu = plan.StartMenu,
+                Desktop = plan.Desktop,
                 InstalledAt = plan.Previous != null && Same(plan.Previous.Root, root) ? plan.Previous.InstalledAt : null,
             }.Write(Payload.Node);
         }
@@ -353,7 +364,7 @@ namespace SprintDesk.Setup
             {
                 Entries.RemoveRunAtSignIn();
             }
-            Entries.AddShortcuts(Scope.User, root, plan.Mode, plan.Url);
+            Entries.AddShortcuts(Scope.User, root, plan.Mode, plan.Url, plan.StartMenu, plan.Desktop);
             Entries.AddUninstall(Scope.User, root, Payload.Version);
             if (plan.Mode == Mode.SignIn && plan.Start)
             {

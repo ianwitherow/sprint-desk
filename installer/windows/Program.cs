@@ -15,7 +15,8 @@ namespace SprintDesk.Setup
     ///   (none)            the Setup window: install, update (/update starts at once), /modify, /uninstall;
     ///                     /root=dir for an install somewhere other than its usual folder
     ///   /quiet            no window: /mode=signin|service|iis|console /port=N /root=dir /data=dir /import=dir
-    ///                     /no-mcp /no-start, or /uninstall [/delete-data]. Exit code 0 when it worked.
+    ///                     /no-mcp /no-start /shortcuts=start,desktop|none (default: as before, or the Start
+    ///                     menu only), or /uninstall [/delete-data]. Exit code 0 when it worked.
     ///   /run              the background process started at sign-in (keeps the server running)
     ///   /stop             asks that background process to stop
     ///   /service          the Windows service
@@ -128,6 +129,12 @@ namespace SprintDesk.Setup
                 if (args["port"] != null) plan.Port = int.Parse(args["port"]);
                 plan.ImportFrom = args["import"];
                 if (args.Has("no-mcp")) plan.Mcp = false;
+                if (args.Has("shortcuts"))
+                {
+                    string where = (args["shortcuts"] ?? "").ToLowerInvariant();
+                    plan.StartMenu = where.Contains("start");
+                    plan.Desktop = where.Contains("desktop");
+                }
                 plan.Start = !args.Has("no-start");
                 if (mode != Mode.Iis && plan.Start && (prev == null || prev.Port != plan.Port) && !Installer.PortFree(plan.Port))
                     throw new SetupException($"Port {plan.Port} is in use: choose another with /port=N.");

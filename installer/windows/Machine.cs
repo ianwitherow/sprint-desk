@@ -406,11 +406,21 @@ namespace SprintDesk.Setup
         private static string StartMenu(Scope s) =>
             Environment.GetFolderPath(s == Scope.Machine ? Environment.SpecialFolder.CommonPrograms : Environment.SpecialFolder.Programs);
 
-        /// <summary>Start menu: "Sprint Desk" opens the page; in console mode it starts the server in a window first.</summary>
-        public static void AddShortcuts(Scope scope, string root, Mode mode, string url)
+        /// <summary>The desktop: everyone's for a machine install (the elevated copy may run as another account), else yours.</summary>
+        private static string Desktop(Scope s) =>
+            Environment.GetFolderPath(s == Scope.Machine ? Environment.SpecialFolder.CommonDesktopDirectory : Environment.SpecialFolder.DesktopDirectory);
+
+        /// <summary>
+        /// "Sprint Desk" in the Start menu and/or on the desktop: it opens the page; in console mode it starts the server
+        /// in a window first, so that mode always gets the Start menu one.
+        /// </summary>
+        public static void AddShortcuts(Scope scope, string root, Mode mode, string url, bool startMenu, bool desktop)
         {
             RemoveShortcuts(scope);
             string exe = Path.Combine(root, Layout.ExeName);
+            var places = new List<string>();
+            if (startMenu || mode == Mode.Console) places.Add(StartMenu(scope));
+            if (desktop) places.Add(Desktop(scope));
             if (mode == Mode.Console)
             {
                 string cmd = Path.Combine(root, "Sprint Desk.cmd");
@@ -420,20 +430,21 @@ namespace SprintDesk.Setup
                     $"start \"\" {url}\r\n" +
                     "\"%~dp0node\\node.exe\" \"%~dp0app\\server.js\"\r\n" +
                     "if errorlevel 1 pause\r\n");
-                Link(Path.Combine(StartMenu(scope), "Sprint Desk.lnk"), cmd, exe, "Start Sprint Desk in a console window");
+                foreach (var dir in places) Link(Path.Combine(dir, "Sprint Desk.lnk"), cmd, exe, "Start Sprint Desk in a console window");
             }
             else
             {
-                File.WriteAllText(Path.Combine(StartMenu(scope), "Sprint Desk.url"), $"[InternetShortcut]\r\nURL={url}\r\nIconFile={exe}\r\nIconIndex=0\r\n");
+                foreach (var dir in places) File.WriteAllText(Path.Combine(dir, "Sprint Desk.url"), $"[InternetShortcut]\r\nURL={url}\r\nIconFile={exe}\r\nIconIndex=0\r\n");
             }
         }
 
         public static void RemoveShortcuts(Scope scope)
         {
-            foreach (var name in new[] { "Sprint Desk.url", "Sprint Desk.lnk" })
-            {
-                try { File.Delete(Path.Combine(StartMenu(scope), name)); } catch { }
-            }
+            foreach (var dir in new[] { StartMenu(scope), Desktop(scope) })
+                foreach (var name in new[] { "Sprint Desk.url", "Sprint Desk.lnk" })
+                {
+                    try { File.Delete(Path.Combine(dir, name)); } catch { }
+                }
         }
 
         private static void Link(string file, string target, string icon, string description)

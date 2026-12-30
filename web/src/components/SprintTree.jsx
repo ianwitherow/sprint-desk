@@ -323,7 +323,13 @@ function rowPropsEqual(prev, next) {
   return true;
 }
 
-const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo, adoptMark, onAdoptOver, onAdoptLeave, onAdopt, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration, ready }) {
+// Which half of a row the pointer is over while dragging: the top puts what's dragged above it, the bottom below.
+const halfOf = (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  return e.clientY < r.top + r.height / 2 ? 'before' : 'after';
+};
+
+const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo, adoptMark, onAdoptOver, onAdoptLeave, onAdopt, reorderable, line, lineDepth, onReorderOver, onReorderLeave, onReorderDrop, checked, inside, onSelect, onOpen, onToggle, onCopyBranch, onCheck, onDragRow, iteration, ready }) {
   const { types, me, focusLane, focusInherited, pin, unpin, sessionsIdx, nameStyle } = useApp();
   const { item, depth, hasKids, open, dim } = row;
   const lane = focusLane?.get(item.id);
@@ -344,7 +350,8 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
       onMouseEnter={() => treeHover.enter(item.id)}
       onMouseLeave={treeHover.leave}
       onDragStart={(e) => (onDragRow ? onDragRow(e, item.id) : dragItem(e, item.id, 'tree'))}
-      // While other rows are dragged: dropping here moves them under this row, or under the parent above it that takes them.
+      // While other rows are dragged: dropping here moves them under this row when it takes them, or, on a row beside
+      // them (same parent, same level), above or below it in the Order.
       onDragEnter={adoptTo ? () => onAdoptOver(item.id) : undefined}
       onDragOver={
         adoptTo
@@ -353,10 +360,28 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
               e.dataTransfer.dropEffect = 'move';
               onAdoptOver(item.id);
             }
-          : undefined
+          : reorderable
+            ? (e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                onReorderOver(item.id, halfOf(e));
+              }
+            : undefined
       }
-      onDragLeave={adoptTo ? (e) => !e.currentTarget.contains(e.relatedTarget) && onAdoptLeave(item.id) : undefined}
-      onDrop={adoptTo ? (e) => (e.preventDefault(), onAdoptLeave(item.id), onAdopt(adoptTo)) : undefined}
+      onDragLeave={
+        adoptTo
+          ? (e) => !e.currentTarget.contains(e.relatedTarget) && onAdoptLeave(item.id)
+          : reorderable
+            ? (e) => !e.currentTarget.contains(e.relatedTarget) && onReorderLeave(item.id)
+            : undefined
+      }
+      onDrop={
+        adoptTo
+          ? (e) => (e.preventDefault(), onAdoptLeave(item.id), onAdopt(adoptTo))
+          : reorderable
+            ? (e) => (e.preventDefault(), onReorderLeave(item.id), onReorderDrop(item, halfOf(e)))
+            : undefined
+      }
       /* Shift-click would otherwise select the text between the two rows. */
       onMouseDown={(e) => onCheck && e.shiftKey && e.preventDefault()}
       onClick={(e) => {
@@ -378,6 +403,16 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
     >
       {/* On a layer of its own: on the row, it would replace the row's rise animation, which then replays when it ends. */}
       {flash && <span aria-hidden className="reveal-flash pointer-events-none absolute inset-0 rounded-lg" />}
+      {/* Where a drop changes the Order: a line at the depth of the rows being reordered. */}
+      {line && (
+        <span
+          aria-hidden
+          className={cx('pointer-events-none absolute right-2 z-[2] h-[2px] rounded-full bg-accent', line === 'top' ? '-top-px' : '-bottom-px')}
+          style={{ left: (cols.order ? ORDER_W : 0) + lineDepth * INDENT + 20 }}
+        >
+          <span className="absolute top-1/2 -left-[7px] size-[8px] -translate-y-1/2 rounded-full border-2 border-accent bg-panel" />
+        </span>
+      )}
       {selected && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent" />}
       {familyLane && (
         <Tip content={cover ? `Covered by pinned #${cover.root}` : lane === 'now' ? 'Pinned to Now' : 'Pinned to Next'} side="left">
@@ -627,7 +662,7 @@ function ColumnHeader({ treeTop, onTreeTop, anyFolded, onExpandAll, onCollapseAl
 }
 
 /** ready: readyToClose's map, for the pill on parents with everything under them done. */
-export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow, header, ready }) {
+export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt, reorder, onSelect, onOpen, onToggle, onCopyBranch, hasItems, iteration, hiddenNoun, onReveal, checked, checkedInside, onCheck, onDragRow, header, ready }) {
   const ref = useRef(null);
   const mobile = useIsMobile();
   const hasRows = rows.length > 0;
@@ -653,7 +688,7 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
     hidden: unscheduled ? [] : ['iteration'],
   };
   const lead = cols.order ? ORDER_W : 0;
-  // The row dragged rows are over, when dropping there would move them under it or under a parent above it.
+  // The row dragged rows are over, when dropping there would move them under it.
   const [adoptOver, setAdoptOver] = useState(null);
   // Block body: a returned `false` would be taken as the cleanup and called, crashing the page.
   useEffect(() => {
@@ -666,6 +701,22 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
   const at = goal ? rows.findIndex((r) => r.item.id === goal.id) : -1;
   if (at >= 0) for (let i = at + 1; i < rows.length && rows[i].depth > rows[at].depth; i++) group.add(rows[i].item.id);
   const leave = useCallback((id) => setAdoptOver((cur) => (cur === id ? null : cur)), []);
+  // The row dragged rows are over to change their Order, and which half: { id, where: 'before' | 'after' }.
+  const [reorderOver, setReorderOver] = useState(null);
+  useEffect(() => {
+    if (!reorder) setReorderOver(null);
+  }, [reorder]);
+  const canReorder = reorder ? new Set(rows.filter((r) => reorder.target(r)).map((r) => r.item.id)) : null;
+  // The line goes above that row, or below it, past whatever is open under it.
+  let lineAt = null;
+  const overAt = reorderOver && canReorder?.has(reorderOver.id) ? rows.findIndex((r) => r.item.id === reorderOver.id) : -1;
+  if (overAt >= 0) {
+    let end = overAt;
+    if (reorderOver.where === 'after') while (end + 1 < rows.length && rows[end + 1].depth > rows[overAt].depth && !rows[end + 1].desk === !rows[overAt].desk) end++;
+    lineAt = { id: rows[end].item.id, edge: reorderOver.where === 'before' ? 'top' : 'bottom', depth: rows[overAt].depth };
+  }
+  const overReorder = useCallback((id, where) => setReorderOver((cur) => (cur?.id === id && cur.where === where ? cur : { id, where })), []);
+  const leaveReorder = useCallback((id) => setReorderOver((cur) => (cur?.id === id ? null : cur)), []);
   // The handlers keep their identity, so a row only re-renders when something it shows changes.
   onSelect = useStable(onSelect);
   onOpen = useStable(onOpen);
@@ -674,6 +725,7 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
   onDragRow = useStable(onDragRow);
   onCopyBranch = useStable(onCopyBranch);
   const onAdopt = useStable(adopt?.drop);
+  const onReorder = useStable(reorder?.drop);
   useEffect(() => {
     ref.current?.querySelector(`[data-id="${selectedId}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selectedId, hasRows, loading]);
@@ -734,6 +786,12 @@ export function SprintTree({ rows, ordered, loading, selectedId, flashId, adopt,
           onAdoptOver={setAdoptOver}
           onAdoptLeave={leave}
           onAdopt={onAdopt}
+          reorderable={!!canReorder?.has(row.item.id)}
+          line={lineAt?.id === row.item.id ? lineAt.edge : null}
+          lineDepth={lineAt?.id === row.item.id ? lineAt.depth : 0}
+          onReorderOver={overReorder}
+          onReorderLeave={leaveReorder}
+          onReorderDrop={onReorder}
           checked={!!checked?.has(row.item.id)}
           inside={checkedInside?.get(row.item.id) || 0}
           onCheck={onCheck}

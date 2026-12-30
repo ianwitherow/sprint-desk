@@ -154,7 +154,7 @@ function When({ at, full }) {
   );
 }
 
-/** An item's work reaching a tracked branch (Settings > Branches): merged to a base branch, or in production. */
+/** An item's work reaching a tracked branch (Settings > Developer): merged to a base branch, or in production. */
 function StageRow({ event: e, full }) {
   const { me } = useApp();
   const branches = e.branches || [];

@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGroup, MotionConfig, motion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
-import { toast } from 'sonner';
 import { ArrowRight, Check, ChevronDown, CircleCheck, ChevronUp, ChevronsDownUp, ChevronsUpDown, ClockPlus, Columns2, Columns3, Eye, EyeOff, History, Hourglass, Pause, Pin, PinOff, Play, Square, X } from 'lucide-react';
 import { useCan, useChangeState, useFeed, usePushes, useWorklog } from '../lib/api.js';
 import { STREAM_KIND, StreamChips, UpdateRow, WorkRow, useStreamKinds, workStream } from './Activity.jsx';
@@ -474,6 +473,8 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
     const t = setTimeout(() => setAnnounce(null), 2400);
     return () => clearTimeout(t);
   }, [added]);
+  // The pointer on that card's strip keeps it out, so it doesn't slide away from under a click.
+  const [held, setHeld] = useState(null);
   const [peek, setPeek] = useState(false);
   const [swapping, setSwapping] = useState(false);
   // A card that becomes the main one after the first render morphs in from elsewhere, so its content brightens in.
@@ -484,7 +485,7 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
   const [primary, ...rest] = items;
   const behind = rest.slice(0, 2);
   const open = choosing && items.length > 1;
-  const shown = peek ? null : behind.find((i) => i.id === announce);
+  const shown = peek ? null : behind.find((i) => i.id === announce || i.id === held);
   // Hovering fans every card behind out, one strip each, so any of them can be picked directly.
   const fan = behind.length * REVEAL;
 
@@ -627,6 +628,23 @@ function NowStack({ items, renderCard, weekTotals, groupFor, onChoose, onToNext,
               })}
             </div>
           )}
+          {/* The card slid out to show where it went is a click target too: clicking it makes it the focus. It sits below
+              the stack's own target, which covers only the stack's edge. */}
+          {shown &&
+            (() => {
+              const k = behind.indexOf(shown);
+              return (
+                <button
+                  type="button"
+                  onClick={() => (setHeld(null), swapTo(shown.id))}
+                  onMouseEnter={() => setHeld(shown.id)}
+                  onMouseLeave={() => setHeld(null)}
+                  aria-label={`Switch focus to #${shown.id} ${shown.title}`}
+                  className="absolute z-30 cursor-pointer rounded-b-3xl outline-none"
+                  style={{ left: (k + 1) * SHIFT, right: -(k + 1) * SHIFT, bottom: (behind.length - k - 1) * PEEK - REVEAL, height: REVEAL + PEEK }}
+                />
+              );
+            })()}
           {behind.map((item, k) => {
             const out = peek || shown?.id === item.id;
             const lift = peek ? (k + 1) * REVEAL : REVEAL;
@@ -880,6 +898,9 @@ function DropZone({ onDrop, label, hint, active, accept = () => true, radius = '
       }}
     >
       {children}
+      {/* The outline and hint sit outside the box, and Now's stacked cards stick out past its right edge: while something
+          is dragged, this takes a drop anywhere they show, which would otherwise fall on the page and do nothing. */}
+      {active && <div aria-hidden className="absolute -inset-1.5 -top-3 -right-5 z-20" />}
       {active && !over && hint && (
         <span className="pointer-events-none absolute -top-3 right-4 z-10 rounded-full border border-accent-text/30 bg-raised px-2.5 py-0.5 text-[11.5px] font-medium text-accent-text shadow-card">
           {hint}
@@ -1289,13 +1310,18 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
       setDragging(null);
       setReorderBefore(undefined);
     };
+    // No mouse moves reach the page during a drag, so one means it's over: a drag whose row went away mid-way (and so
+    // never sends dragend) can't leave the drop zones up, and their catch layer blocking clicks.
+    const moved = () => setDragging((d) => (d ? null : d));
     document.addEventListener('dragstart', start);
     document.addEventListener('dragend', stop);
     document.addEventListener('drop', stop);
+    document.addEventListener('mousemove', moved);
     return () => {
       document.removeEventListener('dragstart', start);
       document.removeEventListener('dragend', stop);
       document.removeEventListener('drop', stop);
+      document.removeEventListener('mousemove', moved);
     };
   }, []);
   // Reordering Next: the row the dragged item will land before (null = the end, undefined = not reordering).
@@ -1411,12 +1437,6 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
           <section>
             <div className="mb-3 flex items-baseline gap-2 whitespace-nowrap">
               <h2 className="truncate font-display text-[24px] font-medium text-ink max-md:text-[21px]">Next</h2>
-              {upNext.length > NEXT_SHORT && (
-                <button type="button" aria-expanded={nextAll} onClick={() => setNextAll((v) => (save('focusNextAll', !v), !v))} className="ml-auto inline-flex items-baseline gap-1 text-[12.5px] font-medium text-ink-3 hover:text-ink">
-                  {nextAll ? <ChevronsDownUp size={14} className="self-center" /> : <ChevronsUpDown size={14} className="self-center" />}
-                  {nextAll ? `Show ${NEXT_SHORT}` : `Show all ${upNext.length}`}
-                </button>
-              )}
             </div>
             <DropZone onDrop={(id) => pin(id, 'next')} accept={(e) => !isDragFrom(e, 'next')} active={!!dragging && dragging !== 'next'} hint="Drop here to add to Next" label="Drop to add to Next" radius="rounded-2xl">
             {upNext.length ? (
@@ -1463,6 +1483,20 @@ export function FocusView({ items, iteration, focus, lookupItem, weekTotals, wee
                   </li>
                   </ItemContextMenu>
                 ))}
+                {/* Under the last one shown, where the eye ends up, as lists elsewhere put it. */}
+                {upNext.length > NEXT_SHORT && (
+                  <li>
+                    <button
+                      type="button"
+                      aria-expanded={nextAll}
+                      onClick={() => setNextAll((v) => (save('focusNextAll', !v), !v))}
+                      className="flex w-full items-center gap-4 px-5 py-2.5 text-left text-[12.5px] font-medium text-ink-3 transition-colors hover:bg-hover hover:text-ink max-md:gap-3 max-md:px-3.5"
+                    >
+                      <span className="flex w-6 shrink-0 justify-center max-md:w-4">{nextAll ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</span>
+                      {nextAll ? 'Show fewer' : `Show ${upNext.length - NEXT_SHORT} more`}
+                    </button>
+                  </li>
+                )}
               </ol>
             ) : (
               <div className="flex items-center gap-3 rounded-2xl border border-dashed border-line-strong px-5 py-4 text-[13px] text-ink-3">

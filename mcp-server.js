@@ -392,7 +392,7 @@ server.registerTool(
   'find_work',
   {
     description:
-      `Search work items by title in the user's team's areas (any sprint, any state except Removed; falls back to description words, then to the whole project). Returns the topmost matches ("roots") and every match with its parent path. Use it to resolve a feature or form name to work item ids.`,
+      `Search work items by title in the user's team's areas (any sprint, any state except Removed; falls back to description words, then to the whole project). Returns the topmost matches ("roots") and every match with its parent path. Use it to resolve a feature or topic name to work item ids.`,
     inputSchema: {
       query: z.string().describe('Text to look for, e.g. "checkout page", or a work item id'),
       top: z.number().int().optional().describe('Max matches (default 60)'),
@@ -507,7 +507,7 @@ server.registerTool(
   'work_status',
   {
     description:
-      'Status report for a feature, form, epic, or any work item and everything under it, across all sprints: progress, outstanding items (tree with state, owner, sprint, remaining hours), open items by person, recently finished items, linked pull requests and branches, Google Drive files still needing a copy, and recent discussion. Pass an id, or a query like "checkout page" to resolve the topmost matching Feature/Epic.',
+      'Status report for a feature, epic, or any work item and everything under it, across all sprints: progress, outstanding items (tree with state, owner, sprint, remaining hours), open items by person, recently finished items, linked pull requests and branches, Google Drive files still needing a copy, and recent discussion. Pass an id, or a query like "checkout page" to resolve the topmost matching Feature/Epic.',
     inputSchema: {
       id: z.number().int().optional().describe('Work item id of the feature/epic/story to report on'),
       query: z.string().optional().describe('Name to search for when the id is not known, e.g. "checkout page"'),

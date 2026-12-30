@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Pencil } from 'lucide-react';
 import { useSetText } from '../lib/api.js';
+import { useImagePaste } from '../lib/imagePaste.js';
 import { losesStyling, toHtml, toMarkdown } from '../lib/markdown.js';
 import { record } from '../lib/undo.js';
 import { copyText, cx, sanitize } from '../lib/util.js';
@@ -117,7 +118,10 @@ export function DescriptionEditor({ item, onDone }) {
     if (!preview) fit(ref.current, max);
   }, [preview, max]);
   const changed = draft.trim() !== initial.trim();
+  // Pictures on their way up to Azure DevOps; saving waits for them.
+  const [uploading, imageProps] = useImagePaste(ref, setDraft, (el) => fit(el, max));
   const save = () => {
+    if (uploading) return;
     if (!changed) return onDone();
     const value = markdown ? draft.trim() : draft.trim() ? toHtml(draft.trim()) : '';
     setText.mutateAsync({ id: item.id, description: value, format: base.format, rev: base.rev }).then(
@@ -185,18 +189,19 @@ export function DescriptionEditor({ item, onDone }) {
               setDraft(e.target.value);
               fit(e.target, max);
             }}
+            {...imageProps}
             className="block min-h-[120px] w-full resize-y bg-transparent px-3 py-2.5 text-[13.5px] leading-relaxed text-ink outline-none placeholder:text-ink-3 placeholder:opacity-70"
           />
         )}
       </div>
       <div className="mt-2 flex items-center gap-2">
         <span className={cx('mr-auto text-[11.5px]', !markdown && losesStyling(base.description) ? 'text-warn' : 'text-ink-3')}>
-          {!markdown && losesStyling(base.description) ? 'Saving drops the colors and fonts set in Azure DevOps' : 'Ctrl+Enter to save'}
+          {uploading ? 'Uploading...' : !markdown && losesStyling(base.description) ? 'Saving drops the colors and fonts set in Azure DevOps' : 'Ctrl+Enter to save'}
         </span>
         <Button size="sm" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button size="sm" variant="primary" disabled={setText.isPending} onClick={save}>
+        <Button size="sm" variant="primary" disabled={setText.isPending || uploading > 0} onClick={save}>
           Save
         </Button>
       </div>

@@ -3,7 +3,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, Eye, EyeOff, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, ListTree, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useAttach, useStages, useWorkItem } from '../lib/api.js';
-import { branchName, copyText, cx, displayName, fmtSize, load, sanitize, save, timeAgo } from '../lib/util.js';
+import { branchName, copyText, cx, displayName, fmtSize, load, pastedFiles, sanitize, save, timeAgo } from '../lib/util.js';
+import { useStable } from '../lib/stable.js';
 import { openInNewTab, opensItem } from '../lib/newTab.js';
 import { isDone } from '../lib/workitems.js';
 import { Avatar, Button, CopyId, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
@@ -237,6 +238,23 @@ function Attachments({ item }) {
   const { readOnly } = useApp();
   const [busy, upload] = useUpload(item.id, {});
   const [over, drop] = useDropTarget(upload, !!busy || readOnly);
+  const ref = useRef(null);
+  // Pasting a file (a screenshot, say) on the card attaches it, unless it goes into a text field: the description
+  // takes a pasted picture itself. Only on the card, or with nothing focused, so a paste elsewhere on the page doesn't
+  // upload to this item.
+  const onPaste = useStable((e) => {
+    const t = e.target;
+    if (readOnly || t.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    if (t !== document.body && !ref.current?.closest('aside')?.contains(t)) return;
+    const files = pastedFiles(e);
+    if (!files.length) return;
+    e.preventDefault();
+    files.forEach(upload);
+  });
+  useEffect(() => {
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, [onPaste]);
   const others = item.attachments.filter((a) => !a.driveFileId);
   const files = others.map(attachmentFile);
   // A read-only token can't attach: the files there are, or nothing.
@@ -261,6 +279,7 @@ function Attachments({ item }) {
       )}
       {!readOnly && (
       <div
+        ref={ref}
         {...drop}
         className={cx(
           'flex items-center justify-center gap-3 rounded-xl border-[1.5px] border-dashed px-4 py-4 text-[12.5px] transition-colors',
@@ -273,7 +292,7 @@ function Attachments({ item }) {
           </>
         ) : (
           <>
-            <CloudUpload size={16} /> Drop a file to attach it, or
+            <CloudUpload size={16} /> Drop or paste a file to attach it, or
             <FilePickButton onFile={upload}>Choose file</FilePickButton>
           </>
         )}
@@ -287,7 +306,7 @@ function Body({ item, onOpen }) {
   const { config, types, focusLane, focusInherited, pin, unpin, sessionsIdx, dev, readOnly, time } = useApp();
   // The item whose description is being edited (so moving to another item leaves editing).
   const [editingDesc, setEditingDesc] = useState(null);
-  // How far its work has gone (Settings > Branches), for the pill by its number and the pull requests' chips.
+  // How far its work has gone (Settings > Developer), for the pill by its number and the pull requests' chips.
   const stages = useStages(dev && tracksStages(config) ? [item.id] : []).data?.[item.id];
   const [hideDoneKids, setHideDoneKids] = useState(() => load('childrenHideDone', false));
   const doneKids = item.children.filter((c) => isDone(types, c)).length;
@@ -481,7 +500,7 @@ function Body({ item, onOpen }) {
         )}
       </div>
 
-      {/* Notes, branches and the work log are developer features (Settings > Extras). */}
+      {/* Notes, branches and the work log are developer features (Settings > Developer). */}
       {dev && <ItemWork item={item} />}
 
       {dev && item.prIds?.length > 0 && (

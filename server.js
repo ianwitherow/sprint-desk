@@ -193,7 +193,7 @@ async function rowMeta(key, meta) {
   return timesheet.itemMeta(s);
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'baseBranches', 'productionBranches', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverTeams', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures', 'timeTracking', 'updateChecks', 'reminders'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'baseBranches', 'productionBranches', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverOff', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures', 'timeTracking', 'updateChecks', 'reminders'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /** When to next ask whether a timer is still running (Settings > Time tracking). */
@@ -1094,8 +1094,10 @@ const routes = [
       const me = await a.me();
       const inRange = (at) => at && at >= since;
       const events = [];
+      // Pushes and Claude sessions are developer features: off, the check-in offers only the item's own updates.
+      const dev = cfg.devFeatures !== false;
       const [pushes, updates] = await Promise.all([
-        cfg.defaultRepo ? a.pushes(cfg.defaultRepo, 60).catch(() => null) : null,
+        dev && cfg.defaultRepo ? a.pushes(cfg.defaultRepo, 60).catch(() => null) : null,
         a.request(`/${a.proj}/_apis/wit/workItems/${id}/updates?$top=200&api-version=7.1`).catch(() => null),
       ]);
       for (const p of pushes?.pushes || []) {
@@ -1106,7 +1108,7 @@ const routes = [
       const changedAt = (u) => u.fields?.["System.ChangedDate"]?.newValue;
       const mine = (updates?.value || []).filter((u) => u.revisedBy?.id === me.id && inRange(changedAt(u)));
       if (mine.length) events.push({ kind: "ado", at: changedAt(mine[mine.length - 1]), label: "Updated it in Azure DevOps" });
-      for (const s of listSessions()) {
+      for (const s of dev ? listSessions() : []) {
         if (!s.items?.some((i) => i.id === id)) continue;
         const at = s.lastActivity || s.lastSeen;
         if (inRange(at)) events.push({ kind: "claude", at, label: `Claude session: ${s.note || s.title || "untitled"}` });
@@ -1281,6 +1283,15 @@ const routes = [
     },
   ],
   [
+    // Open items of the given types in the team's area: the parents a new item can go under.
+    "GET",
+    /^\/api\/open-items$/,
+    (req, url) => {
+      const types = (url.searchParams.get("types") || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 10);
+      return types.length ? ado().openOfTypes(url.searchParams.get("team"), types) : [];
+    },
+  ],
+  [
     "GET",
     /^\/api\/search$/,
     (req, url) => {
@@ -1335,7 +1346,7 @@ const routes = [
   // What can go directly under each work item type in the team's backlog (for Add child).
   ["GET", /^\/api\/child-types$/, async (req, url) => ado().childTypes(url.searchParams.get("team") || loadConfig().team)],
   [
-    // Creates a work item under an existing parent, in a sprint (by path) or the team's backlog.
+    // Creates a work item, under an existing parent or on its own, in a sprint (by path) or the team's backlog.
     "POST",
     /^\/api\/workitems$/,
     async (req) => {
@@ -1344,12 +1355,17 @@ const routes = [
       const a = ado();
       const t = b.team || c.team;
       const title = String(b.title || "").trim().slice(0, 255);
-      const parentId = Number(b.parentId);
+      const parentId = Number(b.parentId) || null;
       if (!title) throw new AdoError(400, "A title is required");
-      const [parent] = await a.summaries([parentId]);
-      if (!parent) throw new AdoError(404, `Parent #${parentId} was not found`);
-      const problem = await a.childTypeProblem(t, parent.type, b.type);
-      if (problem) throw new AdoError(400, problem);
+      let parent = null;
+      if (parentId) {
+        [parent] = await a.summaries([parentId]);
+        if (!parent) throw new AdoError(404, `Parent #${parentId} was not found`);
+        const problem = await a.childTypeProblem(t, parent.type, b.type);
+        if (problem) throw new AdoError(400, problem);
+      } else if (!(await a.backlogTypes(t)).includes(b.type)) {
+        throw new AdoError(400, `${b.type} isn't on ${t}'s backlog`);
+      }
       const ts = await a.teamSettings(t);
       const iterationPath = b.iteration === "backlog" || !b.iteration ? ts.backlogIteration : String(b.iteration);
       const fields = {};
@@ -1366,7 +1382,7 @@ const routes = [
         title,
         description: b.description ? String(b.description).slice(0, 20000) : undefined,
         parentId,
-        areaPath: parent.areaPath || ts.defaultArea,
+        areaPath: parent?.areaPath || ts.defaultArea,
         iterationPath,
         assignedTo: me?.uniqueName,
         fields,
@@ -1418,6 +1434,26 @@ const routes = [
       const { to, team } = await json(req);
       if (to !== null && !Number.isInteger(to)) throw new AdoError(400, "to must be a work item id, or null to take it out from under its parent");
       return ado().setParent(Number(m[1]), to, typeof team === "string" ? team : "");
+    },
+  ],
+  [
+    "POST",
+    /^\/api\/workitems\/reorder$/,
+    async (req) => {
+      const { ids, previousId = 0, nextId = 0, parentId = 0, iteration, iterationPath, team } = await json(req);
+      const id = (v) => Number.isInteger(v) && v >= 0;
+      if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every((v) => id(v) && v > 0)) throw new AdoError(400, "ids must be 1 to 200 work item ids");
+      if (![previousId, nextId, parentId].every(id)) throw new AdoError(400, "previousId, nextId and parentId must be work item ids, or 0");
+      // A sprint's own order, or the team backlog's (the Backlog and Everything views).
+      const sprint = typeof iteration === "string" && iteration && iteration !== "backlog" && iteration !== "everything";
+      return ado().reorder(typeof team === "string" ? team : "", {
+        ids,
+        previousId,
+        nextId,
+        parentId,
+        iterationId: sprint ? iteration : null,
+        iterationPath: sprint && typeof iterationPath === "string" ? iterationPath : null,
+      });
     },
   ],
   [
@@ -1495,6 +1531,20 @@ const routes = [
       if (typeof state !== "string" || !state.trim())
         throw new AdoError(400, "state is required");
       return ado().setState(Number(m[1]), state.trim());
+    },
+  ],
+  [
+    // A picture for a description: stored in the project's attachments, not linked to an item, as Azure DevOps does
+    // with an image pasted into its editor. The description then points at it.
+    "POST",
+    /^\/api\/workitems\/upload$/,
+    async (req, url) => {
+      const fileName = url.searchParams.get("fileName");
+      if (!fileName) throw new AdoError(400, "fileName is required");
+      const buf = await readBody(req, MAX_UPLOAD);
+      if (!buf.length) throw new AdoError(400, "Empty file");
+      const up = await ado().uploadFile(fileName, buf);
+      return { url: up.url, name: fileName };
     },
   ],
   [

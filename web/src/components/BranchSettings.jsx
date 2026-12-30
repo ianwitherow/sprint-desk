@@ -366,7 +366,7 @@ export function BranchSettings({ config, sampleItems = [], onDirty }) {
                   aria-label={`Rule ${i + 1} pattern`}
                   value={r.pattern}
                   onChange={(e) => setRule(i, { pattern: e.target.value })}
-                  placeholder="Form\s*(\d+)"
+                  placeholder="\b(Checkout|Billing)\b"
                   spellCheck={false}
                   title={ok ? undefined : 'Not a valid regular expression'}
                   className={cx(inputCls, 'flex-[3]', ok ? 'border-line-strong' : 'border-danger')}
@@ -376,7 +376,7 @@ export function BranchSettings({ config, sampleItems = [], onDirty }) {
                   aria-label={`Rule ${i + 1} folder`}
                   value={r.folder}
                   onChange={(e) => setRule(i, { folder: e.target.value })}
-                  placeholder="Form$1"
+                  placeholder="$1"
                   spellCheck={false}
                   className={cx(inputCls, 'flex-[2] border-line-strong')}
                 />

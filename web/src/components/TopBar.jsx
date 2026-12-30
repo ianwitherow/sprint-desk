@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { CalendarDays, Ellipsis, Inbox, Layers, Lock, Moon, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
+import { CalendarDays, Ellipsis, Inbox, Layers, Lock, Moon, Plus, Rocket, Search, Settings, Sun, Users } from 'lucide-react';
 import { useIsMobile } from '../lib/media.js';
 import { cx, fmtDate, sprintRels } from '../lib/util.js';
 import { IconButton, Tip, Truncate } from './ui.jsx';
@@ -28,7 +28,7 @@ export function Brand({ onClick, compact, narrow }) {
   );
 }
 
-export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, dark, onTheme, onSettings, updateDot, onHome, readOnly, onReadOnly, timerPill, personPicker, onReleaseNote, viewToggle, feedButton, dropZones }) {
+export function TopBar({ teams, team, onTeam, iterations, iterationId, onIteration, onPalette, onNewItem, dark, onTheme, onSettings, updateDot, onHome, readOnly, onReadOnly, timerPill, personPicker, onReleaseNote, viewToggle, feedButton, dropZones }) {
   const mobile = useIsMobile();
   const dated = iterations.filter((i) => i.startDate);
   const undated = iterations.filter((i) => !i.startDate && i.timeFrame !== 'backlog' && i.timeFrame !== 'everything');
@@ -125,6 +125,11 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
             {sprintPicker}
           </span>
           {timerPill}
+          {onNewItem && (
+            <IconButton label="New work item" onClick={onNewItem}>
+              <Plus size={18} />
+            </IconButton>
+          )}
           <IconButton label="Search" onClick={onPalette}>
             <Search size={18} />
           </IconButton>
@@ -174,6 +179,18 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
         <kbd className="-ml-1.5 hidden min-[1560px]:inline">K</kbd>
       </button>
       </Tip>
+      {onNewItem && (
+        <Tip content="New work item (C)" icon>
+          <button
+            type="button"
+            onClick={onNewItem}
+            aria-label="New work item (C)"
+            className="-ml-1.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-raised/70 text-ink-3 transition-colors hover:border-line-strong hover:text-ink-2"
+          >
+            <Plus size={16} />
+          </button>
+        </Tip>
+      )}
       {viewToggle}
       {feedButton}
       {onReleaseNote && (

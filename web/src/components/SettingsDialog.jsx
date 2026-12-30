@@ -1,7 +1,7 @@
 import { ScopeNote, SettingsNav } from './ScopeNote.jsx';
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Bell, Check, Code, Rocket, Search, Sparkles, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleMinus, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, GitBranch, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X, Zap } from 'lucide-react';
+import { Bell, Check, Code, Rocket, Search, Sparkles, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleMinus, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X, Zap } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, useCan, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
@@ -27,7 +27,7 @@ const TABS = [
   { id: 'board', label: 'Board', icon: Columns3 },
   { id: 'workflow', label: 'Workflow', icon: Workflow },
   { id: 'automations', label: 'Automations', icon: Zap },
-  { id: 'branches', label: 'Branches', icon: GitBranch },
+  { id: 'branches', label: 'Developer', icon: Code },
   { id: 'time', label: 'Time tracking', icon: Timer },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'connection', label: 'Azure DevOps', icon: KeyRound },
@@ -80,7 +80,7 @@ const SEARCH = [
   { tab: 'connection', label: 'Token scopes', words: 'permissions scope' },
   { tab: 'connection', label: 'Organization and project', words: 'org project' },
   { tab: 'connection', label: 'Types and states', words: 'reload refresh process work item types states fields new state missing' },
-  { tab: 'extras', label: 'Developer features', words: 'developer code branches work log pushes repos' },
+  { tab: 'branches', label: 'Developer features', words: 'developer code branches work log pushes repos claude sessions pull requests' },
   { tab: 'extras', label: 'Production release notes', words: 'release rocket' },
   { tab: 'extras', label: 'Project name in notes', words: 'release' },
   { tab: 'data', label: 'Export', words: 'backup download' },
@@ -266,8 +266,8 @@ function MyTeam({ config, team, sprintPeople, open }) {
     staleTime: 30 * 60 * 1000,
   }).data || [];
   const people = config.people || [];
-  const carryTeams = config.carryOverTeams || [];
-  const carryOn = carryTeams.includes(team);
+  const carryOff = config.carryOverOff || [];
+  const carryOn = !carryOff.includes(team);
   const taken = new Set([config.me?.id, ...people.map((p) => p.id)]);
   const add = (p) => save.mutate({ people: [...people, { id: p.id, displayName: p.displayName, uniqueName: p.uniqueName || '' }] });
   const remove = (id) => {
@@ -348,12 +348,12 @@ function MyTeam({ config, team, sprintPeople, open }) {
           <input
             type="checkbox"
             checked={carryOn}
-            onChange={(e) => save.mutate({ carryOverTeams: e.target.checked ? [...carryTeams, team] : carryTeams.filter((t) => t !== team) })}
+            onChange={(e) => save.mutate({ carryOverOff: e.target.checked ? carryOff.filter((t) => t !== team) : [...carryOff, team] })}
             className="mt-0.5 accent-[var(--accent)]"
           />
           <span>
             <span className="block text-ink-2">Offer to carry over unfinished work</span>
-            <span className="mt-0.5 block text-[12px] text-ink-3">When a {team} sprint ends.</span>
+            <span className="mt-0.5 block text-[12px] text-ink-3">When a {team} sprint ends, for whoever is picked at the top.</span>
           </span>
         </label>
       )}
@@ -372,8 +372,8 @@ const CHECK_IN_OPTIONS = [
 
 /** Optional features, off until turned on. A draft until Save. */
 function ExtrasSettings({ config, onDirty }) {
-  const { release, code } = useCan();
-  const pick = (c) => ({ devFeatures: c.devFeatures !== false, releaseNotes: !!c.releaseNotes, releaseNoteProject: c.releaseNoteProject || '' });
+  const { release } = useCan();
+  const pick = (c) => ({ releaseNotes: !!c.releaseNotes, releaseNoteProject: c.releaseNoteProject || '' });
   const [saved, setSaved] = useState(() => pick(config));
   const [x, setX] = useState(saved);
   const latest = useRef(x);
@@ -401,23 +401,6 @@ function ExtrasSettings({ config, onDirty }) {
     <div className="space-y-4 text-[13px]">
       <p className="text-ink-3">Optional features. Turn on what you use.</p>
       <section className="rounded-xl border border-line px-4 py-3.5">
-        <label className="flex cursor-pointer items-start gap-3">
-          <input type="checkbox" checked={x.devFeatures} onChange={(e) => setX({ ...x, devFeatures: e.target.checked })} className="mt-1 accent-[var(--accent)]" />
-          <span>
-            <span className="flex items-center gap-1.5 font-medium text-ink">
-              <Code size={14} className="text-ink-3" /> Developer features
-            </span>
-            <span className="mt-0.5 block text-ink-3">Branches and a work log on cards, and pushes from your repositories.</span>
-          </span>
-        </label>
-        {x.devFeatures && !code && (
-          <ScopeNote scope="code" className="mt-2 pl-7">
-            Pushes need the Code (Read) scope on your token.
-          </ScopeNote>
-        )}
-      </section>
-
-      <section className="rounded-xl border border-line px-4 py-3.5">
         <label className={cx('flex items-start gap-3', release ? 'cursor-pointer' : 'opacity-55')}>
           <input type="checkbox" disabled={!release} checked={x.releaseNotes && release} onChange={(e) => setX({ ...x, releaseNotes: e.target.checked })} className="mt-1 accent-[var(--accent)]" />
           <span>
@@ -441,6 +424,32 @@ function ExtrasSettings({ config, onDirty }) {
           />
         </label>
       </section>
+    </div>
+  );
+}
+
+/**
+ * Developer features, saved at once: off for people who plan and assign work but don't write code. The rest of the tab
+ * goes with it, as do branches, pull requests, the work log, Claude sessions and pushes elsewhere. Nothing is deleted.
+ */
+function DevSwitch({ config }) {
+  const saveConfig = useSaveConfig();
+  const { code } = useCan();
+  const on = config.devFeatures !== false;
+  return (
+    <div className={cx('text-[13px]', on && 'mb-5 border-b border-line pb-5')}>
+      <label className="flex cursor-pointer items-start gap-3">
+        <input type="checkbox" checked={on} onChange={(e) => saveConfig.mutate({ devFeatures: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" />
+        <span>
+          <span className="text-ink-2">Developer features</span>
+          <span className="block text-[12px] text-ink-3">Branches, pull requests, the work log and Claude sessions on cards, and your repositories' pushes.</span>
+        </span>
+      </label>
+      {on && !code && (
+        <ScopeNote scope="code" className="mt-2 pl-7">
+          Pushes need the Code (Read) scope on your token.
+        </ScopeNote>
+      )}
     </div>
   );
 }
@@ -748,14 +757,11 @@ function UnsavedDialog({ open, section, onCancel, onDiscard, onSave }) {
 export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat, team, sprintPeople = [], sampleItems = [], startTab = null }) {
   const [tab, setTab] = useState(() => load('settingsTab', 'appearance'));
   const { dev, readOnly, time } = useCan();
-  // Opened at a tab (the top bar's Read only marker), or off a tab that's gone (Branch names, without developer features).
+  // Opened at a tab (the top bar's Read only marker).
   useEffect(() => {
     if (open && startTab) setTab(startTab);
   }, [open, startTab]);
-  useEffect(() => {
-    if (!dev && tab === 'branches') setTab('extras');
-  }, [dev, tab]);
-  const tabs = TABS.filter((t) => dev || t.id !== 'branches');
+  const tabs = TABS;
   const [texturesOpen, setTexturesOpen] = useState(false);
   const customTextures = useTextures().data || [];
   const { remove: removeTexture, restore: restoreTexture } = useTextureActions();
@@ -802,8 +808,8 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
   }, [dirty]);
   const tabLabel = TABS.find((t) => t.id === tab)?.label;
   const [query, setQuery] = useState('');
-  // With time tracking off, its tab holds only the switch, and the timer automations are hidden.
-  const results = searchSettings(query).filter((r) => (dev || r.tab !== 'branches') && (time || (r.tab === 'time' ? r.label === 'Track time' : !/timer/.test(r.find || r.label))));
+  // With developer features or time tracking off, its tab holds only the switch (and the timer automations are hidden).
+  const results = searchSettings(query).filter((r) => (dev || r.tab !== 'branches' || r.label === 'Developer features') && (time || (r.tab === 'time' ? r.label === 'Track time' : !/timer/.test(r.find || r.label))));
   const [shown, setShown] = useState(null);
   const searchRef = useRef(null);
   const paneRef = useRef(null);
@@ -1047,7 +1053,8 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
                 ))}
               {tab === 'branches' && (
                 <>
-          <BranchSettings config={config} sampleItems={sampleItems} onDirty={setDirty} />
+                  <DevSwitch config={config} />
+                  {dev && <BranchSettings config={config} sampleItems={sampleItems} onDirty={setDirty} />}
                 </>
               )}
               {tab === 'time' && <TimeSettings config={config} />}

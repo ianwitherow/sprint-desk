@@ -1,6 +1,6 @@
 import { GitMerge, Rocket } from 'lucide-react';
 
-// How far an item's work has gone (Settings > Branches): merged into a base branch, then into production. The server
+// How far an item's work has gone (Settings > Developer): merged into a base branch, then into production. The server
 // works it out by commit (lib/stages.js); this is how it shows.
 
 export const STAGES = {

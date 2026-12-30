@@ -31,6 +31,14 @@ const MIN = 60 * 1000;
 export const useConfig = () => useQuery({ queryKey: ['config'], queryFn: () => api('/api/config'), staleTime: Infinity, retry: false });
 export const useTypes = (enabled) => useQuery({ queryKey: ['types'], queryFn: () => api('/api/types'), staleTime: Infinity, enabled });
 export const useTeams = (enabled) => useQuery({ queryKey: ['teams'], queryFn: () => api('/api/teams'), staleTime: Infinity, enabled });
+/** The open items of these types in the team's area (the parents a new item can go under), newest changes first. */
+export const useOpenItems = (team, types, enabled) =>
+  useQuery({
+    queryKey: ['open-items', team, types],
+    queryFn: () => api(`/api/open-items?team=${encodeURIComponent(team)}&types=${encodeURIComponent(types.join(','))}`),
+    staleTime: 60 * 1000,
+    enabled: !!(enabled && team && types.length),
+  });
 /** What can go directly under each work item type in the team's backlog, as Azure's own + offers (Add child). */
 export const useChildTypes = (team) =>
   useQuery({ queryKey: ['child-types', team], queryFn: () => api(`/api/child-types?team=${encodeURIComponent(team)}`), staleTime: 5 * 60 * 1000, enabled: !!team });
@@ -77,7 +85,8 @@ export const useItemActivity = (id, changed, enabled = true) =>
  * What the saved token can do (lib/capabilities.js), for hiding what needs a scope it lacks. Each flag is false until
  * the answer is in, and true when the token couldn't be checked (as before there was a check). write is true until a
  * check says otherwise, so editing never flickers off; readOnly is its opposite, only once a check has said so.
- * dev: Settings > Extras' developer features (branches, work log, pushes); pushes also needs the Code scope.
+ * dev: Settings > Developer's developer features (branches, pull requests, work log, Claude sessions, pushes); pushes
+ *   also needs the Code scope.
  * time: Settings > Time tracking's Track time (timers, logged hours, the Week page).
  */
 export function useCan() {
@@ -192,6 +201,12 @@ export function useAttach() {
   });
 }
 
+/**
+ * Uploads a picture for a description, the way Azure DevOps keeps one pasted into its editor (in the project's
+ * attachments, not on the item's list). Returns { url } for the image to point at.
+ */
+export const uploadImage = (file) => api(`/api/workitems/upload?fileName=${enc(file.name)}`, { method: 'POST', body: file });
+
 export function attachmentUrl(url, name) {
   return `/api/attachment?url=${enc(url)}${name ? `&name=${enc(name)}` : ''}`;
 }
@@ -266,6 +281,41 @@ export function useSetParent() {
     onError: (_e, _v, ctx) => ctx?.sprints?.forEach(([key, data]) => qc.setQueryData(key, data)),
     onSettled: (_d, _e, { id }) => {
       qc.invalidateQueries({ queryKey: ['workitem'] });
+      qc.invalidateQueries({ queryKey: ['sprint'] });
+      qc.invalidateQueries({ queryKey: ['items'] });
+    },
+  });
+}
+
+/**
+ * Moves items to a new place in Azure DevOps' Order (dragging in the Tree). `guess` ([{ id, order }]) moves them in the
+ * tree right away; Azure DevOps' own numbers replace it when they come back.
+ */
+export function useReorder() {
+  const qc = useQueryClient();
+  // The new Order values on each loaded sprint, and the Order column's numbering re-sorted to match.
+  const apply = (orders) => {
+    const by = new Map(orders.map((o) => [o.id, o.order]));
+    qc.setQueriesData({ queryKey: ['sprint'] }, (old) => {
+      if (!old?.items) return old;
+      const items = old.items.map((i) => (by.has(i.id) ? { ...i, order: by.get(i.id) } : i));
+      if (!old.ordered?.ids?.length) return { ...old, items };
+      const order = new Map(items.map((i) => [i.id, i.order ?? Infinity]));
+      const ids = old.ordered.ids.map((id, n) => [id, n]).sort(([a, x], [b, y]) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity) || x - y).map(([id]) => id);
+      return { ...old, items, ordered: { ...old.ordered, ids } };
+    });
+  };
+  return useMutation({
+    mutationFn: ({ guess, ...body }) => api('/api/workitems/reorder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    onMutate: async ({ guess }) => {
+      await qc.cancelQueries({ queryKey: ['sprint'] });
+      const sprints = qc.getQueriesData({ queryKey: ['sprint'] });
+      if (guess?.length) apply(guess);
+      return { sprints };
+    },
+    onSuccess: (orders) => Array.isArray(orders) && orders.length && apply(orders),
+    onError: (_e, _v, ctx) => ctx?.sprints?.forEach(([key, data]) => qc.setQueryData(key, data)),
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ['sprint'] });
       qc.invalidateQueries({ queryKey: ['items'] });
     },
@@ -650,7 +700,10 @@ export const useItems = (ids) =>
  */
 export function useSaveFocus() {
   const qc = useQueryClient();
+  // The last save still on its way: only it writes the server's answer, so an earlier one can't undo a later one.
+  const last = () => qc.isMutating({ mutationKey: ['focus'] }) === 1;
   return useMutation({
+    mutationKey: ['focus'],
     mutationFn: (lanes) => api('/api/focus', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(lanes) }),
     onMutate: async (lanes) => {
       await qc.cancelQueries({ queryKey: ['focus'] });
@@ -664,8 +717,14 @@ export function useSaveFocus() {
       qc.setQueryData(['focus'], { ...prev, now: keep('now'), next: keep('next') });
       return { prev };
     },
-    onError: (_e, _l, ctx) => ctx?.prev && qc.setQueryData(['focus'], ctx.prev),
-    onSuccess: (data) => qc.setQueryData(['focus'], data),
+    // Put back as it was, and say so: a move that silently snaps back looks like the drop never happened.
+    onError: (e, _l, ctx) => {
+      if (ctx?.prev) qc.setQueryData(['focus'], ctx.prev);
+      toast.error("Couldn't save Now and Next", { description: e.message });
+    },
+    onSuccess: (data) => last() && qc.setQueryData(['focus'], data),
+    // A poll sent while the save was on its way may answer with the old lanes: ask again once the last save is in.
+    onSettled: () => last() && qc.invalidateQueries({ queryKey: ['focus'] }),
   });
 }
 

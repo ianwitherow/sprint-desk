@@ -249,6 +249,25 @@ export function sprintUrl(config, team, iterationPath) {
  * https and localhost, so on a plain http address (sprintdesk.local, a LAN IP) this falls back to the browser's older
  * copy command, which works anywhere as long as it runs from a click or key press.
  */
+/**
+ * The files a paste carries: a screenshot, or files copied in Explorer or Finder. None when it carries text too: Excel
+ * and Word put a picture of what was copied beside the text, and the text is what was meant. A screenshot is always
+ * "image.png", so it gets a dated name, which tells attachments apart.
+ */
+export function pastedFiles(e, only) {
+  const data = e.clipboardData;
+  if (!data || data.getData('text/plain')) return [];
+  const files = [...data.files].filter((f) => !only || only.test(f.type));
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  return files.map((f, i) =>
+    f.name && !/^image\.\w+$/i.test(f.name)
+      ? f
+      : new File([f], `screenshot-${stamp}${files.length > 1 ? `-${i + 1}` : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type }),
+  );
+}
+
 export async function copyText(text, html) {
   if (navigator.clipboard && window.isSecureContext) {
     try {

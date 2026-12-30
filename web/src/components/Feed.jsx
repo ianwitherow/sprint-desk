@@ -631,7 +631,7 @@ const KIND_OPTIONS = [
   ['prReview', 'Pull request reviews', 'Votes on yours, and reviews asked of you', 'code'],
   ['prMerged', 'Your pull requests merged', null, 'code'],
   ['prDeployed', 'Your merged changes deployed', 'Each environment a release pipeline first puts them on', 'release'],
-  ['stage', 'Work reaching tracked branches', 'Settings > Branches', 'stages'],
+  ['stage', 'Work reaching tracked branches', 'Settings > Developer', 'stages'],
   ['own', 'Your own changes', 'Work you create, move, assign or review, or Claude does as you'],
 ];
 

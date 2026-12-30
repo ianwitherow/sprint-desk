@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Activity, CalendarArrowRight, CalendarClock, ChevronsDownUp, CircleCheck, ChevronsUpDown, Columns3, Crosshair, EyeOff, ListTree, Moon, Paperclip, Pin, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
+import { Activity, CalendarArrowRight, CalendarClock, ChevronsDownUp, ChevronsUpDown, CircleCheck, Columns3, Crosshair, EyeOff, ListTree, Moon, Paperclip, Pin, Plus, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
 import { useIsMobile } from './lib/media.js';
 import { useStable } from './lib/stable.js';
-import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems, useCan, useCarryover, useChildTypes, useFeedActions, useSetParent, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes, usePrStatus, useStages } from './lib/api.js';
+import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems, useCan, useCarryover, useChildTypes, useFeedActions, useSetParent, useReorder, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes, usePrStatus, useStages } from './lib/api.js';
 import { tracksStages } from './lib/stages.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
 import { fmtHours, itemKey, useNow, useWeek, useWeekTotals, weekOf } from './lib/time.js';
 import { branchName, copyText, cx, displayName, limitUpcoming, load, nameFormatter, save, sprintRels, workdaysAfter } from './lib/util.js';
-import { TREE_TOPS, childrenMap, inScope, isDone, isFiltering, isMine, readyToClose, sprintStats, visibleRows } from './lib/workitems.js';
+import { TREE_TOPS, childrenMap, inScope, isDone, isFiltering, isMine, readyToClose, sprintStats, treeParentId, visibleRows } from './lib/workitems.js';
 import { SCHEMES, useThemePrefs } from './lib/theme.js';
 import { AppContext, Button, Chip, Empty, IconButton, Skeleton, Tip, escapeUsed } from './components/ui.jsx';
 import { TopBar } from './components/TopBar.jsx';
@@ -45,6 +45,7 @@ import { record } from './lib/undo.js';
 import { DeleteDialog, askDelete, deleteAsking } from './components/DeleteDialog.jsx';
 import { CloseKidsDialog } from './components/CloseKidsDialog.jsx';
 import { TagsDialog, tagsAsking } from './components/TagsDialog.jsx';
+import { NewItemDialog, askNewItem } from './components/NewItem.jsx';
 
 const EMPTY_FOCUS = { now: [], next: [], log: [] };
 // Now holds the focused item plus up to two more; anything past that moves to the top of Next.
@@ -76,9 +77,9 @@ function scopeFrom(key, people, me) {
   const p = key !== 'me' && people.find((x) => x.id === key);
   if (p) {
     const first = displayName(p.displayName).split(' ')[0];
-    return { kind: 'person', person: p, label: `${first}'s work`, hidden: `not assigned to ${first}` };
+    return { kind: 'person', person: p, label: `${first}'s work`, hidden: `not assigned to ${first}`, whose: `${first}'s` };
   }
-  return { kind: 'person', person: me, label: 'Your work', hidden: 'not assigned to you' };
+  return { kind: 'person', person: me, label: 'Your work', hidden: 'not assigned to you', whose: 'your' };
 }
 const NO_FOLDS = new Set();
 // What "View in tree" says it turned off.
@@ -371,7 +372,7 @@ export function App() {
   const marked = useMemo(() => [...items, ...(extraItems || [])], [items, extraItems]);
   const prIds = useMemo(() => (can.dev ? marked.flatMap((i) => i.prIds || []) : []), [marked, can.dev]);
   const prStatus = usePrStatus(prIds).data;
-  // How far their work has gone, when branches are tracked (Settings > Branches): every item, as work can reach a
+  // How far their work has gone, when branches are tracked (Settings > Developer): every item, as work can reach a
   // branch by commit without a pull request.
   const stages = useStages(can.dev && tracksStages(config) ? marked.map((i) => i.id).slice(0, 400) : []).data;
   // The Tree's Desk chip: Now and Next lead the tree, each with what's under it, and leave the tree below. Your
@@ -436,6 +437,12 @@ export function App() {
     setDrawerId(null);
     setFull(false);
   }, []);
+  // A click on a toast about an item (main.jsx) opens its card.
+  useEffect(() => {
+    const on = (e) => openItem(e.detail);
+    window.addEventListener('sd:open-item', on);
+    return () => window.removeEventListener('sd:open-item', on);
+  }, [openItem]);
   // The items opened since the card opened, for its Back and Forward. Closing the card starts over.
   const [trail, setTrail] = useState(() => ({ ids: drawerId ? [drawerId] : [], at: drawerId ? 0 : -1 }));
   useEffect(() => {
@@ -748,7 +755,8 @@ export function App() {
           redo: () => (deleteItems(qc, done).then(fail('delete')), pinned && saveFocus.mutate(after)),
         },
         {
-          title: label,
+          // Not one to open while it's deleted (main.jsx); once undone, the toast's new title opens it again.
+          title: <span data-open-item="">{label}</span>,
           description: error ? `Some couldn't be deleted: ${error.message}` : one ? one.title : done.map((id) => `#${id}`).join(', '),
         },
       );
@@ -882,7 +890,8 @@ export function App() {
   // Off while sharing your screen, say: no session marks on rows and no sessions on cards. Kept in this browser.
   const [showSessions, setShowSessionsState] = useState(() => load('showSessions', true));
   const setShowSessions = useCallback((on) => (setShowSessionsState(on), save('showSessions', on)), []);
-  const sessionsIdx = useMemo(() => (showSessions ? sessionsByItem(sessions) : null), [sessions, showSessions]);
+  // Claude sessions on rows and cards: a developer feature, with its own show/hide for sharing your screen.
+  const sessionsIdx = useMemo(() => (showSessions && can.dev ? sessionsByItem(sessions) : null), [sessions, showSessions, can.dev]);
   const [releaseOpen, setReleaseOpen] = useState(() => new URLSearchParams(location.search).has('release-note'));
   const [view, setView] = useState(() => parseView(urlView) || startingView());
   // The sprint picker is for the Tree and Board: the Focus page always shows the current sprint (or the pick, for a team
@@ -901,10 +910,17 @@ export function App() {
   const focusElsewhere = view === 'focus' && !!currentSprint && currentSprint.id !== iterationId;
   const currentQ = useSprint(team, focusElsewhere ? currentSprint.id : null);
   // Open work the last few finished sprints left behind, offered for the sprint under way until it's moved or hidden.
-  // Off unless turned on for the team in Settings > My team: a team that plans its sprints may leave work in old ones.
-  const carryOn = !!config?.carryOverTeams?.includes(team);
+  // On unless turned off for the team in Settings > My team. Only the work of whoever is picked at the top (or everyone's),
+  // counted again per sprint, so Move all and Review never touch anyone else's.
+  const carryOn = !!config && !config.carryOverOff?.includes(team);
   const carryQ = useCarryover(team, ready && carryOn);
-  const carry = carryOn && carryQ.data?.target && carryQ.data.items.length ? carryQ.data : null;
+  const carry = useMemo(() => {
+    const d = carryOn && carryQ.data?.target ? carryQ.data : null;
+    const items = d ? d.items.filter((i) => inScope(scope, i)) : [];
+    if (!items.length) return null;
+    const n = (s) => items.filter((i) => i.iterationPath?.toLowerCase() === s.path.toLowerCase()).length;
+    return { ...d, items, sprints: d.sprints.map((s) => ({ ...s, n: n(s) })).filter((s) => s.n), scope };
+  }, [carryOn, carryQ.data, scope]);
   // Where carried work goes, for every team: the sprint under way, or the next one between sprints.
   // Open work there with everything under it done: it's for closing, not carrying.
   const carryReady = useMemo(() => readyToClose(carry?.items, types, config), [carry, types, config]);
@@ -1422,6 +1438,9 @@ export function App() {
         case 'a':
           switchView(view === 'activity' ? 'focus' : 'activity');
           break;
+        case 'c':
+          if (!can.readOnly) askNewItem();
+          break;
         case 'Delete':
           // Asks first (DeleteDialog). The checked rows if there are any, else the selected one.
           if (can.readOnly) break;
@@ -1480,22 +1499,18 @@ export function App() {
   const childTypes = useChildTypes(team).data;
   // Dropping tree rows onto another row moves them under it, when the team's backlog takes that type there.
   const setParent = useSetParent();
-  // Where the dragged rows go when dropped on `row`: under the row itself, or else under the nearest parent above it that
-  // takes them, so dropping among a group's items puts them alongside those items. Null when nothing would move.
+  // Where the dragged rows go when dropped on `row`: under the row itself, when it takes them. Only the row itself, so a
+  // story dropped on a story goes nowhere rather than under a Feature that may not even be shown. Null when nothing would move.
   const adoptTarget = useCallback(
     (row) => {
       if (can.readOnly || !treeDragIds?.length || !childTypes) return null;
       const dragged = treeDragIds.map((x) => byId.get(x));
       if (dragged.some((it) => !it)) return null;
-      const fits = (parent) => {
-        const allowed = childTypes[parent.type] || [];
-        if (!dragged.every((it) => allowed.includes(it.type))) return false;
-        // Not under itself or anything below it.
-        for (let p = parent; p; p = byId.get(p.parentId)) if (treeDragIds.includes(p.id)) return false;
-        return true;
-      };
-      for (let p = row; p; p = byId.get(p.parentId)) if (fits(p)) return dragged.some((it) => it.parentId !== p.id) ? p : null;
-      return null;
+      const allowed = childTypes[row.type] || [];
+      if (!dragged.every((it) => allowed.includes(it.type))) return null;
+      // Not under itself or anything below it.
+      for (let p = row; p; p = byId.get(p.parentId)) if (treeDragIds.includes(p.id)) return null;
+      return dragged.some((it) => it.parentId !== row.id) ? row : null;
     },
     [treeDragIds, childTypes, byId, can.readOnly],
   );
@@ -1524,6 +1539,82 @@ export function App() {
       );
     },
     [treeDragIds, byId, setParent, team],
+  );
+  // Dropping tree rows just above or below another row of theirs moves them there in Azure DevOps' Order: rows under
+  // the same row in the tree, at the same backlog level (stories and bugs together, tasks together), in this sprint.
+  const reorder = useReorder();
+  const sameLevel = useCallback((a, b) => a === b || Object.values(childTypes || {}).some((list) => list.includes(a) && list.includes(b)), [childTypes]);
+  const byOrder = (a, b) => (a.order ?? 1e15) - (b.order ?? 1e15) || a.id - b.id;
+  // The list a drop reorders. Under a parent that's in this sprint (a story's tasks; a Feature's stories in the
+  // Backlog), its children, as the taskboard orders them. Otherwise the sprint's whole list at that level, as Azure
+  // DevOps' sprint backlog shows it: stories from every Feature in one Order, so a story lands right beside the row it
+  // was dropped by rather than at the top of the whole sprint.
+  const reorderList = useCallback(
+    (item) => {
+      const parentOf = (i) => byId.get(treeParentId(i, byId, treeTop));
+      const parent = parentOf(item);
+      const nested = !!parent?.inSprint;
+      const list = items
+        .filter((i) => i.inSprint && sameLevel(i.type, item.type) && (nested ? parentOf(i) === parent : !parentOf(i)?.inSprint))
+        .sort(byOrder);
+      return { list, parentId: nested ? parent.id : 0 };
+    },
+    [items, byId, treeTop, sameLevel],
+  );
+  const reorderTarget = useCallback(
+    (row) => {
+      if (can.readOnly || !treeDragIds?.length || !childTypes || row.desk || !row.item.inSprint) return false;
+      if (treeDragIds.includes(row.item.id)) return false;
+      const parent = treeParentId(row.item, byId, treeTop);
+      return treeDragIds.every((x) => {
+        const it = byId.get(x);
+        return it?.inSprint && treeParentId(it, byId, treeTop) === parent && sameLevel(it.type, row.item.type);
+      });
+    },
+    [treeDragIds, childTypes, byId, treeTop, sameLevel, can.readOnly],
+  );
+  const reorderDrop = useCallback(
+    (target, where) => {
+      const { list: all, parentId } = reorderList(target);
+      const movedIds = new Set(treeDragIds || []);
+      const moved = all.filter((i) => movedIds.has(i.id));
+      const rest = all.filter((i) => !movedIds.has(i.id));
+      if (!moved.length) return;
+      const at = rest.findIndex((i) => i.id === target.id) + (where === 'after' ? 1 : 0);
+      const prev = rest[at - 1] || null;
+      const next = rest[at] || null;
+      // Already there: the moved rows sit together between the same two rows.
+      const first = all.indexOf(moved[0]);
+      if (all.slice(first, first + moved.length).every((i) => movedIds.has(i.id)) && (all[first - 1] || null) === prev && (all[first + moved.length] || null) === next) return;
+      // Where they'll land, for the tree to show at once.
+      const lo = prev?.order;
+      const hi = next?.order;
+      const n = moved.length;
+      const guess =
+        lo != null && hi != null ? moved.map((m, k) => ({ id: m.id, order: lo + ((hi - lo) * (k + 1)) / (n + 1) }))
+        : lo != null ? moved.map((m, k) => ({ id: m.id, order: lo + k + 1 }))
+        : hi != null ? moved.map((m, k) => ({ id: m.id, order: hi - (n - k) }))
+        : [];
+      const sprint = iteration?.id && iteration.timeFrame !== 'backlog' && iteration.timeFrame !== 'everything';
+      const place = { parentId, team, iteration: sprint ? iteration.id : 'backlog', iterationPath: sprint ? iteration.path : undefined };
+      const go = () => reorder.mutateAsync({ ...place, ids: moved.map((m) => m.id), previousId: prev?.id || 0, nextId: next?.id || 0, guess });
+      // Undo puts each one back after the row it followed, in their old order, so ones that weren't together go back apart.
+      const back = async () => {
+        for (const m of moved) {
+          const i = all.indexOf(m);
+          const after = all[i - 1] || null;
+          const before = all.slice(i + 1).find((x) => !movedIds.has(x.id)) || null;
+          await reorder.mutateAsync({ ...place, ids: [m.id], previousId: after?.id || 0, nextId: before?.id || 0, guess: m.order != null ? [{ id: m.id, order: m.order }] : [] });
+        }
+      };
+      const what = n === 1 ? `#${moved[0].id}` : `${n} items`;
+      const title = `Moved ${what} ${where === 'before' ? 'above' : 'below'} #${target.id}`;
+      go().then(
+        () => record(title, { undo: back, redo: go }, { title, description: target.title }),
+        (e) => toast.error(`Couldn't move ${what}`, { description: e.message }),
+      );
+    },
+    [reorderList, treeDragIds, iteration, team, reorder],
   );
   const inTree = useCallback((id) => treeIds.current.has(id), []);
   // The pushes list is long, so it's memoized; these keep its props the same while the tree changes beside it.
@@ -1563,6 +1654,7 @@ export function App() {
     ]
       .filter((v) => v.key !== scopeKey)
       .map((v) => ({ id: `scope-${v.key}`, label: v.label, icon: <User size={15} className="text-ink-3" />, run: () => changeScope(v.key) })),
+    ...(!can.readOnly ? [{ id: 'new-item', label: 'New work item (c)', icon: <Plus size={15} className="text-ink-3" />, run: () => askNewItem() }] : []),
     ...(view !== 'activity' ? [{ id: 'activity', label: 'Open Activity (a)', icon: <Activity size={15} className="text-ink-3" />, run: () => switchView('activity') }] : []),
     ...(carry && !can.readOnly ? [{ id: 'carry', label: 'Carry over unfinished work', icon: <CalendarArrowRight size={15} className="text-ink-3" />, run: reviewCarry }] : []),
     { id: 'done', label: filters.hideDone ? 'Show done items' : 'Hide done items', icon: <EyeOff size={15} className="text-ink-3" />, run: () => setFilter('hideDone', !filters.hideDone) },
@@ -1661,6 +1753,7 @@ export function App() {
           iterationId={iterationId}
           onIteration={setIterationId}
           onPalette={() => setPaletteOpen(true)}
+          onNewItem={can.readOnly ? null : () => askNewItem()}
           dark={theme.dark}
           onTheme={theme.toggleDark}
           onSettings={() => setSettingsOpen(true)}
@@ -1925,6 +2018,7 @@ export function App() {
                   selectedId={selectedId}
                   flashId={flashId}
                   adopt={treeDragIds ? { target: adoptTarget, drop: adopt } : null}
+                  reorder={treeDragIds ? { target: reorderTarget, drop: reorderDrop } : null}
                   onSelect={setSelectedId}
                   onOpen={openItem}
                   onToggle={toggle}
@@ -2002,6 +2096,7 @@ export function App() {
       <DeleteDialog onDelete={removeItems} />
       <CloseKidsDialog />
       <TagsDialog />
+      <NewItemDialog iteration={iteration} />
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}

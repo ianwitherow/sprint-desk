@@ -153,7 +153,7 @@ export function visibleRows(items, { types, scope, filters, collapsed, columns =
   };
   // Under a higher top level, work whose parent is left out (a story under a Feature, a task straight under a
   // Feature) becomes a root.
-  const kids = childrenMap(treeItems, above.size ? (i) => (above.has(byId.get(i.parentId)?.type) ? 0 : i.parentId) : undefined);
+  const kids = childrenMap(treeItems, above.size ? (i) => treeParentId(i, byId, top) : undefined);
   // The Desk (Tree, Desk on): Now and Next lead the tree, each item with what's under it, and leave the tree below,
   // which then also drops parents left with nothing in them. A pinned item under another pinned item stays under it.
   const deskIds = new Set(desk ? [...desk.now, ...desk.next].map((i) => i.id) : []);
@@ -244,6 +244,11 @@ export const TREE_TOPS = [
   { id: 'story', label: 'Stories', tip: 'Start the tree at stories and bugs, in backlog order, as in a standup; Epics and Features are left out' },
 ];
 const ABOVE_TOP = { feature: new Set(['Epic']), story: new Set(['Epic', 'Feature']) };
+
+/** The id of the row an item shows under in the tree starting at `top`, or 0 when it's a root there. */
+export function treeParentId(item, byId, top) {
+  return ABOVE_TOP[top]?.has(byId.get(item.parentId)?.type) ? 0 : item.parentId || 0;
+}
 
 export function isFiltering(filters) {
   return filters.hideDone || filters.hideParked || !!filters.states?.length || !!filters.tags?.length || filters.hideNice || filters.needsDrive || filters.readyClose || !!filters.group || !!filters.column?.length || !!filters.text.trim();

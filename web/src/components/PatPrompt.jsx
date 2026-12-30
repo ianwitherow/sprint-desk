@@ -228,7 +228,7 @@ export function PatForm({ reason, onDone }) {
   const readOnly = check.scopes.some((r) => r.id === 'work-read' && r.ok) && check.scopes.some((r) => r.id === 'work-write' && !r.ok);
   const blocking = readOnly ? needed.filter((s) => !s.ids.includes('work-write')) : needed;
   const turnOn = extras.length + (readOnly ? 1 : 0);
-  // First setup asks whether you write code (Settings > Extras' developer features); it follows the Code scope until you choose.
+  // First setup asks whether you write code (Settings > Developer); it follows the Code scope until you choose.
   const [devChoice, setDev] = useState(null);
   const devOn = devChoice ?? check.scopes.some((r) => r.id === 'code' && r.ok);
   // And whether you track your time (Settings > Time tracking): on unless you say otherwise.

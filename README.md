@@ -119,7 +119,7 @@ Keep the server running for the API, then `npm run dev` serves the UI with hot r
 
 The server binds to 127.0.0.1 only and rejects requests whose Host or Origin isn't localhost, since it holds your token. Everything personal stays in the data folder (in a source checkout, the checkout itself, gitignored): `.env`, `config.json` (team, repo and branch settings), `focus.json`, `timesheet.json`, `feed.json`, `notes.json`, `worklog.json` and `sessions/`.
 
-Shortcuts (on a Mac, Cmd stands in for Ctrl and Option for Alt, and the hints in the app say so): `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next (`Shift+N` adds all checked rows), `x` check a row, `Shift+↑`/`Shift+↓` check a range, `Ctrl+A` check every row (once one is checked), `t` timer, `Shift+T` view the open card (or the Board's selected card) in the tree, `w` My week, `a` Activity, `Del` delete (asks first; the checked rows if any), `Ctrl+Z` undo the last action that offered Undo, `Esc` close (or clear the checked rows).
+Shortcuts (on a Mac, Cmd stands in for Ctrl and Option for Alt, and the hints in the app say so): `Ctrl+K` command palette, `/` filter, `↑`/`↓` or `j`/`k` move, `←`/`→` fold, `Enter` open, `b` copy branch, `o` open in ADO, `n`/`Shift+N` pin to Now/Next (`Shift+N` adds all checked rows), `x` check a row, `Shift+↑`/`Shift+↓` check a range, `Ctrl+A` check every row (once one is checked), `t` timer, `Shift+T` view the open card (or the Board's selected card) in the tree, `w` My week, `a` Activity, `c` new work item, `Del` delete (asks first; the checked rows if any), `Ctrl+Z` undo the last action that offered Undo, `Esc` close (or clear the checked rows).
 
 ## Sprint view
 
@@ -134,6 +134,9 @@ Shortcuts (on a Mac, Cmd stands in for Ctrl and Option for Alt, and the hints in
 - The + on a row adds a child item (a Task or Bug under a story, and so on). It asks for a Description (Repro steps on a Bug) and won't create the item without one when your process requires it. "Add to the current sprint" is on by default while you're viewing the current sprint and off elsewhere. When something lands in a sprint you aren't looking at (from this form, right-click > Add to sprint, or Move to), the sprints drop down under the picker and the item flies into its new sprint.
 - Drag rows (one, or any checked row to take them all) onto the sprints that open under the sprint picker: the previous, current and next sprint, and the Team backlog. A story or bug takes its open tasks along when they sat in the same iteration, as in Azure DevOps' planning pane.
 - Anything else that drags (a work item link in a feed or panel, a Now or Next card, a card on Focus) opens the same row once you bring it near the sprint picker, and the row folds away again when you move off. Any sprint is a target there, including the one in view.
+- Drag a row just above or below another under the same parent (stories and bugs together, tasks together) to change its Order in Azure DevOps, as dragging on its sprint backlog does. A line shows where it will land, and Undo puts it back. A story lands right beside the row you drop it by, so the sprint's Order (the Order column) moves as little as it can.
+- Drop rows onto a row that takes them (stories onto a Feature, tasks onto a story) to move them under it. Only that row: a story dropped on a story goes nowhere.
+- When a sprint ends with work still open, a banner in the Tree and on Focus offers to move it to the sprint under way, or to review it first. It covers whoever the person picker shows (your work, a teammate's, or everyone's) and says whose. On for every team; turn it off in Settings → My team.
 
 ## Focus
 
@@ -160,27 +163,29 @@ The item panel's State field has the next step beside the state: **Start** for w
 
 ## Working with items
 
+- **New work item**: the + beside search (or `c`, or New work item in `Ctrl+K`) makes an item of any type on the team's backlog, on its own or under a parent you pick from the open items it can go under in your team's area. The + on a row still adds a child to that row.
 - **Right-click any item** (tree, board, tray, Focus, week grid, item panel) for Open, Open in ADO, Pin to Now / Add to Next / Unpin, start or stop the timer, change state, add to the sprint or move to the backlog, and copy (number and title, branch name, link).
 - **Sprint in or out**: in the item panel, the Iteration field moves an item into the current sprint or back to the backlog (with Undo); items outside the sprint show an "Add to sprint" button there.
 - **Search** (Ctrl+K and "+ Add") covers the selected team's area paths, sprint items first and then the most recently changed. An exact work item number opens anything. Matches from outside the view show at once from the server's index of items it has seen (the last year of the project's changes, kept in `.cache/`), then Azure DevOps' own search replaces them when it answers.
 - **Feature filter**: the chips above the Board and Tree narrow both to one feature (or Epic, or top-level parent).
 - **Activity on the card**: the item panel's Activity section (folded until opened, remembered) is its whole history, newest first: created, state and assignment changes, moves, edits, links, attachments and comments, and with developer features its pull requests, deployments, tracked-branch stages and saved branches. One person's changes a few minutes apart read as one entry; the links Azure DevOps adds by itself when a pull request opens or merges are left out.
 - **Previews**: click an image in a description or comment, or an attachment, to see it full screen without leaving the app (images, PDFs, video, audio, text). Arrows step through the item's images or attachments; click an image for full size. Download is in the preview's top bar, or on an attachment row's hover button to skip the preview. Word, Excel and zip files download as before.
+- **Screenshots**: paste or drop a picture into the description while editing it and it goes in where the cursor is, uploaded to Azure DevOps the way its own editor does. Paste a file anywhere else on the card to add it to Attachments.
 - **Repro Steps** shows only when it says something: a Bug whose Repro Steps is a placeholder (`.`, where the process requires the field) or a copy of its description shows the description alone.
 
 ## Branch names
 
-Settings → Branches controls the name Sprint Desk copies and suggests to Claude, and the branches it tracks work into (below).
+Settings → Developer controls the name Sprint Desk copies and suggests to Claude, and the branches it tracks work into (below).
 
 - **Format** with tokens `{type}` (feature or bugfix), `{id}`, `{slug}` (the title) and `{folder}`. The token's casing sets the output: `{type}` gives feature, `{Type}` Feature, `{TYPE}` FEATURE (same for `{Slug}`, `{Folder}`).
 - **Words** joined with dashes or underscores, and the title either lowercased or kept as titled.
 - **Folder rules** fill `{folder}`: a list of regular expressions (case-insensitive) checked against the item's title and then each parent's. The first match wins, `$1`, `$2` insert captured groups, and the matched text is dropped from the slug so it isn't repeated. When nothing matches, the "Otherwise" folder is used, or the folder is left out if that's blank.
 
-  For forms, for example:
+  For areas of the product, for example:
 
   | Pattern | Folder |
   | --- | --- |
-  | `E?Form\s*#?\s*(\d+)(?:\s*-?\s*([A-Z])\b)?` | `Form$1$2` |
+  | `\b(Checkout\|Billing\|Search)\b` | `$1` |
 
   With `{Type}/{folder}/{id}_{slug}`, underscores, "As titled" and "Otherwise" set to `Shared`:
 
@@ -194,7 +199,7 @@ Settings → Branches controls the name Sprint Desk copies and suggests to Claud
 
 ### Tracked branches
 
-**Base** and **Production** (Settings → Branches, developer features, Code scope) each take one or more branch names; a name counts in every repo that has it, so repos that name theirs differently each get theirs. An item counts as merged into one once any of its work is in that branch's history in that repo: its pull requests' merge commits, the commits and branches linked to it, and the branches Sprint Desk saved for it. A merge without a pull request counts, and so does work that got there through another branch.
+**Base** and **Production** (Settings → Developer, Code scope) each take one or more branch names; a name counts in every repo that has it, so repos that name theirs differently each get theirs. An item counts as merged into one once any of its work is in that branch's history in that repo: its pull requests' merge commits, the commits and branches linked to it, and the branches Sprint Desk saved for it. A merge without a pull request counts, and so does work that got there through another branch.
 
 Rows and Board cards show a rocket for production and a merge mark for a base branch (amber when some repos with merged work don't have it yet), the item's card a pill by its number ("In production", "Merged to develop"), and its pull requests a chip for each tracked branch their merge reached past its own target. Dates are when the push that brought the work landed (the last 180 days of each branch's pushes); each branch's history is kept in `.cache/` and grows with each push.
 
@@ -232,13 +237,13 @@ The top bar's timer lists items you've timed recently: start any of them (which 
 
 Hours live in `timesheet.json` (gitignored). Set `SPRINT_DESK_DATA=<dir>` to keep focus/timesheet data elsewhere (handy for a test instance).
 
+## Developer features
+
+The switch at the top of Settings → Developer. Branches, pull requests and a work log on cards (with `b` to copy a branch name), Claude sessions on rows and cards, the Work log and Pushes in Activity and Focus, the Pushes column, and the rest of that tab (branch names, tracked branches). On unless turned off; first-time setup asks ("I write code", ticked when the token has the Code scope), so project managers and scrum masters get a quieter app. Turning it off hides all of it and deletes nothing. Pushes also need the Code scope.
+
 ## Extras
 
 Settings → Extras holds features some teams use and others don't.
-
-### Developer features
-
-Branches and a work log on cards (with `b` to copy a branch name), the Work log and Pushes in Activity and Focus, the Pushes column, and Settings → Branches. On unless turned off; first-time setup asks ("I write code", ticked when the token has the Code scope), so project managers and scrum masters get a quieter app. Pushes also need the Code scope.
 
 ### Production release notes
 
@@ -265,7 +270,7 @@ Sprint Desk collects what others do that concerns you into Focus's "On the team"
 - **State changes** and **assignment changes** on the sprint's items, by anyone (yours too, under Your own changes). Assignments to you are their own kind. Shown under the **Changes** chip; Notify is off for these by default.
 - **New items you create** anywhere (or Claude creates as you), under Your own changes, saying where they went.
 - **Pull request reviews** (developer features, Code scope): votes on your pull requests, your votes on other people's, and reviews asked of you.
-- **Work reaching tracked branches** (Settings → Branches): an item from this sprint, the last one or your Desk merging to a base branch or reaching production, dated when its work landed. The first look only records where things stand.
+- **Work reaching tracked branches** (Settings → Developer): an item from this sprint, the last one or your Desk merging to a base branch or reaching production, dated when its work landed. The first look only records where things stand.
 - **Your pull requests** (developer features, Code scope): when you open one (or Claude opens one for you), when it's merged, then the first time a classic release pipeline deploys its merge commit to each environment, even after the branch it went into is merged on. Environments are named from the pipelines: the stage ("Dev", "UAT", "Prod"), with a word many pipeline names share before it ("Acme Dev" from `..._Acme_Dev`). A merged pull request is followed for 90 days or until it reaches production. Deployments need the Release (Read) scope; these checks run every 5 minutes, and show in "On the team" and Activity under their own **Pull requests** chip, with each linked work item. Rows and Board cards mark items with a linked pull request (green when open), and the item's card lists them with where yours have been deployed.
 
 Your own comments and attachments are ignored. Updates stay under the bell until you dismiss them (with Undo / Ctrl+Z); dismissing leaves them in "On the team", which has toggles for pushes, pull requests, sprint changes, other changes, comments and files. Choose what to watch, and what to be notified about, in Settings → Notifications (Feed and Notify columns).
@@ -346,3 +351,7 @@ If your process requires a field on new tasks (a category, say), add it to `conf
 ```
 
 The first value is the default when Claude doesn't pick one.
+
+## License
+
+[MIT](LICENSE)

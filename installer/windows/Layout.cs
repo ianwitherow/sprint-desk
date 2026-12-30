@@ -59,7 +59,11 @@ namespace SprintDesk.Setup
         public static string Data(Scope s) =>
             s == Scope.Machine ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Name) : Path.Combine(LocalAppData, Name);
 
-        public static string Url(Mode m, int port) => m == Mode.Iis ? "http://" + IisHost : "http://localhost:" + port;
+        /// <summary>
+        /// Where a new install is reached: http://sprint.localhost, or with the port when it isn't IIS. Browsers resolve
+        /// *.localhost themselves, and the name keeps Sprint Desk's saved choices apart from anything else on localhost.
+        /// </summary>
+        public static string Url(Mode m, int port) => m == Mode.Iis ? "http://" + IisHost : $"http://{IisHost}:{port}";
 
         public static string SetupLogs => Path.Combine(Path.GetTempPath(), "Sprint Desk Setup");
     }
@@ -76,8 +80,10 @@ namespace SprintDesk.Setup
         public string Version;
         public string Node;
         public string InstalledAt;
-        /// <summary>Whether Setup adds Sprint Desk's tools to Claude Code (asked under More options; updates keep the answer).</summary>
+        /// <summary>Whether Setup installs the Sprint Desk MCP for Claude Code (asked beside the shortcuts; updates keep the answer).</summary>
         public bool Mcp = true;
+        /// <summary>And in each WSL distro with Claude Code (asked beside it).</summary>
+        public bool McpWsl = true;
         /// <summary>Where Setup put shortcuts (asked under the modes; updates keep the answer).</summary>
         public bool StartMenu = true;
         public bool Desktop;
@@ -94,12 +100,13 @@ namespace SprintDesk.Setup
                 Mode = mode,
                 Scope = Modes.ScopeOf(mode),
                 Port = Json.Int(d, "port", Layout.DefaultPort),
-                Url = Json.Str(d, "url") ?? Layout.Url(mode, Json.Int(d, "port", Layout.DefaultPort)),
+                Url = Json.Str(d, "url") ?? (mode == Mode.Iis ? Layout.Url(mode, 80) : "http://localhost:" + Json.Int(d, "port", Layout.DefaultPort)),
                 DataDir = Json.Str(d, "dataDir"),
                 Version = Json.Str(pkg, "version") ?? Json.Str(d, "version"),
                 Node = Json.Str(d, "node"),
                 InstalledAt = Json.Str(d, "installedAt"),
                 Mcp = !(d.TryGetValue("mcp", out var mcp) && mcp is bool b && !b),
+                McpWsl = !(d.TryGetValue("mcpWsl", out var wsl) && wsl is bool w && !w),
                 // Installs from before these were asked had the Start menu shortcut only.
                 StartMenu = !(d.TryGetValue("startMenu", out var menu) && menu is bool m && !m),
                 Desktop = Json.Bool(d, "desktop"),
@@ -126,6 +133,7 @@ namespace SprintDesk.Setup
                 ["version"] = Version,
                 ["node"] = nodeVersion,
                 ["mcp"] = Mcp,
+                ["mcpWsl"] = McpWsl,
                 ["startMenu"] = StartMenu,
                 ["desktop"] = Desktop,
                 ["installedAt"] = InstalledAt ?? DateTime.UtcNow.ToString("o"),

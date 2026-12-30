@@ -25,8 +25,9 @@ namespace SprintDesk.Setup
         public string DataDir;
         /// <summary>A folder to bring settings and data from (a source checkout), when the data folder has none yet.</summary>
         public string ImportFrom;
-        /// <summary>Add Sprint Desk's tools to Claude Code.</summary>
+        /// <summary>Install the Sprint Desk MCP for Claude Code, and (McpWsl) for Claude Code in WSL too.</summary>
         public bool Mcp = true;
+        public bool McpWsl = true;
         /// <summary>Shortcuts: in the Start menu (always for a console window, which starts from there) and on the desktop.</summary>
         public bool StartMenu = true;
         public bool Desktop;
@@ -40,7 +41,11 @@ namespace SprintDesk.Setup
         public Installed Previous;
 
         public Scope Scope => Modes.ScopeOf(Mode);
-        public string Url => Layout.Url(Mode, Port);
+        /// <summary>
+        /// Its address (Layout.Url). An update that keeps the mode and port keeps the address it had, as browsers keep
+        /// a page's saved choices (theme, views) per address.
+        /// </summary>
+        public string Url => Mode != Mode.Iis && Previous != null && Previous.Mode == Mode && Previous.Port == Port && !string.IsNullOrEmpty(Previous.Url) ? Previous.Url : Layout.Url(Mode, Port);
 
         /// <summary>Installing as `mode`: where an install of that scope lives (the current one's folders when it has that scope).</summary>
         public static Plan For(Mode mode, Installed previous)
@@ -55,6 +60,7 @@ namespace SprintDesk.Setup
                 DataDir = same && previous.DataDir != null ? previous.DataDir : Layout.Data(scope),
                 Port = previous != null && previous.Mode != Mode.Iis ? previous.Port : Layout.DefaultPort,
                 Mcp = previous?.Mcp ?? true,
+                McpWsl = previous?.McpWsl ?? true,
                 StartMenu = previous?.StartMenu ?? true,
                 Desktop = previous?.Desktop ?? false,
             };
@@ -75,6 +81,7 @@ namespace SprintDesk.Setup
             ["setupExe"] = SetupExe,
             ["previous"] = Previous?.Root,
             ["mcp"] = Mcp,
+            ["mcpWsl"] = McpWsl,
             ["startMenu"] = StartMenu,
             ["desktop"] = Desktop,
         };
@@ -97,6 +104,7 @@ namespace SprintDesk.Setup
                 Previous = prev != null ? Installed.Read(prev) : null,
                 // Recorded in install.json; the elevated copy never touches Claude Code (that's this user's).
                 Mcp = Json.Bool(d, "mcp"),
+                McpWsl = Json.Bool(d, "mcpWsl"),
                 StartMenu = Json.Bool(d, "startMenu"),
                 Desktop = Json.Bool(d, "desktop"),
             };
@@ -139,7 +147,11 @@ namespace SprintDesk.Setup
                 ConfigureUser(plan, log);
                 if (prev != null && prev.Scope == Scope.User && !Same(prev.Root, plan.Root)) RemoveUserInstall(prev, false, log);
             }
+            // Unticked on an update: what the last install added comes out.
             if (plan.Mcp) RegisterMcp(plan.Root, log);
+            else if (prev?.Mcp == true) UnregisterMcp(prev.Root, log);
+            if (plan.Mcp && plan.McpWsl) Wsl.Register(plan.Root, log);
+            else if (prev != null && prev.Mcp && prev.McpWsl) Wsl.Unregister(prev.Root, log);
             if (plan.Start)
             {
                 if (plan.Mode == Mode.Console) Process.Start(new ProcessStartInfo(Path.Combine(plan.Root, "Sprint Desk.cmd")) { UseShellExecute = true, WorkingDirectory = plan.Root })?.Dispose();
@@ -153,6 +165,7 @@ namespace SprintDesk.Setup
             var prev = plan.Previous ?? throw new SetupException("Sprint Desk isn't installed.");
             log.Step("Removing Sprint Desk");
             UnregisterMcp(prev.Root, log);
+            if (prev.Mcp && prev.McpWsl) Wsl.Unregister(prev.Root, log);
             if (prev.Scope == Scope.User) RemoveUserInstall(prev, plan.DeleteData, log);
             else Elevation.Run(plan, "remove", log);
         }
@@ -262,6 +275,7 @@ namespace SprintDesk.Setup
                 DataDir = data,
                 Version = Payload.Version,
                 Mcp = plan.Mcp,
+                McpWsl = plan.McpWsl,
                 StartMenu = plan.StartMenu,
                 Desktop = plan.Desktop,
                 InstalledAt = plan.Previous != null && Same(plan.Previous.Root, root) ? plan.Previous.InstalledAt : null,

@@ -68,11 +68,14 @@ function Where({ item, chain }) {
   const name = sprint?.name || (item.inBacklog || !path.includes('\\') ? 'Backlog' : path.split('\\').pop());
   return (
     <div className="max-w-[380px] py-0.5">
+      {/* As Lineage: the item's own title wraps (its full title, which the row cuts off); the parents above it truncate. */}
       {[...chain, item].map((i, k) => (
-        <div key={i.id} className={cx('flex min-w-0 items-center gap-1.5 py-0.5', i === item ? 'font-medium' : 'text-ink-2')} style={{ paddingLeft: k * 12 }}>
-          <TypeIcon type={i.type} size={9} tip={false} />
+        <div key={i.id} className={cx('flex min-w-0 items-baseline gap-1.5 py-0.5', i === item ? 'font-medium' : 'text-ink-2')} style={{ paddingLeft: k * 12 }}>
+          <span className="flex h-[1lh] shrink-0 items-center self-start">
+            <TypeIcon type={i.type} size={9} tip={false} />
+          </span>
           <span className="shrink-0 font-mono text-[10.5px] tabular-nums">{i.id}</span>
-          <span className="truncate">{i.title}</span>
+          <span className={i === item ? 'min-w-0 break-words' : 'truncate'}>{i.title}</span>
         </div>
       ))}
       {path && (

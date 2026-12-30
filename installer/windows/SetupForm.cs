@@ -52,6 +52,9 @@ namespace SprintDesk.Setup
         private int _port = Places.DefaultPort;
         private string _import;
         private bool _mcp = true;
+        private bool _mcpWsl = true;
+        // Whether this user has a WSL distro, for the MCP's Also in WSL box.
+        private readonly bool _wsl = Wsl.Distros().Count > 0;
         private bool _startMenu = true;
         private bool _desktop;
         private bool _more;
@@ -112,6 +115,7 @@ namespace SprintDesk.Setup
                 _mode = _installed.Mode;
                 _port = _installed.Port;
                 _mcp = _installed.Mcp;
+                _mcpWsl = _installed.McpWsl;
                 _startMenu = _installed.StartMenu;
                 _desktop = _installed.Desktop;
                 _import = null;
@@ -201,11 +205,20 @@ namespace SprintDesk.Setup
             var desk = new CheckBox { Text = "Desktop shortcut", Checked = _desktop, AutoSize = true, Location = new Point(S(190), y + S(2)), ForeColor = Ink };
             desk.CheckedChanged += (s, e) => _desktop = desk.Checked;
             var mcp = new CheckBox { Text = "Install Sprint Desk MCP", Checked = _mcp, AutoSize = true, Location = new Point(S(360), y + S(2)), ForeColor = Ink };
-            mcp.CheckedChanged += (s, e) => _mcp = mcp.Checked;
             _body.Controls.Add(menuBox);
             _body.Controls.Add(desk);
             _body.Controls.Add(mcp);
             y += S(30);
+            if (_wsl)
+            {
+                // Under the MCP box, lined up with its text: Claude Code in WSL runs it with Linux's Node (Wsl).
+                var wsl = new CheckBox { Text = "Also in WSL", Checked = _mcpWsl, Enabled = _mcp, AutoSize = true, Location = new Point(S(378), y - S(4)), ForeColor = Ink };
+                wsl.CheckedChanged += (s, e) => { if (wsl.Enabled) _mcpWsl = wsl.Checked; };
+                mcp.CheckedChanged += (s, e) => wsl.Enabled = mcp.Checked;
+                _body.Controls.Add(wsl);
+                y += S(24);
+            }
+            mcp.CheckedChanged += (s, e) => _mcp = mcp.Checked;
 
             if (_more) y = MoreOptions(y + S(6));
 
@@ -239,8 +252,10 @@ namespace SprintDesk.Setup
                 var port = new TextBox { Text = _port.ToString(), Bounds = new Rectangle(S(96), y, S(80), S(26)), BorderStyle = BorderStyle.FixedSingle };
                 port.TextChanged += (s, e) => { if (int.TryParse(port.Text, out var p)) _port = p; };
                 _body.Controls.Add(port);
-                _body.Controls.Add(new Label { Text = $"http://localhost:{_port}", AutoSize = true, Location = new Point(S(188), y + S(4)), ForeColor = Muted, Name = "portUrl" });
-                port.TextChanged += (s, e) => { var l = _body.Controls["portUrl"]; if (l != null) l.Text = $"http://localhost:{port.Text}"; };
+                // The address it will have: an update that keeps its mode and port keeps its own (Plan.Url).
+                string AddressAt(string p) => _installed != null && _installed.Mode == _mode && _installed.Port.ToString() == p ? _installed.Url : $"http://{Places.IisHost}:{p}";
+                _body.Controls.Add(new Label { Text = AddressAt(_port.ToString()), AutoSize = true, Location = new Point(S(188), y + S(4)), ForeColor = Muted, Name = "portUrl" });
+                port.TextChanged += (s, e) => { var l = _body.Controls["portUrl"]; if (l != null) l.Text = AddressAt(port.Text); };
                 y += S(36);
             }
             _body.Controls.Add(new Label { Text = "Settings from", AutoSize = true, Location = new Point(0, y + S(4)), ForeColor = Ink });
@@ -366,6 +381,7 @@ namespace SprintDesk.Setup
             plan.Port = _port;
             plan.ImportFrom = _import;
             plan.Mcp = _mcp;
+            plan.McpWsl = _mcpWsl;
             plan.StartMenu = _startMenu;
             plan.Desktop = _desktop;
             plan.TakeOver = _import != null && Installer.Same(_import, _checkout) ? _checkout : null;

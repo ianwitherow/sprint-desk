@@ -17,7 +17,7 @@ export const swapType = (types, item) => {
   return to && types?.[to] ? to : null;
 };
 
-const a = (word) => `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
+const a = (word) => `${/^[aeio]/i.test(word) ? 'an' : 'a'} ${word}`; // a User Story, an Epic
 
 // One dialog for the whole app, opened from an item's menu.
 let asking = null;

@@ -42,12 +42,12 @@ Download **Sprint-Desk-Setup.exe** from the [latest release](https://github.com/
 
 Setup asks how Sprint Desk should run:
 
-1. **When I sign in** (recommended). In the background for you, at http://localhost:5179. No admin rights needed.
-2. **Windows service**. For everyone on the PC, from startup, at http://localhost:5179. Needs admin.
+1. **When I sign in** (recommended). In the background for you, at http://sprint.localhost:5179. No admin rights needed.
+2. **Windows service**. For everyone on the PC, from startup, at http://sprint.localhost:5179. Needs admin.
 3. **IIS** (when IIS is installed). At **http://sprint.localhost**. Uses the ASP.NET Core Module if IIS has it, or installs Microsoft's [HttpPlatformHandler](https://www.iis.net/downloads/microsoft/httpplatformhandler). Needs admin. A site already called Sprint Desk (from `scripts/setup-iis.ps1`) is taken over with its bindings, and its folder's settings come along.
 4. **Console window**. A Start menu entry starts it in a window; closing the window stops it.
 
-When I sign in and Console window install for you alone and need no admin rights, so they work on a PC where you aren't an administrator. Under the choices, **Start menu shortcut** (on) and **Desktop shortcut** (off) set where Setup puts shortcuts, and **Install Sprint Desk MCP** (on) adds Sprint Desk's tools to Claude Code as the `sprint-desk` MCP when the `claude` CLI is installed for Windows; updates keep your choices.
+When I sign in and Console window install for you alone and need no admin rights, so they work on a PC where you aren't an administrator. Under the choices, **Start menu shortcut** (on) and **Desktop shortcut** (off) set where Setup puts shortcuts, and **Install Sprint Desk MCP** (on) adds Sprint Desk's tools to Claude Code as the `sprint-desk` MCP when the `claude` CLI is installed for Windows. **Also in WSL** (on, when you have WSL) adds it in each WSL distro with Claude Code, run by that distro's Node (18 or later). Updates keep your choices, and an update keeps the address an earlier version used (http://localhost:5179), so the browser keeps its saved settings.
 
 Setup downloads the Node.js the release was built with from nodejs.org (checked against its SHA-256), adds the shortcuts, an Installed apps entry and the MCP, and opens the page. **More options** sets the port and a folder to bring settings and data over from (an earlier source checkout). An `ado` MCP left by an earlier Sprint Desk is renamed; one that runs anything else is left alone.
 
@@ -60,7 +60,7 @@ The server's log is in `logs` in the data folder; Setup's own logs are in `%TEMP
 
 To change how it runs (from a console window to IIS, say), run Setup again and choose **Advanced**, or **Modify** under Settings > Apps > Installed apps. Uninstall from either; settings and data stay unless you tick **Also delete settings and data**.
 
-Without the window: `Sprint-Desk-Setup.exe /quiet /mode=signin|service|iis|console [/port=5179] [/no-mcp] [/shortcuts=start,desktop|none]`, and `Sprint-Desk-Setup.exe /quiet /uninstall [/delete-data]`.
+Without the window: `Sprint-Desk-Setup.exe /quiet /mode=signin|service|iis|console [/port=5179] [/no-mcp] [/no-wsl-mcp] [/shortcuts=start,desktop|none]`, and `Sprint-Desk-Setup.exe /quiet /uninstall [/delete-data]`.
 
 ### macOS and Linux
 
@@ -170,7 +170,7 @@ The item panel's State field has the next step beside the state: **Start** for w
 - **Sprint in or out**: in the item panel, the Iteration field moves an item into the current sprint or back to the backlog (with Undo); items outside the sprint show an "Add to sprint" button there.
 - **Parent**: the item panel's Parent field puts the item under another one (any open item of a type it can go under in your team's backlog) or under none, with Undo.
 - **Change to Task / Change to Bug** (right-click, or the item panel's ⋯) changes the item's type and keeps its number. When its parent can't take the new type (a Feature can't hold Tasks where bugs sit beside stories), pick another parent first; its state keeps its name, or one that means the same. Azure DevOps Services only: Server can't change types.
-- **Split...** (right-click, or the item panel's ⋯) continues an item in another sprint, as the Split! extension does: a copy lands there under the same parent, linked to the original as Related, with its description, acceptance criteria, repro steps, assignee, priority, attachments and (optionally) tags. Each child is copied under the copy, moved there or left. Open work named for the sprint ("Support S08") defaults to Copy, renamed for the new sprint; other open work defaults to Move; finished work stays. Every title is editable, and each original's checkbox (or Close originals for all) closes it. A copied task brings its remaining hours, and its closed original drops them. One Undo puts it all back.
+- **Split...** (right-click, or the item panel's ⋯) continues an item in another sprint, as the Split! extension does: a copy lands there under the same parent, linked to the original as Related, with its description, acceptance criteria, repro steps, assignee, priority, attachments and (optionally) tags. Each child is copied under the copy, moved there (its open tasks go along) or left. Open work named for the sprint ("Support S08") defaults to Copy; other open work defaults to Move; finished work stays. A title that names the sprint gets the new one, every title is editable, and Close (or Close all) closes the original. A copied task brings its remaining hours, and its closed original drops them. One Undo puts it all back.
 - **Search** (Ctrl+K and "+ Add") covers the selected team's area paths, sprint items first and then the most recently changed. An exact work item number opens anything. Matches from outside the view show at once from the server's index of items it has seen (the last year of the project's changes, kept in `.cache/`), then Azure DevOps' own search replaces them when it answers.
 - **Feature filter**: the chips above the Board and Tree narrow both to one feature (or Epic, or top-level parent).
 - **Activity on the card**: the item panel's Activity section (folded until opened, remembered) is its whole history, newest first: created, state and assignment changes, moves, edits, links, attachments and comments, and with developer features its pull requests, deployments, tracked-branch stages and saved branches. One person's changes a few minutes apart read as one entry; the links Azure DevOps adds by itself when a pull request opens or merges are left out.

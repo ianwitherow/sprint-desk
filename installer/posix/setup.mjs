@@ -199,16 +199,34 @@ function importData(from) {
 
 // --- Claude Code
 
+// Claude Code's name for Sprint Desk's tools. Before 1.1 they were "ado", a name other Azure DevOps servers use too.
+const MCP = 'sprint-desk';
+const OLD_MCP = 'ado';
+const ourMcp = () => path.join(root, 'app', 'mcp.js');
+
+/** The mcp.js an "ado" MCP runs when it's a Sprint Desk's from before the rename (anyone else's is never touched), else null. */
+function oldMcp() {
+  const r = run('claude', ['mcp', 'get', OLD_MCP]);
+  const file = r.status === 0 ? /(\/[^\n"]*?mcp\.js)/.exec(r.stdout || '')?.[1] : null;
+  if (!file) return null;
+  const dir = path.dirname(file);
+  const sprintDesk = fs.existsSync(path.join(dir, 'server.js')) && (fs.existsSync(path.join(dir, '..', 'install.json')) || fs.existsSync(path.join(dir, 'lib', 'ado.js')));
+  return sprintDesk || (!fs.existsSync(file) && /sprint/i.test(file)) ? file : null;
+}
+
+/** 'ours', 'old' (ours, or a copy that's gone, under the old name), 'elsewhere' (another copy), 'missing' or 'no-claude'. */
 function mcpState() {
   if (!has('claude')) return 'no-claude';
-  const r = run('claude', ['mcp', 'get', 'ado']);
-  if (r.status !== 0) return 'missing';
-  return r.stdout.includes(path.join(root, 'app', 'mcp.js')) ? 'ours' : 'elsewhere';
+  const r = run('claude', ['mcp', 'get', MCP]);
+  if (r.status === 0) return (r.stdout || '').includes(ourMcp()) ? 'ours' : 'elsewhere';
+  const old = oldMcp();
+  return !old ? 'missing' : old === ourMcp() || !fs.existsSync(old) ? 'old' : 'elsewhere';
 }
 
 function registerMcp() {
-  run('claude', ['mcp', 'remove', 'ado', '-s', 'user']);
-  const r = run('claude', ['mcp', 'add', 'ado', '-s', 'user', '--', nodeBin, path.join(root, 'app', 'mcp.js')]);
+  if (oldMcp()) run('claude', ['mcp', 'remove', OLD_MCP, '-s', 'user']);
+  run('claude', ['mcp', 'remove', MCP, '-s', 'user']);
+  const r = run('claude', ['mcp', 'add', MCP, '-s', 'user', '--', nodeBin, ourMcp()]);
   return r.status === 0;
 }
 
@@ -313,10 +331,10 @@ async function install() {
 
   if (!flag('no-mcp')) {
     const mcp = mcpState();
-    if (mcp === 'missing' || (mcp === 'elsewhere' && (await confirm(`Claude Code's "ado" MCP points at another copy. Point it at this one?`, !existing)))) {
-      console.log(registerMcp() ? 'Connected Claude Code (the "ado" MCP).' : yellow('Claude Code: adding the "ado" MCP failed.'));
+    if (mcp === 'missing' || mcp === 'old' || (mcp === 'elsewhere' && (await confirm(`Claude Code's Sprint Desk MCP points at another copy. Point it at this one?`, !existing)))) {
+      console.log(registerMcp() ? `Installed the Sprint Desk MCP for Claude Code ("${MCP}").` : yellow('Claude Code: installing the Sprint Desk MCP failed.'));
     } else if (mcp === 'no-claude' && !existing) {
-      console.log(dim(`Claude Code not found. Once it's installed: claude mcp add ado -s user -- "${nodeBin}" "${path.join(root, 'app', 'mcp.js')}"`));
+      console.log(dim(`Claude Code not found. Once it's installed: claude mcp add ${MCP} -s user -- "${nodeBin}" "${ourMcp()}"`));
     }
   }
   const onPath = linkCommand();
@@ -337,7 +355,8 @@ async function uninstall() {
   if (!(await confirm(`Remove Sprint Desk from ${root}?`))) return console.log('Nothing changed.');
   const dropData = !yes && (await confirm(`Also delete your settings and data (${dataDir})?`, false));
   removeService();
-  if (mcpState() === 'ours') run('claude', ['mcp', 'remove', 'ado', '-s', 'user']);
+  if (mcpState() === 'ours') run('claude', ['mcp', 'remove', MCP, '-s', 'user']);
+  if (has('claude') && oldMcp() === ourMcp()) run('claude', ['mcp', 'remove', OLD_MCP, '-s', 'user']);
   if (readlink(binLink) === command) fs.rmSync(binLink, { force: true });
   for (const name of fs.readdirSync(root)) if (name !== 'data' || dropData) fs.rmSync(path.join(root, name), { recursive: true, force: true });
   if (dropData) fs.rmSync(root, { recursive: true, force: true });

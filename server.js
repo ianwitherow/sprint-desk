@@ -1428,6 +1428,60 @@ const routes = [
     },
   ],
   [
+    // Changes an item's type in place (Bug to Task, say). parent: an id or null to move it at the same time.
+    "POST",
+    /^\/api\/workitem\/(\d+)\/type$/,
+    async (req, url, m) => {
+      const { type, state, parent, team } = await json(req);
+      if (typeof type !== "string" || !type.trim()) throw new AdoError(400, "type is required");
+      if (parent !== undefined && parent !== null && !Number.isInteger(parent)) throw new AdoError(400, "parent must be a work item id or null");
+      return ado().changeType(Number(m[1]), type.trim(), {
+        state: typeof state === "string" ? state : undefined,
+        parent,
+        team: typeof team === "string" ? team : "",
+      });
+    },
+  ],
+  [
+    // Splits an item into a sprint: a copy there, its children copied, moved or left, originals finished as asked.
+    "POST",
+    /^\/api\/workitem\/(\d+)\/split$/,
+    async (req, url, m) => {
+      const b = await json(req);
+      const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+      const children = (Array.isArray(b.children) ? b.children : []).slice(0, 200).map((c) => ({
+        id: Number(c?.id),
+        action: str(c?.action),
+        title: str(c?.title),
+        close: str(c?.close),
+      }));
+      return ado().split(Number(m[1]), {
+        team: str(b.team) || loadConfig().team,
+        iteration: str(b.iteration),
+        title: str(b.title),
+        close: str(b.close),
+        tags: b.tags !== false,
+        children,
+      });
+    },
+  ],
+  [
+    // Undoes a split, from what the split returned.
+    "POST",
+    /^\/api\/workitems\/split\/undo$/,
+    async (req) => {
+      const b = await json(req);
+      const ids = (list) => (Array.isArray(list) ? list : []).map(Number).filter(Number.isInteger);
+      const rows = (list) => (Array.isArray(list) ? list : []).filter((r) => Number.isInteger(r?.id));
+      return ado().undoSplit({
+        id: Number(b.id),
+        created: ids(b.created),
+        moved: rows(b.moved).map((r) => ({ id: r.id, parentId: Number(r.parentId) || null, iterationPath: typeof r.iterationPath === "string" ? r.iterationPath : null })),
+        closed: rows(b.closed).filter((r) => typeof r.state === "string").map((r) => ({ id: r.id, state: r.state, remaining: Number(r.remaining) || 0 })),
+      });
+    },
+  ],
+  [
     "POST",
     /^\/api\/workitem\/(\d+)\/parent$/,
     async (req, url, m) => {

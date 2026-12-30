@@ -1,7 +1,8 @@
-// Starts the `ado` MCP server for Claude Code. The server's code (mcp-server.js) pulls in a few hundred files from
-// node_modules, and under WSL each read from the Windows drive is slow: about 10 seconds before it can answer.
-// `npm run build` bundles it into one file (dist-mcp/), so it starts in about a second. The bundle is used only when
-// it's newer than every source file that went into it; otherwise this starts from the source, slow but never stale.
+// Starts the Sprint Desk MCP server (`sprint-desk`) for Claude Code. The server's code (mcp-server.js) pulls in a few
+// hundred files from node_modules, and under WSL each read from the Windows drive is slow: about 10 seconds before it
+// can answer. `npm run build` bundles it into one file (dist-mcp/), so it starts in about a second. The bundle is used
+// only when it's newer than every source file that went into it; otherwise this starts from the source, slow but never
+// stale.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

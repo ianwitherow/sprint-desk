@@ -1,12 +1,11 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { CornerLeftUp } from 'lucide-react';
-import { useOpenItems } from '../lib/api.js';
 import { useImagePaste } from '../lib/imagePaste.js';
 import { evalMath } from '../lib/math.js';
 import { cx, load, save } from '../lib/util.js';
 import { PlaceFields, TaskFields, descriptionFor, useCreateItem, useDestination } from './AddChild.jsx';
-import { Picker } from './Picker.jsx';
+import { ParentPicker, typeOrder, useParentTypes } from './ParentPicker.jsx';
 import { Button, TypeIcon, useApp } from './ui.jsx';
 
 // One dialog for the whole app: a new work item of any type on the team's backlog, under a parent or on its own.
@@ -18,31 +17,8 @@ const subscribe = (f) => (subs.add(f), () => subs.delete(f));
 /** Opens the new item dialog (once a menu that asked has closed). `parent` ({ id, type, title }) starts it under one. */
 export const askNewItem = (opts = {}) => setTimeout(() => set(opts), 0);
 
-/** The team's backlog types from the top down (Epic, Feature, User Story, Bug, Task), from what goes under what. */
-function typeOrder(childTypes) {
-  if (!childTypes) return [];
-  const below = new Set(Object.values(childTypes).flat());
-  const out = [];
-  let level = Object.keys(childTypes).filter((t) => !below.has(t));
-  while (level.length) {
-    out.push(...level);
-    level = [...new Set(level.flatMap((t) => childTypes[t] || []))].filter((t) => !out.includes(t));
-  }
-  return out;
-}
-
 // The first type whose children have none of their own: the stories level (User Story, Product Backlog Item).
 const storyType = (childTypes, order) => order.find((t) => childTypes[t]?.length && childTypes[t].every((c) => !childTypes[c])) || order[0];
-
-const plural = (t) => (/[^aeiou]y$/i.test(t) ? `${t.slice(0, -1)}ies` : `${t}s`);
-
-// Every word typed is somewhere in the title, its number or its parents.
-const byWords = (value, search, keywords = []) => {
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return 1;
-  const text = [value, ...keywords].join(' ').toLowerCase();
-  return words.every((w) => text.includes(w.replace(/^#/, ''))) ? 1 : 0;
-};
 
 export function NewItemDialog({ iteration }) {
   const opts = useSyncExternalStore(subscribe, () => asking);
@@ -67,10 +43,9 @@ function NewItemForm({ opts, iteration, onClose }) {
     save('newItemType', t);
   };
   // What it can go under. A parent picked for another type stays put, ignored, until a type it takes is picked again.
-  const parentTypes = useMemo(() => order.filter((p) => childTypes?.[p]?.includes(type)), [order, childTypes, type]);
+  const parentTypes = useParentTypes(type);
   const [parentPick, setParent] = useState(opts.parent || null);
   const parent = parentPick && parentTypes.includes(parentPick.type) ? parentPick : null;
-  const candidates = useOpenItems(team, parentTypes, parentTypes.length > 0);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [mine, setMine] = useState(true);
@@ -84,27 +59,6 @@ function NewItemForm({ opts, iteration, onClose }) {
   const { label: descLabel, required: needsDescription } = descriptionFor(types, type);
   const create = useCreateItem();
   const ready = title.trim() && (!needsDescription || description.trim()) && !uploading && !create.isPending;
-
-  const list = candidates.data || [];
-  // The parent it started under, even when it isn't in the list (closed, or outside the team's area).
-  const shown = parentPick && !list.some((i) => i.id === parentPick.id) ? [parentPick, ...list] : list;
-  const groups = [
-    { heading: '', items: [{ value: 'none', label: 'No parent', icon: <span className="size-3" /> }] },
-    ...parentTypes.map((pt) => ({
-      heading: plural(pt),
-      items: shown
-        .filter((i) => i.type === pt)
-        .map((i) => ({
-          value: String(i.id),
-          label: i.title,
-          hint: i.path?.map((a) => a.title).join(' › ') || undefined,
-          right: `#${i.id}`,
-          keywords: [String(i.id), ...(i.path || []).map((a) => a.title)],
-          icon: <TypeIcon type={i.type} size={11} />,
-          item: i,
-        })),
-    })),
-  ];
 
   const submit = (e) => {
     e?.preventDefault();
@@ -155,31 +109,7 @@ function NewItemForm({ opts, iteration, onClose }) {
           <span className="flex w-16 shrink-0 items-center gap-1.5 text-[12.5px] text-ink-3">
             <CornerLeftUp size={13} /> Parent
           </span>
-          {parentTypes.length ? (
-            <Picker
-              value={parent ? String(parent.id) : 'none'}
-              groups={groups}
-              onSelect={(v) => setParent(v === 'none' ? null : groups.flatMap((g) => g.items).find((i) => i.value === v)?.item || null)}
-              placeholder={`Search ${parentTypes.map(plural).join(' and ').toLowerCase()}...`}
-              width="var(--radix-popover-trigger-width)"
-              filter={byWords}
-              footer={candidates.isLoading ? 'Loading...' : candidates.isError ? `Couldn't load them: ${candidates.error.message}` : null}
-              triggerClassName="min-w-0 flex-1"
-              trigger={
-                parent ? (
-                  <span className="flex min-w-0 items-baseline gap-2">
-                    <TypeIcon type={parent.type} size={11} className="self-center" />
-                    <span className="truncate text-ink">{parent.title}</span>
-                    <span className="shrink-0 font-mono text-[11.5px] text-ink-3">#{parent.id}</span>
-                  </span>
-                ) : (
-                  <span className="text-ink-3">No parent</span>
-                )
-              }
-            />
-          ) : (
-            <span className="text-[13px] text-ink-3">None, top level</span>
-          )}
+          <ParentPicker type={type} value={parent} onChange={setParent} triggerClassName="min-w-0 flex-1" />
         </div>
         <textarea
           ref={descriptionRef}

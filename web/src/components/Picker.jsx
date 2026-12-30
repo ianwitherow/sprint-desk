@@ -9,20 +9,22 @@ import { Truncate } from './ui.jsx';
  * Filterable dropdown. groups: [{ heading, items: [{ value, label, hint, keywords, icon }] }]
  * renderAction(item, highlighted) renders an optional trailing control (e.g. a favorite star).
  * onKeyAction(e, highlightedValue) lets the caller bind extra shortcuts while the list is open.
- */
-/**
  * isSelected: which rows get the check mark, when it's more than the one matching value (several picked at once).
  * filter: cmdk's (value, search, keywords) => score, in place of its loose default (letters in order, anywhere).
+ * variant: 'field' (a bordered box), 'inline' (a label that opens it) or 'bare' (no box: triggerClassName styles it).
+ * onOpen: called as it opens.
  */
-export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search...', width = 360, footer, renderAction, onKeyAction, triggerClassName, align = 'start', variant = 'field', isSelected, filter }) {
+export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search...', width = 360, footer, renderAction, onKeyAction, triggerClassName, align = 'start', variant = 'field', isSelected, filter, onOpen }) {
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState('');
   // Opening starts on the current choice, scrolled to, as a select does.
   const onOpenChange = (o) => {
     if (o) setHighlighted(value && groups.some((g) => g.items.some((i) => i.value === value)) ? value : '');
     setOpen(o);
+    if (o) onOpen?.();
   };
   const inline = variant === 'inline';
+  const bare = variant === 'bare';
   // An inline picker with nothing else to pick is just a label.
   if (inline && groups.reduce((n, g) => n + g.items.length, 0) <= 1) {
     return <span className={cx('inline-flex h-8 min-w-0 items-center px-2 text-[13.5px] font-medium text-ink', triggerClassName)}>{trigger}</span>;
@@ -33,7 +35,9 @@ export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search
         <button
           type="button"
           className={cx(
-            inline
+            bare
+              ? 'group inline-flex min-w-0 items-center gap-1 text-left transition-colors'
+              : inline
               ? 'group inline-flex h-8 min-w-0 items-center gap-1 rounded-lg px-2 text-left text-[13.5px] font-medium text-ink transition-colors hover:bg-hover data-[state=open]:bg-hover'
               : 'group inline-flex h-9 min-w-0 items-center gap-2 rounded-lg border border-line bg-raised/70 px-3 text-left text-[13px] transition-colors hover:border-line-strong data-[state=open]:border-accent-text/50',
             triggerClassName,
@@ -41,8 +45,8 @@ export function Picker({ value, groups, onSelect, trigger, placeholder = 'Search
         >
           <span className={cx("min-w-0 flex-1", !inline && "truncate")}>{trigger}</span>
           <ChevronDown
-            size={inline ? 13 : 15}
-            className={cx('shrink-0 text-ink-3 transition-[transform,opacity] group-data-[state=open]:rotate-180', inline && 'opacity-50 group-hover:opacity-100 group-data-[state=open]:opacity-100')}
+            size={bare ? 12 : inline ? 13 : 15}
+            className={cx('shrink-0 text-ink-3 transition-[transform,opacity] group-data-[state=open]:rotate-180', (inline || bare) && 'opacity-50 group-hover:opacity-100 group-data-[state=open]:opacity-100')}
           />
         </button>
       </Popover.Trigger>

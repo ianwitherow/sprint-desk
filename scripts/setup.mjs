@@ -176,17 +176,27 @@ run('npm', ['run', 'build', '--silent']);
 
 step('Claude Code MCP');
 const mcpPath = path.join(APP, 'mcp.js');
+// Claude Code's name for Sprint Desk's tools. Before 1.1 they were "ado", a name other Azure DevOps servers use too, so
+// an "ado" MCP is renamed only when it runs this checkout.
+const MCP = 'sprint-desk';
+const claude = (args) => spawnSync('claude', args, { encoding: 'utf8', shell: isWin });
 if (!has('claude')) {
   console.log(yellow('Claude Code CLI not found.'), 'Once it is installed, run:');
-  console.log(`  claude mcp add ado -s user -- node "${mcpPath}"`);
+  console.log(`  claude mcp add ${MCP} -s user -- node "${mcpPath}"`);
 } else {
-  const current = spawnSync('claude', ['mcp', 'get', 'ado'], { encoding: 'utf8', shell: isWin });
+  const old = claude(['mcp', 'get', 'ado']);
+  const renaming = old.status === 0 && old.stdout.includes(mcpPath);
+  const current = claude(['mcp', 'get', MCP]);
   if (current.status === 0 && current.stdout.includes(mcpPath)) {
-    console.log('Already registered as "ado".');
-  } else if (await ask(current.status === 0 ? 'An "ado" MCP exists with another path. Point it here?' : 'Register the "ado" MCP for all your Claude Code projects?')) {
-    if (current.status === 0) spawnSync('claude', ['mcp', 'remove', 'ado', '-s', 'user'], { stdio: 'ignore', shell: isWin });
-    run('claude', ['mcp', 'add', 'ado', '-s', 'user', '--', 'node', mcpPath]);
+    console.log(`Already registered as "${MCP}".`);
+  } else if (renaming || (await ask(current.status === 0 ? `A "${MCP}" MCP exists with another path. Point it here?` : `Register the "${MCP}" MCP for all your Claude Code projects?`))) {
+    if (current.status === 0) claude(['mcp', 'remove', MCP, '-s', 'user']);
+    run('claude', ['mcp', 'add', MCP, '-s', 'user', '--', 'node', mcpPath]);
     console.log('Registered. Open Claude sessions pick it up after /mcp, new ones right away.');
+  }
+  if (renaming) {
+    claude(['mcp', 'remove', 'ado', '-s', 'user']);
+    console.log(`Renamed the "ado" MCP to "${MCP}".`);
   }
 }
 

@@ -46,6 +46,8 @@ import { DeleteDialog, askDelete, deleteAsking } from './components/DeleteDialog
 import { CloseKidsDialog } from './components/CloseKidsDialog.jsx';
 import { TagsDialog, tagsAsking } from './components/TagsDialog.jsx';
 import { NewItemDialog, askNewItem } from './components/NewItem.jsx';
+import { ChangeTypeDialog } from './components/ChangeType.jsx';
+import { SplitDialog } from './components/SplitDialog.jsx';
 
 const EMPTY_FOCUS = { now: [], next: [], log: [] };
 // Now holds the focused item plus up to two more; anything past that moves to the top of Next.
@@ -2097,6 +2099,8 @@ export function App() {
       <CloseKidsDialog />
       <TagsDialog />
       <NewItemDialog iteration={iteration} />
+      <ChangeTypeDialog />
+      <SplitDialog />
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import * as CM from '@radix-ui/react-context-menu';
-import { CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Flag, Gauge, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Square, SquareArrowOutUpRight, SquareParking, Tag, Trash2, User, X } from 'lucide-react';
+import { ArrowRightLeft, CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Flag, Gauge, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Split, Square, SquareArrowOutUpRight, SquareParking, Tag, Trash2, User, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { useChangeState, useIterations, useSetAssignee, useSetIteration } from '../lib/api.js';
@@ -13,6 +13,8 @@ import { useTimerControl } from './Time.jsx';
 import { Avatar, Truncate, useApp } from './ui.jsx';
 import { askDelete } from './DeleteDialog.jsx';
 import { askTags } from './TagsDialog.jsx';
+import { askChangeType, swapType } from './ChangeType.jsx';
+import { askSplit } from './SplitDialog.jsx';
 import { MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { useChangePriority } from './Priority.jsx';
 import { PRIORITIES } from '../lib/priority.js';
@@ -344,6 +346,7 @@ function MenuBody({ item, app, origin }) {
     </CM.Item>
   );
   const url = item.url || `${location.origin}/#item=${item.id}`;
+  const swap = swapType(types, item);
 
   // These wait on the request's promise rather than passing callbacks to mutate(): the menu closes (and unmounts) as
   // soon as you pick something, and React Query drops mutate() callbacks for unmounted components, which lost the Undo
@@ -480,6 +483,16 @@ function MenuBody({ item, app, origin }) {
           <Item icon={Tag} hint={item.tags?.length ? item.tags.join(', ') : null} onSelect={() => askTags(item)}>
             Tags...
           </Item>
+          {swap && (
+            <Item icon={ArrowRightLeft} onSelect={() => askChangeType(item)}>
+              Change to {swap}...
+            </Item>
+          )}
+          {item.iterationPath && (
+            <Item icon={Split} onSelect={() => askSplit(item)}>
+              Split...
+            </Item>
+          )}
           <Sep />
           <Item icon={Trash2} hint="Del" danger onSelect={() => askDelete([item])}>
             Delete...

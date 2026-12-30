@@ -476,33 +476,48 @@ namespace SprintDesk.Setup
 
         private static Tool.Result Claude(string args) => Tool.Sys("cmd.exe", "/d /s /c \"claude " + args + "\"", 60000);
 
+        // Claude Code's name for Sprint Desk's tools. Before 1.1 they were "ado", a name other Azure DevOps servers use too.
+        private const string McpName = "sprint-desk", OldMcpName = "ado";
+
         /// <summary>
-        /// Adds Sprint Desk's tools (the "ado" MCP server) to this user's Claude Code, run by this install's Node.js.
-        /// One that points somewhere else is left as it is, unless that place is gone.
+        /// Adds Sprint Desk's tools (the "sprint-desk" MCP server) to this user's Claude Code, run by this install's
+        /// Node.js. One that points at another copy is left as it is, unless that copy is gone. An "ado" server is
+        /// Sprint Desk's from before the rename only when it runs a Sprint Desk; anyone else's is never touched.
         /// </summary>
         private static void RegisterMcp(string root, Log log)
         {
             string node = Path.Combine(root, "node", "node.exe"), mcp = Path.Combine(root, "app", "mcp.js");
-            var get = Claude("mcp get ado");
+            var get = Claude($"mcp get {McpName}");
             if (get.Code == 9009 || get.Output.Contains("is not recognized"))
             {
-                log.Info("Claude Code isn't installed for Windows: skipped its tools");
+                log.Info("Claude Code isn't installed for Windows: skipped the Sprint Desk MCP");
                 return;
             }
-            log.Step("Adding Sprint Desk's tools to Claude Code");
+            log.Step("Installing the Sprint Desk MCP");
+            var old = Claude($"mcp get {OldMcpName}");
+            if (old.Ok)
+            {
+                string was = old.Output.IndexOf(mcp, StringComparison.OrdinalIgnoreCase) >= 0 ? mcp : SprintDeskMcp(old.Output);
+                if (was != null && (was == mcp || !File.Exists(was))) Claude($"mcp remove {OldMcpName} -s user");
+                else if (was != null)
+                {
+                    Notes.Add($"Claude Code's \"{OldMcpName}\" MCP still runs {was}.");
+                    return;
+                }
+            }
             if (get.Ok)
             {
                 if (get.Output.IndexOf(mcp, StringComparison.OrdinalIgnoreCase) >= 0) return;
                 string other = OtherMcp(get.Output);
                 if (other != null && File.Exists(other))
                 {
-                    Notes.Add($"Claude Code's ado tools still run {other}.");
+                    Notes.Add($"Claude Code's Sprint Desk MCP still runs {other}.");
                     return;
                 }
-                Claude("mcp remove ado -s user");
+                Claude($"mcp remove {McpName} -s user");
             }
-            var add = Claude($"mcp add ado -s user -- {Tool.Quote(node)} {Tool.Quote(mcp)}");
-            if (!add.Ok) Notes.Add("Couldn't add Sprint Desk's tools to Claude Code: " + add.Output);
+            var add = Claude($"mcp add {McpName} -s user -- {Tool.Quote(node)} {Tool.Quote(mcp)}");
+            if (!add.Ok) Notes.Add("Couldn't install the Sprint Desk MCP: " + add.Output);
         }
 
         private static string OtherMcp(string output)
@@ -511,13 +526,29 @@ namespace SprintDesk.Setup
             return m.Success ? m.Groups[1].Value : null;
         }
 
+        /// <summary>The mcp.js a Claude Code server runs when it's a Sprint Desk's (an install or a source copy), else null.</summary>
+        private static string SprintDeskMcp(string output)
+        {
+            string path = OtherMcp(output);
+            if (path == null) return null;
+            string dir = Path.GetDirectoryName(path);
+            bool install = File.Exists(Path.Combine(dir, "..", "install.json")) && File.Exists(Path.Combine(dir, "server.js"));
+            bool source = File.Exists(Path.Combine(dir, "lib", "ado.js")) && File.Exists(Path.Combine(dir, "server.js"));
+            bool gone = !File.Exists(path) && path.IndexOf("sprint", StringComparison.OrdinalIgnoreCase) >= 0;
+            return install || source || gone ? path : null;
+        }
+
         private static void UnregisterMcp(string root, Log log)
         {
-            var get = Claude("mcp get ado");
-            if (get.Ok && get.Output.IndexOf(Path.Combine(root, "app", "mcp.js"), StringComparison.OrdinalIgnoreCase) >= 0)
+            string mcp = Path.Combine(root, "app", "mcp.js");
+            foreach (var name in new[] { McpName, OldMcpName })
             {
-                log.Info("Removing Sprint Desk's tools from Claude Code");
-                Claude("mcp remove ado -s user");
+                var get = Claude($"mcp get {name}");
+                if (get.Ok && get.Output.IndexOf(mcp, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    log.Info("Removing the Sprint Desk MCP from Claude Code");
+                    Claude($"mcp remove {name} -s user");
+                }
             }
         }
 

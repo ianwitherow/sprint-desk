@@ -12,6 +12,7 @@ import { attachmentFile, fileIcon, imageFile, openPreview, previewClick } from '
 import { AssigneeMenu, ItemContextMenu } from './ItemContextMenu.jsx';
 import { dragItem } from '../lib/drag.js';
 import { IterationMenu, MenuItem, MenuPopover } from './IterationMenu.jsx';
+import { ParentField } from './ParentPicker.jsx';
 import { PriorityMenu } from './Priority.jsx';
 import { PointsMenu, takesPoints } from './Points.jsx';
 import { StateAction, StateMenu } from './StateMenu.jsx';
@@ -358,6 +359,7 @@ function Body({ item, onOpen }) {
     ],
     ['Assigned', <AssigneeMenu item={item} />],
     ['Iteration', <IterationMenu item={item} />],
+    ['Parent', <ParentField item={item} />],
     item.effort != null && ['Effort', item.effort],
     item.remainingWork != null && ['Remaining', `${item.remainingWork}h`],
     // Only for teams that use Priority (Settings > Board); otherwise it's a default nobody chose.

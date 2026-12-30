@@ -47,9 +47,9 @@ Setup asks how Sprint Desk should run:
 3. **IIS** (when IIS is installed). At **http://sprint.localhost**. Uses the ASP.NET Core Module if IIS has it, or installs Microsoft's [HttpPlatformHandler](https://www.iis.net/downloads/microsoft/httpplatformhandler). Needs admin. A site already called Sprint Desk (from `scripts/setup-iis.ps1`) is taken over with its bindings, and its folder's settings come along.
 4. **Console window**. A Start menu entry starts it in a window; closing the window stops it.
 
-When I sign in and Console window install for you alone and need no admin rights, so they work on a PC where you aren't an administrator. Under the choices, **Start menu shortcut** (on) and **Desktop shortcut** (off) set where Setup puts shortcuts; updates keep your choice.
+When I sign in and Console window install for you alone and need no admin rights, so they work on a PC where you aren't an administrator. Under the choices, **Start menu shortcut** (on) and **Desktop shortcut** (off) set where Setup puts shortcuts, and **Install Sprint Desk MCP** (on) adds Sprint Desk's tools to Claude Code as the `sprint-desk` MCP when the `claude` CLI is installed for Windows; updates keep your choices.
 
-Setup downloads the Node.js the release was built with from nodejs.org (checked against its SHA-256), adds the shortcuts and an Installed apps entry, adds Sprint Desk's tools to Claude Code when the `claude` CLI is installed for Windows, and opens the page. **More options** sets the port, a folder to bring settings and data over from (an earlier source checkout), and whether to add the Claude Code tools.
+Setup downloads the Node.js the release was built with from nodejs.org (checked against its SHA-256), adds the shortcuts, an Installed apps entry and the MCP, and opens the page. **More options** sets the port and a folder to bring settings and data over from (an earlier source checkout). An `ado` MCP left by an earlier Sprint Desk is renamed; one that runs anything else is left alone.
 
 | | When I sign in, Console | Windows service, IIS |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ Without the window: `Sprint-Desk-Setup.exe /quiet /mode=signin|service|iis|conso
 curl -fsSL https://github.com/ianwitherow/sprint-desk/releases/latest/download/install.sh | sh
 ```
 
-It installs into `~/Library/Application Support/Sprint Desk` (macOS) or `~/.local/share/sprint-desk` (Linux) with its own Node.js, asks whether to start when you log in (a LaunchAgent, or a systemd user service) or only when you run it, adds Sprint Desk's tools to Claude Code, and puts a `sprint-desk` command in `~/.local/bin`: `sprint-desk start`, `stop`, `restart`, `status`, `open`, `logs`, `update` and `uninstall`. Options go after `sh -s --`, e.g. `sh -s -- --yes --mode=login --port=5179`.
+It installs into `~/Library/Application Support/Sprint Desk` (macOS) or `~/.local/share/sprint-desk` (Linux) with its own Node.js, asks whether to start when you log in (a LaunchAgent, or a systemd user service) or only when you run it, adds Sprint Desk's tools to Claude Code (the `sprint-desk` MCP), and puts a `sprint-desk` command in `~/.local/bin`: `sprint-desk start`, `stop`, `restart`, `status`, `open`, `logs`, `update` and `uninstall`. Options go after `sh -s --`, e.g. `sh -s -- --yes --mode=login --port=5179`.
 
 ### First run
 
@@ -97,7 +97,7 @@ cd SprintDesk
 npm run setup
 ```
 
-`npm run setup` installs packages, builds the UI, registers the `ado` MCP with Claude Code (if the `claude` CLI is installed), and asks how to run it: at login (a hidden Startup entry on Windows, a LaunchAgent on macOS, a systemd user service on Linux; http://sprint.localhost:5179), IIS on Windows (http://sprint.localhost), or a console you start with `npm start`. Settings and data stay in the checkout (gitignored). Run it again to change how it runs; `npm run setup -- --remove-startup` removes the login entry, `scripts/remove-iis.ps1` (elevated) the IIS site; non-interactive: `npm run setup -- --yes --mode=login|iis|console`.
+`npm run setup` installs packages, builds the UI, registers the `sprint-desk` MCP with Claude Code (if the `claude` CLI is installed), and asks how to run it: at login (a hidden Startup entry on Windows, a LaunchAgent on macOS, a systemd user service on Linux; http://sprint.localhost:5179), IIS on Windows (http://sprint.localhost), or a console you start with `npm start`. Settings and data stay in the checkout (gitignored). Run it again to change how it runs; `npm run setup -- --remove-startup` removes the login entry, `scripts/remove-iis.ps1` (elevated) the IIS site; non-interactive: `npm run setup -- --yes --mode=login|iis|console`.
 
 To update a checkout:
 
@@ -166,8 +166,11 @@ The item panel's State field has the next step beside the state: **Start** for w
 ## Working with items
 
 - **New work item**: the + beside search (or `c`, or New work item in `Ctrl+K`) makes an item of any type on the team's backlog, on its own or under a parent you pick from the open items it can go under in your team's area. The + on a row still adds a child to that row.
-- **Right-click any item** (tree, board, tray, Focus, week grid, item panel) for Open, Open in ADO, Pin to Now / Add to Next / Unpin, start or stop the timer, change state, add to the sprint or move to the backlog, and copy (number and title, branch name, link).
+- **Right-click any item** (tree, board, tray, Focus, week grid, item panel) for Open, Open in ADO, Pin to Now / Add to Next / Unpin, start or stop the timer, change state, add to the sprint or move to the backlog, copy (number and title, branch name, link), tags, Change to Task or Bug, Split and Delete.
 - **Sprint in or out**: in the item panel, the Iteration field moves an item into the current sprint or back to the backlog (with Undo); items outside the sprint show an "Add to sprint" button there.
+- **Parent**: the item panel's Parent field puts the item under another one (any open item of a type it can go under in your team's backlog) or under none, with Undo.
+- **Change to Task / Change to Bug** (right-click, or the item panel's ⋯) changes the item's type and keeps its number. When its parent can't take the new type (a Feature can't hold Tasks where bugs sit beside stories), pick another parent first; its state keeps its name, or one that means the same. Azure DevOps Services only: Server can't change types.
+- **Split...** (right-click, or the item panel's ⋯) continues an item in another sprint, as the Split! extension does: a copy lands there under the same parent, linked to the original as Related, with its description, acceptance criteria, repro steps, assignee, priority, attachments and (optionally) tags. Each child is copied under the copy, moved there or left. Open work named for the sprint ("Support S08") defaults to Copy, renamed for the new sprint; other open work defaults to Move; finished work stays. Every title is editable, and each original's checkbox (or Close originals for all) closes it. A copied task brings its remaining hours, and its closed original drops them. One Undo puts it all back.
 - **Search** (Ctrl+K and "+ Add") covers the selected team's area paths, sprint items first and then the most recently changed. An exact work item number opens anything. Matches from outside the view show at once from the server's index of items it has seen (the last year of the project's changes, kept in `.cache/`), then Azure DevOps' own search replaces them when it answers.
 - **Feature filter**: the chips above the Board and Tree narrow both to one feature (or Epic, or top-level parent).
 - **Activity on the card**: the item panel's Activity section (folded until opened, remembered) is its whole history, newest first: created, state and assignment changes, moves, edits, links, attachments and comments, and with developer features its pull requests, deployments, tracked-branch stages and saved branches. One person's changes a few minutes apart read as one entry; the links Azure DevOps adds by itself when a pull request opens or merges are left out.
@@ -253,7 +256,7 @@ Off until turned on. Once turned on (with the project name your notes start with
 
 ## Claude sessions on work items
 
-Each Claude Code session's `ado` MCP knows its session id, project folder and Windows Terminal tab (from Claude Code's environment). When a session calls `link_session` (or looks an item up with `work_item` / `work_status` / `get_attachment`), it writes `sessions/<id>.json` here and keeps a 30-second heartbeat; sessions that never touch a work item never appear. The dashboard shows them on linked items (terminal icon in the tree and Now rows, a "Claude sessions" section in the item panel, and Ctrl+K):
+Each Claude Code session's Sprint Desk MCP knows its session id, project folder and Windows Terminal tab (from Claude Code's environment). When a session calls `link_session` (or looks an item up with `work_item` / `work_status` / `get_attachment`), it writes `sessions/<id>.json` here and keeps a 30-second heartbeat; sessions that never touch a work item never appear. The dashboard shows them on linked items (terminal icon in the tree and Now rows, a "Claude sessions" section in the item panel, and Ctrl+K):
 
 - **Active** (used in the last 30 minutes), **Idle** (open but quiet), **Closed** (heartbeat stopped). Closed ones stay as history for 120 days.
 - **Find tab** makes the session's Windows Terminal tab ring and show a progress ring for 8 seconds.
@@ -309,7 +312,7 @@ That comment is how the link and the file are tied together, so the mapping live
 Setup (or install.sh, or `npm run setup`) registers it for you. By hand:
 
 ```sh
-claude mcp add ado -s user -- node /path/to/SprintDesk/mcp.js
+claude mcp add sprint-desk -s user -- node /path/to/SprintDesk/mcp.js
 ```
 
 `npm run build` also bundles the server into `dist-mcp/`, which it starts from in well under a second (from source it can take ten seconds under WSL, where every file read from the Windows drive is slow). After a code change and before the next build it starts from source, so it's never out of date.

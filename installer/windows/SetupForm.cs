@@ -200,8 +200,11 @@ namespace SprintDesk.Setup
             menuBox.CheckedChanged += (s, e) => { if (menuBox.Enabled) _startMenu = menuBox.Checked; };
             var desk = new CheckBox { Text = "Desktop shortcut", Checked = _desktop, AutoSize = true, Location = new Point(S(190), y + S(2)), ForeColor = Ink };
             desk.CheckedChanged += (s, e) => _desktop = desk.Checked;
+            var mcp = new CheckBox { Text = "Install Sprint Desk MCP", Checked = _mcp, AutoSize = true, Location = new Point(S(360), y + S(2)), ForeColor = Ink };
+            mcp.CheckedChanged += (s, e) => _mcp = mcp.Checked;
             _body.Controls.Add(menuBox);
             _body.Controls.Add(desk);
+            _body.Controls.Add(mcp);
             y += S(30);
 
             if (_more) y = MoreOptions(y + S(6));
@@ -227,7 +230,7 @@ namespace SprintDesk.Setup
             ShowChoose();
         }
 
-        /// <summary>Port, where settings come from, and Claude Code.</summary>
+        /// <summary>Port, and where settings come from.</summary>
         private int MoreOptions(int y)
         {
             if (_mode != Mode.Iis)
@@ -252,11 +255,7 @@ namespace SprintDesk.Setup
             _body.Controls.Add(from);
             _body.Controls.Add(browse);
             y += S(32);
-            y = Para(_installed == null ? "A Sprint Desk folder to bring settings and data from (optional)." : "Brings over only what's missing here.", y, Muted, 8.75f);
-            var mcp = new CheckBox { Text = "Add Sprint Desk's tools to Claude Code", Checked = _mcp, AutoSize = true, Location = new Point(0, y + S(8)), ForeColor = Ink };
-            mcp.CheckedChanged += (s, e) => _mcp = mcp.Checked;
-            _body.Controls.Add(mcp);
-            return y + S(36);
+            return Para(_installed == null ? "A Sprint Desk folder to bring settings and data from (optional)." : "Brings over only what's missing here.", y, Muted, 8.75f) + S(8);
         }
 
         private void ShowUninstall()

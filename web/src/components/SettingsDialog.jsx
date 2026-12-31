@@ -861,10 +861,11 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && results[0] && reveal(results[0])}
-                placeholder="Search settings  /"
+                placeholder="Search settings"
                 aria-label="Search settings"
                 className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3"
               />
+              {!query && <kbd className="pointer-events-none shrink-0 max-md:hidden">/</kbd>}
             </label>
             <IconButton label="Close" onClick={close}>
               <X size={17} />

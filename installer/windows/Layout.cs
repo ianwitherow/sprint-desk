@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 namespace SprintDesk.Setup
 {
@@ -64,6 +65,16 @@ namespace SprintDesk.Setup
         /// *.localhost themselves, and the name keeps Sprint Desk's saved choices apart from anything else on localhost.
         /// </summary>
         public static string Url(Mode m, int port) => m == Mode.Iis ? "http://" + IisHost : $"http://{IisHost}:{port}";
+
+        /// <summary>The host name in an address, or null.</summary>
+        public static string HostOf(string url) => Uri.TryCreate(url ?? "", UriKind.Absolute, out var u) ? u.Host : null;
+
+        /// <summary>
+        /// A name a no-admin install can be reached at without a hosts entry: localhost, or a name ending in .localhost
+        /// (browsers resolve those themselves, and the server answers to them).
+        /// </summary>
+        public static bool LocalName(string host) =>
+            host != null && Regex.IsMatch(host, @"^(localhost|([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+localhost)$", RegexOptions.IgnoreCase);
 
         public static string SetupLogs => Path.Combine(Path.GetTempPath(), "Sprint Desk Setup");
     }

@@ -50,6 +50,7 @@ namespace SprintDesk.Setup
 
         private Mode _mode = Mode.SignIn;
         private int _port = Places.DefaultPort;
+        private string _host = Places.IisHost;
         private string _import;
         private bool _mcp = true;
         private bool _mcpWsl = true;
@@ -114,6 +115,7 @@ namespace SprintDesk.Setup
             {
                 _mode = _installed.Mode;
                 _port = _installed.Port;
+                if (_installed.Mode != Mode.Iis) _host = Places.HostOf(_installed.Url) ?? Places.IisHost;
                 _mcp = _installed.Mcp;
                 _mcpWsl = _installed.McpWsl;
                 _startMenu = _installed.StartMenu;
@@ -248,15 +250,18 @@ namespace SprintDesk.Setup
         {
             if (_mode != Mode.Iis)
             {
-                _body.Controls.Add(new Label { Text = "Port", AutoSize = true, Location = new Point(0, y + S(4)), ForeColor = Ink });
-                var port = new TextBox { Text = _port.ToString(), Bounds = new Rectangle(S(96), y, S(80), S(26)), BorderStyle = BorderStyle.FixedSingle };
+                // http:// [host] : [port]. An update starts from the address it had (Plan.For).
+                _body.Controls.Add(new Label { Text = "Address", AutoSize = true, Location = new Point(0, y + S(4)), ForeColor = Ink });
+                _body.Controls.Add(new Label { Text = "http://", AutoSize = true, Location = new Point(S(96), y + S(4)), ForeColor = Muted });
+                var host = new TextBox { Text = _host, Bounds = new Rectangle(S(140), y, S(200), S(26)), BorderStyle = BorderStyle.FixedSingle };
+                host.TextChanged += (s, e) => _host = host.Text.Trim();
+                _body.Controls.Add(host);
+                _body.Controls.Add(new Label { Text = ":", AutoSize = true, Location = new Point(S(344), y + S(4)), ForeColor = Muted });
+                var port = new TextBox { Text = _port.ToString(), Bounds = new Rectangle(S(356), y, S(64), S(26)), BorderStyle = BorderStyle.FixedSingle };
                 port.TextChanged += (s, e) => { if (int.TryParse(port.Text, out var p)) _port = p; };
                 _body.Controls.Add(port);
-                // The address it will have: an update that keeps its mode and port keeps its own (Plan.Url).
-                string AddressAt(string p) => _installed != null && _installed.Mode == _mode && _installed.Port.ToString() == p ? _installed.Url : $"http://{Places.IisHost}:{p}";
-                _body.Controls.Add(new Label { Text = AddressAt(_port.ToString()), AutoSize = true, Location = new Point(S(188), y + S(4)), ForeColor = Muted, Name = "portUrl" });
-                port.TextChanged += (s, e) => { var l = _body.Controls["portUrl"]; if (l != null) l.Text = AddressAt(port.Text); };
-                y += S(36);
+                y += S(32);
+                y = Para("localhost, or any name ending in .localhost.", y, Muted, 8.75f) + S(10);
             }
             _body.Controls.Add(new Label { Text = "Settings from", AutoSize = true, Location = new Point(0, y + S(4)), ForeColor = Ink });
             var from = new TextBox { Text = _import ?? "", Bounds = new Rectangle(S(96), y, _body.Width - S(96 + 92), S(26)), BorderStyle = BorderStyle.FixedSingle };
@@ -308,7 +313,11 @@ namespace SprintDesk.Setup
             bool update = plan.Previous != null;
             _subtitle.Text = $"Version {Payload.Version}";
             int y = Heading(update ? $"Updated to {Payload.Version}" : $"Sprint Desk {Payload.Version} is ready", 0);
-            if (update) y = Para(plan.Previous.Mode != plan.Mode ? $"It now {Modes.Describe(plan.Mode)} at {plan.Url}." : "Open pages will offer to reload.", y + S(6), Muted);
+            bool moved = update && !string.Equals(plan.Previous.Url, plan.Url, StringComparison.OrdinalIgnoreCase);
+            if (update && plan.Previous.Mode != plan.Mode) y = Para($"It now {Modes.Describe(plan.Mode)} at {plan.Url}.", y + S(6), Muted);
+            // A new address is a new place to the browser: its saved theme and views stay with the old one.
+            else if (moved) y = Para($"It's now at {plan.Url}. Your browser keeps the theme and views per address, so set them again there.", y + S(6), Muted);
+            else if (update) y = Para("Open pages will offer to reload.", y + S(6), Muted);
             else y = Para($"It {Modes.Describe(plan.Mode)} at {plan.Url}.", y + S(6), Muted);
             foreach (var note in Installer.Notes) y = Para("- " + note, y + S(8), Ink, 9f);
             AddDetails(y + S(18), false);
@@ -316,7 +325,7 @@ namespace SprintDesk.Setup
             Links("Show details", ToggleDetails, null, null);
             AcceptButton = _primary;
             Fit(y / _k);
-            if (update && Installer.Notes.Count == 0 && plan.Previous.Mode == plan.Mode)
+            if (update && !moved && Installer.Notes.Count == 0 && plan.Previous.Mode == plan.Mode)
             {
                 _closeIn = 8;
                 CountDown();
@@ -374,11 +383,13 @@ namespace SprintDesk.Setup
             {
                 bool ours = _installed != null && _installed.Mode != Mode.Iis && _installed.Port == _port;
                 if (_port < 1024 || _port > 65535) { Warn("The port must be between 1024 and 65535."); return; }
+                if (!Places.LocalName(_host)) { Warn("The address must be localhost or end in .localhost."); return; }
                 if (!ours && !Installer.PortFree(_port)) { Warn($"Port {_port} is in use. Choose another under More options."); return; }
             }
             if (_import != null && !File.Exists(Path.Combine(_import, "config.json"))) { Warn($"{_import} has no config.json."); return; }
             var plan = Plan.For(_mode, _installed);
             plan.Port = _port;
+            plan.Host = _host.ToLowerInvariant();
             plan.ImportFrom = _import;
             plan.Mcp = _mcp;
             plan.McpWsl = _mcpWsl;

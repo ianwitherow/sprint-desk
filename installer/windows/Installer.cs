@@ -21,6 +21,8 @@ namespace SprintDesk.Setup
         public bool Uninstall;
         public Mode Mode = Mode.SignIn;
         public int Port = Layout.DefaultPort;
+        /// <summary>The host name in its address, when it isn't IIS (always Layout.IisHost): localhost or a *.localhost name.</summary>
+        public string Host = Layout.IisHost;
         public string Root;
         public string DataDir;
         /// <summary>A folder to bring settings and data from (a source checkout), when the data folder has none yet.</summary>
@@ -41,11 +43,8 @@ namespace SprintDesk.Setup
         public Installed Previous;
 
         public Scope Scope => Modes.ScopeOf(Mode);
-        /// <summary>
-        /// Its address (Layout.Url). An update that keeps the mode and port keeps the address it had, as browsers keep
-        /// a page's saved choices (theme, views) per address.
-        /// </summary>
-        public string Url => Mode != Mode.Iis && Previous != null && Previous.Mode == Mode && Previous.Port == Port && !string.IsNullOrEmpty(Previous.Url) ? Previous.Url : Layout.Url(Mode, Port);
+        /// <summary>Its address: http://sprint.localhost under IIS, else http://Host:Port.</summary>
+        public string Url => Mode == Mode.Iis ? Layout.Url(Mode, 80) : $"http://{Host}:{Port}";
 
         /// <summary>Installing as `mode`: where an install of that scope lives (the current one's folders when it has that scope).</summary>
         public static Plan For(Mode mode, Installed previous)
@@ -59,6 +58,9 @@ namespace SprintDesk.Setup
                 Root = same ? previous.Root : Layout.Root(scope),
                 DataDir = same && previous.DataDir != null ? previous.DataDir : Layout.Data(scope),
                 Port = previous != null && previous.Mode != Mode.Iis ? previous.Port : Layout.DefaultPort,
+                // An update keeps the name it was reached at (localhost before 1.1), as browsers keep a page's saved
+                // choices (theme, views) per address; More options can change it.
+                Host = (previous != null && previous.Mode != Mode.Iis ? Layout.HostOf(previous.Url) : null) ?? Layout.IisHost,
                 Mcp = previous?.Mcp ?? true,
                 McpWsl = previous?.McpWsl ?? true,
                 StartMenu = previous?.StartMenu ?? true,
@@ -80,6 +82,7 @@ namespace SprintDesk.Setup
             ["userSid"] = UserSid,
             ["setupExe"] = SetupExe,
             ["previous"] = Previous?.Root,
+            ["host"] = Host,
             ["mcp"] = Mcp,
             ["mcpWsl"] = McpWsl,
             ["startMenu"] = StartMenu,
@@ -94,6 +97,7 @@ namespace SprintDesk.Setup
                 Uninstall = Json.Bool(d, "uninstall"),
                 Mode = Modes.Parse(Json.Str(d, "mode")) ?? Mode.SignIn,
                 Port = Json.Int(d, "port", Layout.DefaultPort),
+                Host = Json.Str(d, "host") ?? Layout.IisHost,
                 Root = Json.Str(d, "root"),
                 DataDir = Json.Str(d, "dataDir"),
                 ImportFrom = Json.Str(d, "importFrom"),

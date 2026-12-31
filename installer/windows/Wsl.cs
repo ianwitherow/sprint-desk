@@ -46,21 +46,25 @@ namespace SprintDesk.Setup
             {
                 var (status, detail) = Run(distro, "add", Path.Combine(root, "app", "mcp.js"), log);
                 string where = $"WSL ({distro})";
+                // One line per distro in the log, whatever happened; the ones worth acting on go on the last screen too.
+                string note = null, line;
                 switch (status)
                 {
-                    case "added": log.Info($"{where}: installed the Sprint Desk MCP, run by {detail}"); break;
-                    case "ok": log.Info($"{where}: the Sprint Desk MCP was already installed"); break;
-                    case "no-claude": log.Info($"{where}: Claude Code isn't installed there"); break;
+                    case "added": line = $"{where}: installed the Sprint Desk MCP, run by {detail}"; break;
+                    case "ok": line = $"{where}: the Sprint Desk MCP was already installed"; break;
+                    case "no-claude": line = $"{where}: Claude Code isn't installed there"; break;
                     case "elsewhere":
                         int colon = detail.IndexOf(':');
                         string name = colon > 0 ? detail.Substring(0, colon) : "sprint-desk";
                         string path = colon > 0 ? detail.Substring(colon + 1) : detail;
-                        Installer.Notes.Add(name == "ado" ? $"Claude Code's \"ado\" MCP in {where} still runs {path}." : $"Claude Code's Sprint Desk MCP in {where} still runs {path}.");
+                        line = note = name == "ado" ? $"Claude Code's \"ado\" MCP in {where} still runs {path}." : $"Claude Code's Sprint Desk MCP in {where} still runs {path}.";
                         break;
-                    case "old-node": Installer.Notes.Add($"Claude Code in {where} needs Node 18 or later for the Sprint Desk MCP."); break;
-                    case "fail": Installer.Notes.Add($"Couldn't install the Sprint Desk MCP in {where}: {detail}"); break;
-                    default: log.Info($"{where}: {detail}"); break;
+                    case "old-node": line = note = $"Claude Code in {where} needs Node 18 or later for the Sprint Desk MCP (it has {(detail == "none" ? "none" : "Node " + detail)})."; break;
+                    case "fail": line = note = $"Couldn't install the Sprint Desk MCP in {where}: {detail}"; break;
+                    default: line = $"{where}: couldn't check it: {detail}"; break;
                 }
+                log.Info(line);
+                if (note != null) Installer.Notes.Add(note);
             }
         }
 

@@ -14,7 +14,7 @@ namespace SprintDesk.Setup
     /// One exe, several jobs:
     ///   (none)            the Setup window: install, update (/update starts at once), /modify, /uninstall;
     ///                     /root=dir for an install somewhere other than its usual folder
-    ///   /quiet            no window: /mode=signin|service|iis|console /port=N /root=dir /data=dir /import=dir
+    ///   /quiet            no window: /mode=signin|service|iis|console /port=N /host=name /root=dir /data=dir /import=dir
     ///                     /no-mcp /no-wsl-mcp /no-start /shortcuts=start,desktop|none (default: as before, or
     ///                     the Start menu only), or /uninstall [/delete-data]. Exit code 0 when it worked.
     ///   /run              the background process started at sign-in (keeps the server running)
@@ -127,6 +127,11 @@ namespace SprintDesk.Setup
                 if (root != null) plan.Root = Path.GetFullPath(root);
                 if (args["data"] != null) plan.DataDir = Path.GetFullPath(args["data"]);
                 if (args["port"] != null) plan.Port = int.Parse(args["port"]);
+                if (args["host"] != null)
+                {
+                    if (!Layout.LocalName(args["host"])) throw new SetupException("The host must be localhost or a name ending in .localhost.");
+                    plan.Host = args["host"].ToLowerInvariant();
+                }
                 plan.ImportFrom = args["import"];
                 if (args.Has("no-mcp")) plan.Mcp = false;
                 if (args.Has("no-wsl-mcp")) plan.McpWsl = false;

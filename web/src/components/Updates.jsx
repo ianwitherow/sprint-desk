@@ -147,12 +147,19 @@ export function UpdateSettings({ config }) {
 
   return (
     <div className="space-y-5 text-[13px]">
-      <div className="flex items-baseline gap-3">
-        <span className="font-display text-[20px] font-medium text-ink">Sprint Desk {d?.current || ''}</span>
-        {d && (
-          <span className="text-[12.5px] text-ink-3">
-            {d.install ? `${howItRuns(d.install)}, at ${d.install.url}` : 'Running from a source folder'}
-          </span>
+      <div>
+        <div className="flex items-baseline gap-3">
+          <span className="font-display text-[20px] font-medium text-ink">Sprint Desk {d?.current || ''}</span>
+          {d && (
+            <span className="text-[12.5px] text-ink-3">
+              {d.install ? `${howItRuns(d.install)}, at ${d.install.url}` : 'Running from a source folder'}
+            </span>
+          )}
+        </div>
+        {d?.repoPage && (
+          <a href={d.repoPage} target="_blank" rel="noopener noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-[12.5px] text-accent-text underline-offset-2 hover:underline">
+            {d.repoPage.replace(/^https:\/\//, '')} <ExternalLink size={11} />
+          </a>
         )}
       </div>
 

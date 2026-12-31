@@ -6,7 +6,7 @@ npm run release -- patch      # or minor, major, or a version like 1.4.0
 
 `scripts/release.mjs` checks that you're on `main` with nothing uncommitted and level with `origin/main`, sets the version in `package.json`, commits `Release v<version>`, tags it and pushes. The tag starts [the Release workflow](../.github/workflows/release.yml):
 
-1. **build** (Ubuntu): checks the tag matches `package.json`, runs `npm ci`, `npm run build` and `node scripts/release-build.mjs`. That stages the app in `release/stage/app` (with `release.json`, naming the Node.js version it runs on: the newest 24.x, or `NODE_VERSION`) and makes `sprint-desk.tar.gz` and `install.sh`.
+1. **build** (Ubuntu): checks the tag matches `package.json`, runs `npm ci` (with npm 11.6.2, the version the lock file is made with: update the workflow when you change npm), `npm run build` and `node scripts/release-build.mjs`. That stages the app in `release/stage/app` (with `release.json`, naming the Node.js version it runs on: the newest 24.x, or `NODE_VERSION`) and makes `sprint-desk.tar.gz` and `install.sh`.
 2. **setup** (Windows): builds `Sprint-Desk-Setup.exe` from `installer/windows`, which carries the staged app inside it.
 3. **publish** (Ubuntu): writes `SHA256SUMS` and publishes the release with the commits since the last one as its notes.
 

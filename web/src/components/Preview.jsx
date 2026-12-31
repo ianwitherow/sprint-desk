@@ -5,7 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Film, Image as ImageIcon, Music, Paperclip, X } from 'lucide-react';
 import { attachmentUrl } from '../lib/api.js';
 import { cx } from '../lib/util.js';
-import { Tip } from './ui.jsx';
+import { Tip, useLinger } from './ui.jsx';
 
 const KINDS = {
   image: /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i,
@@ -64,13 +64,15 @@ export function previewClick(e, files, index) {
 const bar = 'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-white/85 transition-colors hover:bg-white/10 hover:text-white';
 
 export function PreviewHost() {
-  const s = useSyncExternalStore(subscribe, () => state);
+  const live = useSyncExternalStore(subscribe, () => state);
+  // Still shown while it animates out; the arrow keys stop as soon as it closes.
+  const s = useLinger(live);
   const file = s?.files[s.index];
   const many = s?.files.length > 1;
   const step = (d) => s && set({ ...s, index: (s.index + d + s.files.length) % s.files.length });
 
   useEffect(() => {
-    if (!s || !many) return;
+    if (!live || !many) return;
     // Captured first, so the views' own arrow-key shortcuts don't also act.
     const onKey = (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -81,13 +83,13 @@ export function PreviewHost() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [s, many]);
+  }, [live, s, many]);
 
   return (
-    <Dialog.Root open={!!s} onOpenChange={(o) => !o && set(null)}>
+    <Dialog.Root open={!!live} onOpenChange={(o) => !o && set(null)}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[85] bg-black/85 backdrop-blur-sm" />
-        <Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-[86] flex flex-col outline-none">
+        <Dialog.Overlay className="fixed inset-0 z-[85] bg-black/85 backdrop-blur-sm data-[state=closed]:animate-fade-out" />
+        <Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-[86] flex flex-col outline-none data-[state=closed]:animate-sink">
           {file && (
             <>
               <div className="flex shrink-0 items-center gap-2 px-4 py-3 text-white">

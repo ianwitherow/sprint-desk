@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, ChevronDown, CircleArrowRight, CircleCheck, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestCreate, MessageSquare, NotebookPen, Paperclip, RefreshCw, Rocket, Search, Sparkles, StickyNote, X } from 'lucide-react';
 import { attachmentUrl, useCan, useFeed, usePushes, useWorklog } from '../lib/api.js';
 import { commentsOf, filesOf, samePerson, stageHeadline } from '../lib/notify.js';
-import { cx, dayLabel, displayName, load, save, timeAgo } from '../lib/util.js';
+import { cx, dayLabel, displayName, load, save, timeAgo, outLink, sprintUrl } from '../lib/util.js';
 import { useHighlight } from '../lib/highlight.js';
 import { wordSearch } from '../lib/search.js';
 import { isMine } from '../lib/workitems.js';
@@ -14,6 +14,7 @@ import { NoteText, timeRange } from './WorkLog.jsx';
 import { MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { Avatar, Empty, IconButton, ItemLink, Skeleton, Tip, Truncate, useApp } from './ui.jsx';
 import { ItemHierarchy } from './SprintPane.jsx';
+import { RepoPicker } from './RepoPicker.jsx';
 
 // The team stream: pushes, sprint changes, comments, files and the work log, newest first. Focus's "On the team" card
 // shows the latest few; the Activity page shows it all, by day. Both use the same kind toggles.
@@ -242,7 +243,13 @@ function rowLabel(e, kind, self) {
 }
 
 function ItemUpdateRow({ event: e, full }) {
-  const { me } = useApp();
+  const { me, config, team } = useApp();
+  // The sprint named opens its taskboard in Azure DevOps.
+  const sprint = (it) => (
+    <a {...outLink(sprintUrl(config, team, it.path))} className="hover:text-ink hover:underline">
+      {it.name}
+    </a>
+  );
   const kind = kindOf(e);
   const Icon = KIND[kind].icon;
   const files = filesOf(e);
@@ -291,13 +298,13 @@ function ItemUpdateRow({ event: e, full }) {
         ))}
         {kind === 'added' && (
           <Truncate as="div" className="text-[11px] text-ink-3">
-            {e.how === 'created' ? (e.backlog ? 'on' : 'in') : 'to'} {e.iteration.name}
+            {e.how === 'created' ? (e.backlog ? 'on' : 'in') : 'to'} {e.backlog ? e.iteration.name : sprint(e.iteration)}
             {e.assignedYou ? ', assigned to you' : ''}
           </Truncate>
         )}
         {kind === 'removed' && (
           <Truncate as="div" className="text-[11px] text-ink-3">
-            of {e.iteration.name}
+            of {sprint(e.iteration)}
             {e.to ? `, now in ${e.to}` : ''}
           </Truncate>
         )}
@@ -493,8 +500,9 @@ function PeopleMenu({ people, value, onChange }) {
 }
 
 /** The whole team stream on its own page: by day, every kind, with people and search filters. */
-export function ActivityView({ repo, lookup }) {
+export function ActivityView({ repo, lookup, repos, onRepo, config }) {
   const qc = useQueryClient();
+  const can = useCan();
   const { openItem } = useApp();
   const [shown, toggle, showOnly, showAll] = useStreamKinds();
   const [who, setWho] = useState(null);
@@ -561,10 +569,16 @@ export function ActivityView({ repo, lookup }) {
         <div className="min-w-0">
           <h1 className="font-display text-[28px] leading-tight font-medium text-ink">Activity</h1>
           <Truncate as="div" className="text-[12.5px] text-ink-3">
-            {repoInfo?.name ? `${repoInfo.name} · ` : ''}last {days} days
+            last {days} days
           </Truncate>
         </div>
-        <IconButton label="Refresh" onClick={refresh} className="ml-auto">
+        {/* Which repositories the pushes come from (Focus and My week show the same ones). */}
+        {can.pushes && repos && config && (
+          <div className="ml-auto min-w-0">
+            <RepoPicker repos={repos} value={repo} onChange={onRepo} config={config} />
+          </div>
+        )}
+        <IconButton label="Refresh" onClick={refresh} className={cx(!(can.pushes && repos && config) && 'ml-auto')}>
           <RefreshCw size={15} className={cx(pushesQ.isFetching && 'animate-spin')} />
         </IconButton>
       </header>

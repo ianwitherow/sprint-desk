@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Trash2 } from 'lucide-react';
-import { Button, TypeIcon } from './ui.jsx';
+import { Button, TypeIcon, useLinger, CloseX } from './ui.jsx';
 
 // One dialog for the whole app, opened from wherever Delete is offered (right-click menus, the bulk bar, the Delete key).
 let asking = null;
@@ -22,21 +22,23 @@ const SHOWN = 6;
 
 /** onDelete(items): runs once confirmed. */
 export function DeleteDialog({ onDelete }) {
-  const items = useSyncExternalStore(subscribe, () => asking);
+  const asked = useSyncExternalStore(subscribe, () => asking);
+  // Still shown while it animates out.
+  const items = useLinger(asked);
   const close = () => set(null);
   const ids = new Set((items || []).map((i) => i.id));
   // Children that aren't being deleted too: they stay, without a parent.
   const kids = new Set((items || []).flatMap((i) => i.childIds || i.children?.map((c) => c.id) || []).filter((id) => !ids.has(id)));
   const one = items?.length === 1 ? items[0] : null;
   return (
-    <Dialog.Root open={!!items} onOpenChange={(o) => !o && close()}>
+    <Dialog.Root open={!!asked} onOpenChange={(o) => !o && close()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px] data-[state=closed]:animate-fade-out" />
         <Dialog.Content
           aria-describedby={undefined}
           // Closes only the dialog: the app's Escape would close the card behind it too.
           onEscapeKeyDown={(e) => e.stopPropagation()}
-          className="fixed top-1/2 left-1/2 z-[76] w-[min(440px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise"
+          className="fixed top-1/2 left-1/2 z-[76] w-[min(440px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise data-[state=closed]:animate-sink"
         >
           <Dialog.Title className="font-display text-[22px] font-medium">{one ? `Delete #${one.id}?` : `Delete ${items?.length} items?`}</Dialog.Title>
           <ul className="mt-3 space-y-1.5">
@@ -69,6 +71,8 @@ export function DeleteDialog({ onDelete }) {
               <Trash2 size={13} /> Delete
             </Button>
           </div>
+          {/* Last, so opening focuses the dialog's own first control rather than this. */}
+          <CloseX onClick={close} className="absolute top-6 right-4" />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

@@ -3,6 +3,7 @@ import { AlarmClock, Check, ChevronRight, Copy, GitBranch, Lock, NotebookPen, Pe
 import { toast } from 'sonner';
 import { useItemWork, useWorklog, useWorklogActions } from '../lib/api.js';
 import { record } from '../lib/undo.js';
+import { useDraft } from '../lib/unsaved.js';
 import { findDate } from '../lib/dates.js';
 import { branchName, copyText, cx, dayLabel, load, save } from '../lib/util.js';
 import { Button, IconButton, SectionLabel, Tip, useApp, useCollapsed } from './ui.jsx';
@@ -52,6 +53,7 @@ const field = 'h-8 rounded-lg border border-line-strong bg-panel px-2 text-[12.5
 function BranchForm({ initial, suggested, onSave, onCancel }) {
   const [label, setLabel] = useState(initial?.label || '');
   const [name, setName] = useState(initial?.name ?? suggested ?? '');
+  useDraft(label.trim() !== (initial?.label || '') || name.trim() !== (initial?.name ?? suggested ?? '').trim());
   const nameRef = useRef(null);
   useEffect(() => nameRef.current?.select(), []);
   return (
@@ -162,6 +164,7 @@ function EntryForm({ entry, onSave, onCancel }) {
   const [start, setStart] = useState(localTime(entry?.start || now));
   const [end, setEnd] = useState(localTime(entry?.end || now));
   const [note, setNote] = useState(entry?.note || '');
+  useDraft(note.trim() !== (entry?.note || '').trim());
   const submit = (e) => {
     e?.preventDefault();
     if (!note.trim() || !date || !start || !end) return;
@@ -405,6 +408,7 @@ function useNoteActions(item) {
 function NotesForm({ initial = '', onSave, onCancel, className, hint = 'text-ink-3', placeholder, offerReminder = false, tone = 'card' }) {
   const { config } = useApp();
   const [draft, setDraft] = useState(initial);
+  useDraft(draft.trim() !== initial.trim());
   const [remind, setRemind] = useState(false);
   const found = offerReminder ? findDate(draft, { ...REMINDER_DEFAULTS, ...config?.reminders }) : null;
   const save = () => (draft.trim() ? onSave(draft, remind && found ? found.at.toISOString() : undefined).catch(() => {}) : onCancel());

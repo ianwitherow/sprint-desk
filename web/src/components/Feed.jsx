@@ -8,7 +8,7 @@ import { api, attachmentUrl, useCan, useFeed, useFeedActions, useSaveConfig, use
 import { attachmentFile, previewClick } from './Preview.jsx';
 import { TAB_ID, announceNew, askOnFirstClick, commentsOf, extrasOf, filesOf, handOff, idsOf, insecureHint, joinAnd, notifyEvents, onFeedMessage, permission, reviewVerb, stageHeadline, trackTab } from '../lib/notify.js';
 import { lookOf, stageById, tracksStages } from '../lib/stages.js';
-import { cx, dayLabel, displayName } from '../lib/util.js';
+import { cx, dayLabel, displayName, outLink, prBranchUrl, prRepoUrl } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
 import { AppContext, Avatar, Button, CopyId, Empty, IconButton, ItemLink, Skeleton, StateLabel, Tip, Truncate, useApp } from './ui.jsx';
 import { TimeField } from './DateTime.jsx';
@@ -352,7 +352,7 @@ function FeedRow({ event, lookup, onDismiss }) {
   );
 }
 
-/** A Shipping stage's mark, the size of an avatar, in the stage's icon and color. */
+/** A step's mark (Settings > Shipping), the size of an avatar, in the step's icon and color. */
 export function StageIcon({ event: e, size = 30 }) {
   const { config } = useApp();
   const { Icon, color, soft } = lookOf(stageById(config, e.stage, e.label));
@@ -377,11 +377,18 @@ export function PrMeta({ event: e, className }) {
   const pipes = e.pipelines || [];
   return (
     <div className={cx('flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[11.5px] text-ink-3', className)}>
-      <span className="shrink-0 font-mono">PR {e.pr.id}</span>
-      <span className="shrink-0">{e.pr.repo}</span>
+      {/* The number, repository and branch open them in Azure DevOps. */}
+      <a {...outLink(e.pr.url)} className="shrink-0 font-mono hover:text-ink hover:underline">
+        PR {e.pr.id}
+      </a>
+      <a {...outLink(prRepoUrl(e.pr))} className="shrink-0 hover:text-ink hover:underline">
+        {e.pr.repo}
+      </a>
       {e.kind !== 'prDeployed' ? (
         <>
-          <Truncate className="min-w-0">into {e.pr.target}</Truncate>
+          <Truncate as="a" {...outLink(prBranchUrl(e.pr))} className="min-w-0 hover:text-ink hover:underline">
+            into {e.pr.target}
+          </Truncate>
           {e.draft && <span className="shrink-0">draft</span>}
           {e.kind === 'prReview'
             ? !e.yours && e.author && <span className="shrink-0">by {displayName(e.author.displayName)}</span>
@@ -638,8 +645,8 @@ const KIND_OPTIONS = [
   ['prCreated', 'Pull requests you open', 'Including ones Claude opens for you', 'code'],
   ['prReview', 'Pull request reviews', 'Votes on yours, and reviews asked of you', 'code'],
   ['prMerged', 'Your pull requests merged', null, 'code'],
-  ['prDeployed', 'Your merged changes deployed', 'Each environment a release pipeline first puts them on', 'release'],
-  ['stage', 'Work reaching a Shipping stage', 'Settings > Shipping', 'stages'],
+  ['prDeployed', 'Your merged changes deployed', 'Each environment a pipeline first puts them on', 'release'],
+  ['stage', 'Work reaching a step to production', 'Settings > Shipping', 'stages'],
   ['own', 'Your own changes', 'Work you create, move, assign or review, or Claude does as you'],
 ];
 
@@ -674,7 +681,7 @@ export function FeedSettings() {
             <span role="columnheader" className="pb-1.5 text-center">Feed</span>
             <span role="columnheader" className="pb-1.5 text-center">Notify</span>
           </div>
-          {KIND_OPTIONS.filter(([, , , needs]) => !needs || (needs === 'stages' ? can.code && tracksStages(config) : can.dev && can.code && (needs !== 'release' || can.release))).map(([k, label, detail]) => (
+          {KIND_OPTIONS.filter(([, , , needs]) => !needs || (needs === 'stages' ? can.code && tracksStages(config) : can.dev && can.code && (needs !== 'release' || can.deploys))).map(([k, label, detail]) => (
             <div key={k} role="row" className="contents">
               <span role="cell" className="border-t border-line py-2 pr-2">
                 <span className="text-ink-2">{label}</span>

@@ -9,7 +9,7 @@ import { useDebounced, useFind } from '../lib/api.js';
 import { cx, plural } from '../lib/util.js';
 import { opensItem } from '../lib/newTab.js';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
-import { Button, CopyId, Empty, IconButton, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Button, CopyId, Empty, IconButton, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp, CloseX } from './ui.jsx';
 import { TimeField } from './DateTime.jsx';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
@@ -127,6 +127,12 @@ export function EntryEditor({ entry, week, children, align = 'start', side }) {
       <Popover.Portal>
         <Popover.Content align={align} side={side} sideOffset={6} className="z-[80] w-[340px] rounded-xl border border-line-strong bg-raised p-3 shadow-2xl shadow-black/25 data-[state=open]:animate-rise">
           <form onSubmit={save} className="space-y-2.5 text-[12.5px]">
+            <div className="flex items-center text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">
+              Time entry
+              <Popover.Close asChild>
+                <CloseX small className="-my-1 -mr-1 ml-auto" />
+              </Popover.Close>
+            </div>
             <label className="flex items-center gap-2">
               <span className="w-12 shrink-0 text-ink-3">How</span>
               <select value={source} onChange={(e) => setSource(e.target.value)} className={cx(field, 'flex-1')}>

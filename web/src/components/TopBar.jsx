@@ -23,7 +23,7 @@ export function Brand({ onClick, compact, narrow }) {
           <circle cx="18.5" cy="16.5" r="2.2" fill="var(--accent)" stroke="none" />
         </svg>
       </span>
-      {!compact && <span className={cx('font-display text-[19px] font-semibold italic tracking-[-0.01em] whitespace-nowrap text-ink', narrow && 'max-xl:hidden')}>Sprint Desk</span>}
+      {!compact && <span className={cx('font-display text-[19px] font-semibold italic tracking-[-0.01em] whitespace-nowrap text-ink', narrow && 'max-[1680px]:hidden')}>Sprint Desk</span>}
     </Tag>
   );
 }
@@ -89,7 +89,8 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
           {current?.startDate && current.timeFrame && !mobile && (
             <span
               className={cx(
-                'shrink-0 rounded-full px-1.5 py-px text-[10.5px] font-medium',
+                // Under 1440px the sprint's name gets the room instead.
+                'shrink-0 rounded-full px-1.5 py-px text-[10.5px] font-medium max-[1440px]:hidden',
                 current.timeFrame === 'current' ? 'bg-accent-soft text-accent-text' : 'bg-sunken text-ink-3',
               )}
             >
@@ -134,7 +135,7 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
             <Search size={18} />
           </IconButton>
           {feedButton}
-          <MoreMenu teamPicker={teamPicker} personPicker={personPicker} readOnly={readOnly} onReadOnly={onReadOnly} onReleaseNote={onReleaseNote} dark={dark} onTheme={onTheme} onSettings={onSettings} />
+          <MoreMenu teamPicker={teamPicker} personPicker={personPicker} readOnly={readOnly} onReadOnly={onReadOnly} onReleaseNote={onReleaseNote} dark={dark} onTheme={onTheme} onSettings={onSettings} updateDot={updateDot} />
         </div>
       </header>
     );
@@ -171,12 +172,12 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
         type="button"
         onClick={onPalette}
         aria-label={`Search (${shortcut('K')})`}
-        className="group flex h-9 w-9 max-w-full items-center justify-center gap-2.5 rounded-lg border border-line bg-raised/70 text-[13px] text-ink-3 transition-colors hover:border-line-strong hover:text-ink-2 min-[1560px]:w-[280px] min-[1560px]:justify-start min-[1560px]:px-3"
+        className="group flex h-9 w-9 max-w-full shrink-0 items-center justify-center gap-2.5 rounded-lg border border-line bg-raised/70 min-[1800px]:shrink text-[13px] text-ink-3 transition-colors hover:border-line-strong hover:text-ink-2 min-[1800px]:w-[280px] min-[1800px]:justify-start min-[1800px]:px-3"
       >
         <Search size={15} className="shrink-0" />
-        <Truncate className="hidden flex-1 text-left min-[1560px]:inline">Jump to item, sprint, repo...</Truncate>
-        <kbd className="hidden min-[1560px]:inline">{MOD_KEY}</kbd>
-        <kbd className="-ml-1.5 hidden min-[1560px]:inline">K</kbd>
+        <Truncate className="hidden flex-1 text-left min-[1800px]:inline">Jump to item, sprint, repo...</Truncate>
+        <kbd className="hidden min-[1800px]:inline">{MOD_KEY}</kbd>
+        <kbd className="-ml-1.5 hidden min-[1800px]:inline">K</kbd>
       </button>
       </Tip>
       {onNewItem && (
@@ -193,32 +194,43 @@ export function TopBar({ teams, team, onTeam, iterations, iterationId, onIterati
       )}
       {viewToggle}
       {feedButton}
+      {/* Inline when there's room; under 1280px the release note, theme and settings share a menu. */}
       {onReleaseNote && (
-        <IconButton label="Production release note" onClick={onReleaseNote}>
+        <IconButton label="Production release note" onClick={onReleaseNote} className="max-xl:hidden">
           <Rocket size={17} />
         </IconButton>
       )}
-      <IconButton label={dark ? 'Light mode' : 'Dark mode'} onClick={onTheme}>
+      <IconButton label={dark ? 'Light mode' : 'Dark mode'} onClick={onTheme} className="max-xl:hidden">
         {dark ? <Sun size={17} /> : <Moon size={17} />}
       </IconButton>
-      <IconButton label={updateDot ? 'Settings (an update is available)' : 'Settings'} onClick={onSettings} className="relative">
+      <IconButton label={updateDot ? 'Settings (an update is available)' : 'Settings'} onClick={onSettings} className="relative max-xl:hidden">
         <Settings size={17} />
         {updateDot && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-accent ring-2 ring-panel" />}
       </IconButton>
+      <div className="flex shrink-0 xl:hidden">
+        <MoreMenu desktop onReleaseNote={onReleaseNote} dark={dark} onTheme={onTheme} onSettings={onSettings} updateDot={updateDot} />
+      </div>
     </header>
   );
 }
 
-/** The phone's overflow menu: what the desktop top bar shows inline (team, whose work, theme, release note, settings). */
-function MoreMenu({ teamPicker, personPicker, readOnly, onReadOnly, onReleaseNote, dark, onTheme, onSettings }) {
+/**
+ * The overflow menu. On a phone: what the desktop top bar shows inline (team, whose work, theme, release note,
+ * settings). On a narrow desktop window (`desktop`): theme, release note and settings.
+ */
+function MoreMenu({ teamPicker, personPicker, readOnly, onReadOnly, onReleaseNote, dark, onTheme, onSettings, updateDot, desktop }) {
   const [open, setOpen] = useState(false);
   const run = (fn) => () => (setOpen(false), fn());
-  const row = 'flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[14.5px] text-ink active:bg-hover';
+  const row = desktop
+    ? 'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-ink hover:bg-hover'
+    : 'flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[14.5px] text-ink active:bg-hover';
+  const icon = desktop ? 15 : 17;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <IconButton label="More">
+        <IconButton label={updateDot ? 'More (an update is available)' : 'More'} className="relative">
           <Ellipsis size={18} />
+          {updateDot && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-accent ring-2 ring-panel" />}
         </IconButton>
       </Popover.Trigger>
       <Popover.Portal>
@@ -226,33 +238,41 @@ function MoreMenu({ teamPicker, personPicker, readOnly, onReadOnly, onReleaseNot
           align="end"
           sideOffset={8}
           collisionPadding={8}
-          className="z-[60] w-[min(300px,calc(100vw-16px))] rounded-2xl border border-line-strong bg-raised p-1.5 shadow-2xl shadow-black/25 data-[state=open]:animate-rise"
+          className={cx(
+            'z-[60] rounded-2xl border border-line-strong bg-raised p-1.5 shadow-2xl shadow-black/25 data-[state=open]:animate-rise',
+            desktop ? 'w-[230px]' : 'w-[min(300px,calc(100vw-16px))]',
+          )}
         >
-          <div className="px-3 pt-2 pb-1 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Team</div>
-          <div className="flex px-1">{teamPicker}</div>
+          {teamPicker && (
+            <>
+              <div className="px-3 pt-2 pb-1 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Team</div>
+              <div className="flex px-1">{teamPicker}</div>
+            </>
+          )}
           {personPicker && (
             <>
               <div className="px-3 pt-2 pb-1 text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">Showing work for</div>
               <div className="flex px-1 [&>button]:w-full [&>button]:max-w-none">{personPicker}</div>
             </>
           )}
-          <div className="mx-2 my-1.5 h-px bg-line" />
+          {(teamPicker || personPicker) && <div className="mx-2 my-1.5 h-px bg-line" />}
           {readOnly && (
             <button type="button" className={row} onClick={run(onReadOnly)}>
-              <Lock size={17} className="text-ink-3" /> Read only token
+              <Lock size={icon} className="text-ink-3" /> Read only token
+            </button>
+          )}
+          {onReleaseNote && (
+            <button type="button" className={row} onClick={run(onReleaseNote)}>
+              <Rocket size={icon} className="text-ink-3" /> Production release note
             </button>
           )}
           <button type="button" className={row} onClick={run(onTheme)}>
-            {dark ? <Sun size={17} className="text-ink-3" /> : <Moon size={17} className="text-ink-3" />}
+            {dark ? <Sun size={icon} className="text-ink-3" /> : <Moon size={icon} className="text-ink-3" />}
             {dark ? 'Light mode' : 'Dark mode'}
           </button>
-          {onReleaseNote && (
-            <button type="button" className={row} onClick={run(onReleaseNote)}>
-              <Rocket size={17} className="text-ink-3" /> Production release note
-            </button>
-          )}
           <button type="button" className={row} onClick={run(onSettings)}>
-            <Settings size={17} className="text-ink-3" /> Settings
+            <Settings size={icon} className="text-ink-3" /> Settings
+            {updateDot && <span className="ml-auto text-[11.5px] font-medium text-accent-text">Update</span>}
           </button>
         </Popover.Content>
       </Popover.Portal>

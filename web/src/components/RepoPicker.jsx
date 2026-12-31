@@ -48,10 +48,10 @@ export function RepoPicker({ repos, value, onChange, config }) {
   const toggleFavorite = (name) => {
     const next = isFav(name) ? favorites.filter((f) => f.toLowerCase() !== name.toLowerCase()) : [...favorites, name];
     saveConfig.mutate({ favoriteRepos: next });
-    toast(isFav(name) ? `Removed ${name} from favorites` : `Added ${name} to favorites`);
+    toast(isFav(name) ? `Removed ${name} from your repositories` : `Added ${name} to your repositories`);
   };
 
-  // The repos in the feed: several (a set), one, or none (All and Favorites are feeds of their own).
+  // The repos in the feed: several (a set), one, or none (All and Your repositories are feeds of their own).
   const set = repoSet(value);
   const picked = set || (value && !value.startsWith('*') ? [value] : []);
   const isPicked = (name) => picked.some((p) => p.toLowerCase() === name.toLowerCase());
@@ -81,16 +81,16 @@ export function RepoPicker({ repos, value, onChange, config }) {
       items: [
         { value: ALL_REPOS, label: 'All active repositories', hint: 'Every repo pushed to in the last 14 days', icon: <Layers size={15} className="shrink-0 text-accent-text" /> },
         ...(favs.length
-          ? [{ value: FAVORITE_REPOS, label: 'Favorites', hint: favs.map((f) => f.name).join(', '), icon: <Star size={15} className="shrink-0 fill-warn text-warn" /> }]
+          ? [{ value: FAVORITE_REPOS, label: 'Your repositories', hint: favs.map((f) => f.name).join(', '), icon: <Star size={15} className="shrink-0 fill-warn text-warn" /> }]
           : []),
       ],
     },
-    { heading: 'Favorites', items: favs.map(repoItem) },
+    { heading: 'Your repositories', items: favs.map(repoItem) },
     { heading: `Active in the last ${ACTIVE_DAYS} days`, items: active.map(repoItem) },
     { heading: 'Inactive', items: inactive.map(repoItem) },
   ];
 
-  const label = value === ALL_REPOS ? 'All active repositories' : value === FAVORITE_REPOS ? 'Favorite repositories' : set ? set.join(', ') : value;
+  const label = value === ALL_REPOS ? 'All active repositories' : value === FAVORITE_REPOS ? 'Your repositories' : set ? set.join(', ') : value;
   const triggerIcon =
     value === ALL_REPOS ? (
       <Layers size={14} className="shrink-0 text-accent-text" />
@@ -114,7 +114,7 @@ export function RepoPicker({ repos, value, onChange, config }) {
       // A label with a chevron, like the team and sprint pickers in the top bar; -ml-2 lines its icon up with the panel.
       variant="inline"
       triggerClassName="max-w-full"
-      // Repo rows show they're in the feed with their checkbox; the check mark is for the All and Favorites feeds.
+      // Repo rows show they're in the feed with their checkbox; the check mark is for the All and Your repositories feeds.
       isSelected={(item) => !item.repo && item.value === value}
       trigger={
         // pl-0.5: the icon lines up with the search box's icon below.
@@ -127,7 +127,7 @@ export function RepoPicker({ repos, value, onChange, config }) {
         item.repo ? (
           <button
             type="button"
-            aria-label={isFav(item.value) ? `Unfavorite ${item.value}` : `Favorite ${item.value}`}
+            aria-label={isFav(item.value) ? `Remove ${item.value} from your repositories` : `Add ${item.value} to your repositories`}
             onPointerDown={(e) => e.preventDefault()}
             onClick={(e) => {
               e.stopPropagation();
@@ -163,7 +163,7 @@ export function RepoPicker({ repos, value, onChange, config }) {
           <span className="flex items-center gap-1.5">
             <Star size={12} /> Click the star or press <kbd>{MOD_KEY}</kbd>
             {IS_MAC ? '' : '+'}
-            <kbd>S</kbd> to favorite. Favorites stay on top.
+            <kbd>S</kbd> to add it to your repositories, kept on top.
           </span>
         </span>
       }

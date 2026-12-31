@@ -48,6 +48,17 @@
     from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: none; }
   }
+  /* A modal on its way out: down a touch as it fades (Radix keeps it mounted until this ends). */
+  --animate-sink: sink 0.18s cubic-bezier(0.4, 0, 1, 1) both;
+  @keyframes sink {
+    from { opacity: 1; transform: none; }
+    to { opacity: 0; transform: translateY(10px); }
+  }
+  --animate-fade-out: fade-out 0.18s ease-in both;
+  @keyframes fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
 }
 
 :root {

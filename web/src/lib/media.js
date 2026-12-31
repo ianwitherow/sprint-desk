@@ -9,3 +9,12 @@ export const isMobileNow = () => mql.matches;
 export function useIsMobile() {
   return useSyncExternalStore(subscribe, isMobileNow);
 }
+
+// The top bar's view tabs are icons under 1440px wide, as max-[1440px]: classes are (width < 1440px).
+const narrowMql = window.matchMedia('(max-width: 1439.98px)');
+const subscribeNarrow = (cb) => (narrowMql.addEventListener('change', cb), () => narrowMql.removeEventListener('change', cb));
+
+/** True while the top bar shows its view tabs as icons (their names move into tooltips). */
+export function useNarrowTabs() {
+  return useSyncExternalStore(subscribeNarrow, () => narrowMql.matches);
+}

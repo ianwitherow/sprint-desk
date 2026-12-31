@@ -3,14 +3,14 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { APP_DIR, VERSION, getPat, loadConfig, saveConfig, savePat } from "./lib/config.js";
-import { checkForUpdates, installUpdate, startUpdateChecks, updateStatus } from "./lib/updates.js";
+import { checkForUpdates, currentNotes, installUpdate, startUpdateChecks, updateStatus } from "./lib/updates.js";
 import { capabilities, cannotWrite, rememberScopes } from "./lib/capabilities.js";
 import { loadFocus, saveFocus } from "./lib/focus.js";
 import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
 import { addNote, editEntry, editNote, loadWorklog, logWork, removeEntry, removeNote, restoreEntry, restoreNote, setBranches, takeDueReminders } from "./lib/worklog.js";
 import { forgetSession, listSessions, pingSession, restoreSession } from "./lib/sessions.js";
-import { pipelineEnvironments, shippedDeployed, shippedMerged } from "./lib/shipped.js";
+import { pipelineEnvironments, shippedDeployed, shippedMerged, yourPipelines } from "./lib/shipped.js";
 import { activitySince, addEvents, addReminders, feedView, knownIds, lastChecked, markSeen, recordCheck, saveStagesSeen, setDismissed, stagesSeen } from "./lib/feed.js";
 import { checkPullRequests, reachedEnvs } from "./lib/prwatch.js";
 import { decodeEntities } from "./lib/links.js";
@@ -18,6 +18,7 @@ import { TEXTURES_DIR, addTexture, extractUrl, listTextures, nameFromFile, remov
 import { Ado, AdoError, mapLimit } from "./lib/ado.js";
 import { forget, lastSynced, markSynced, remember, searchIndex } from "./lib/searchindex.js";
 import { itemStages } from "./lib/stages.js";
+import { onTest } from "./lib/ontest.js";
 import { itemActivity } from "./lib/itemactivity.js";
 import { exportData, importData, summarize } from "./lib/backup.js";
 
@@ -739,6 +740,7 @@ const routes = [
   // Settings > Updates (lib/updates.js).
   ["GET", /^\/api\/updates$/, async () => updateStatus()],
   ["POST", /^\/api\/updates\/check$/, async () => checkForUpdates()],
+  ["GET", /^\/api\/updates\/notes$/, async () => currentNotes()],
   ["POST", /^\/api\/updates\/install$/, async () => installUpdate()],
   [
     "GET",
@@ -954,7 +956,7 @@ const routes = [
     async (req, url) => {
       const ids = (url.searchParams.get("ids") || "").split(",").map(Number).filter((n) => n > 0);
       const prs = ids.length ? await ado().prStatuses(ids) : {};
-      const envs = reachedEnvs();
+      const envs = reachedEnvs(loadConfig().shipping);
       for (const pr of Object.values(prs)) if (envs[pr.id]) pr.envs = envs[pr.id];
       return prs;
     },
@@ -968,6 +970,20 @@ const routes = [
       const c = loadConfig();
       const saved = loadWorklog().items;
       return itemStages(ado(), ids, c.shipping?.stages || [], (id) => (saved[id]?.branches || []).map((b) => b.name));
+    },
+  ],
+  // Which test environment (Settings > Shipping) items' work is deployed to right now. Without the scopes: nowhere.
+  [
+    "GET",
+    /^\/api\/on-test$/,
+    (req, url) => {
+      const ids = [...new Set((url.searchParams.get("ids") || "").split(",").map(Number).filter((n) => n > 0))].slice(0, 400);
+      const c = loadConfig();
+      const saved = loadWorklog().items;
+      return onTest(ado(), ids, c.shipping, (id) => (saved[id]?.branches || []).map((b) => b.name)).catch((e) => {
+        if (e.code === "release_scope" || e.code === "scope_missing") return {};
+        throw e;
+      });
     },
   ],
   [
@@ -1196,7 +1212,16 @@ const routes = [
     (req, url) =>
       ado().releases({ definitionId: url.searchParams.get("definitionId") }),
   ],
-  ["GET", /^\/api\/release-definitions$/, () => ado().releaseDefinitions()],
+  [
+    "GET",
+    /^\/api\/release-definitions$/,
+    async () => {
+      // Marks the ones that deploy Your repositories, for pickers to list first.
+      const a = ado();
+      const [defs, yours] = await Promise.all([a.releaseDefinitions(), yourPipelines(a).catch(() => null)]);
+      return yours ? defs.map((d) => ({ ...d, yours: yours.has(d.id) })) : defs;
+    },
+  ],
   // Branches and the work log kept per item (lib/worklog.js); Claude writes them through the MCP.
   ["GET", /^\/api\/worklog$/, () => loadWorklog()],
   ["PUT", /^\/api\/worklog\/(\d+)\/branches$/, async (req, url, m) => {
@@ -1277,7 +1302,7 @@ const routes = [
         shipping: code,
         stages: c.shipping?.stages || [],
         saved: loadWorklog().items[id]?.branches || [],
-        reached: dev ? reachedEnvs() : {},
+        reached: dev ? reachedEnvs(c.shipping) : {},
         itemStages,
         // So a move to the team's backlog reads as one.
         backlogPaths: c.team ? await a.teamSettings(c.team).then((ts) => ts.backlogPaths || []).catch(() => []) : [],
@@ -1397,7 +1422,9 @@ const routes = [
           fields[c.taskCategoryField] = c.taskCategories.includes(b.category) ? b.category : c.taskCategories[0];
         }
       }
+      // You, or someone picked (their unique name, as Azure DevOps takes for Assigned To), or nobody.
       const me = b.assignToMe ? await a.me() : null;
+      const assignee = me?.uniqueName || (typeof b.assignTo === "string" && b.assignTo.trim() ? b.assignTo.trim().slice(0, 256) : undefined);
       return a.createWorkItem({
         type: b.type,
         title,
@@ -1405,7 +1432,7 @@ const routes = [
         parentId,
         areaPath: parent?.areaPath || ts.defaultArea,
         iterationPath,
-        assignedTo: me?.uniqueName,
+        assignedTo: assignee,
         fields,
       });
     },
@@ -1482,6 +1509,7 @@ const routes = [
         title: str(b.title),
         close: str(b.close),
         tags: b.tags !== false,
+        note: b.note !== false,
         children,
       });
     },
@@ -1501,6 +1529,7 @@ const routes = [
         retimed: rows(b.retimed).filter((r) => typeof r.iterationPath === "string").map((r) => ({ id: r.id, iterationPath: r.iterationPath })),
         renamed: rows(b.renamed).filter((r) => typeof r.title === "string" && r.title.trim()).map((r) => ({ id: r.id, title: r.title })),
         closed: rows(b.closed).filter((r) => typeof r.state === "string").map((r) => ({ id: r.id, state: r.state, remaining: Number(r.remaining) || 0 })),
+        noted: rows(b.noted).filter((r) => Number.isInteger(r.commentId)).map((r) => ({ id: r.id, commentId: r.commentId })),
       });
     },
   ],
@@ -1579,6 +1608,8 @@ const routes = [
         if (b.description.length > 1000000) throw new AdoError(413, "That description is too long.");
         edit.description = b.description;
         edit.markdown = b.format === "markdown";
+        // Repro Steps, where a type's form shows that in place of Description (a Bug, usually).
+        if (b.field !== undefined) edit.field = b.field;
       }
       if (edit.title == null && edit.description == null) throw new AdoError(400, "Send a title or a description.");
       return ado().setText(Number(m[1]), edit, { rev: Number.isInteger(b.rev) ? b.rev : null });

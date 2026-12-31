@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { useItemActivity } from '../lib/api.js';
 import { stageHeadline } from '../lib/notify.js';
-import { cx, displayName, timeAgo } from '../lib/util.js';
+import { branchUrlOf, cx, displayName, outLink, prBranchUrl, repoUrlOf, timeAgo } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
 import { ClaudeAvatar } from './Activity.jsx';
 import { CommentText, StageIcon } from './Feed.jsx';
@@ -119,13 +119,29 @@ function Pr({ pr }) {
       <a href={pr.url} target="_blank" rel="noopener noreferrer" className="font-mono text-[11.5px] text-ink-2 hover:text-ink hover:underline">
         PR {pr.id}
       </a>{' '}
-      <span className="text-ink-2">{pr.title}</span>
+      <a {...outLink(pr.url)} className="text-ink-2 hover:text-ink hover:underline">
+        {pr.title}
+      </a>
     </>
   );
 }
 
 /** A field change, as its line says it. */
+/** " into <branch>", the branch a link to it in Azure DevOps. */
+function Into({ pr }) {
+  return (
+    <Muted>
+      {' '}
+      into{' '}
+      <a {...outLink(prBranchUrl(pr))} className="hover:text-ink hover:underline">
+        {pr.target}
+      </a>
+    </Muted>
+  );
+}
+
 function Change({ c, me }) {
+  const { config } = useApp();
   const who = (p) => (isMine(me, p) ? 'you' : displayName(p?.displayName || ''));
   const item = (removed) => <ItemLink item={c.item} iconSize={9} className={cx('max-w-full align-baseline text-ink-2 hover:text-ink', removed && 'line-through decoration-ink-3/60')} />;
   switch (c.f) {
@@ -236,8 +252,18 @@ function Change({ c, me }) {
       return (
         <Line icon={GitBranch}>
           {c.removed ? 'Unlinked branch ' : 'Linked branch '}
-          <span className="font-mono text-[11.5px] break-all">{c.name}</span>
-          {c.repo && <Muted> in {c.repo}</Muted>}
+          <a {...outLink(branchUrlOf(config, c.repo, c.name))} className="font-mono text-[11.5px] break-all hover:underline">
+            {c.name}
+          </a>
+          {c.repo && (
+            <Muted>
+              {' '}
+              in{' '}
+              <a {...outLink(repoUrlOf(config, c.repo))} className="hover:text-ink hover:underline">
+                {c.repo}
+              </a>
+            </Muted>
+          )}
         </Line>
       );
     case 'prLink':
@@ -260,7 +286,15 @@ function Change({ c, me }) {
                 <span className="font-mono text-[11.5px]">{x.sha.slice(0, 7)}</span>
               )}
               {x.message && <span className="text-ink-2"> {x.message}</span>}
-              {x.repo && <Muted> in {x.repo}</Muted>}
+              {x.repo && (
+                <Muted>
+                  {' '}
+                  in{' '}
+                  <a {...outLink(repoUrlOf(config, x.repo))} className="hover:text-ink hover:underline">
+                    {x.repo}
+                  </a>
+                </Muted>
+              )}
             </span>
           ))}
         </Line>
@@ -297,14 +331,14 @@ function EventLines({ e, me }) {
       return (
         <Line icon={GitPullRequestCreate}>
           Opened <Pr pr={e.pr} />
-          {e.pr.target && <Muted> into {e.pr.target}</Muted>}
+          {e.pr.target && <Into pr={e.pr} />}
         </Line>
       );
     case 'prMerged':
       return (
         <Line icon={GitMerge} tone="text-ok">
           Merged <Pr pr={e.pr} />
-          {e.pr.target && <Muted> into {e.pr.target}</Muted>}
+          {e.pr.target && <Into pr={e.pr} />}
         </Line>
       );
     case 'prAbandoned':

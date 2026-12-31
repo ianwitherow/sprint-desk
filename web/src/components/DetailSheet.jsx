@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, CloudUpload, Copy, Download, ExternalLink, Eye, EyeOff, File, FileText, Folder, GitBranch, GripVertical, Hash, Hourglass, Link2, ListTree, Loader2, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Paperclip, Pin, PinOff, Presentation, RefreshCw, Sheet, SquareArrowOutUpRight, X } from 'lucide-react';
-import { useAttach, useStages, useWorkItem } from '../lib/api.js';
+import { useAttach, useOnTest, useStages, useWorkItem } from '../lib/api.js';
 import { branchName, copyText, cx, displayName, fmtSize, load, pastedFiles, sanitize, save, timeAgo } from '../lib/util.js';
 import { useStable } from '../lib/stable.js';
 import { openInNewTab, opensItem } from '../lib/newTab.js';
-import { isDone } from '../lib/workitems.js';
+import { InPanel } from '../lib/unsaved.js';
+import { REPRO_STEPS, isDone, mainTextOf } from '../lib/workitems.js';
 import { Avatar, Button, CopyId, Empty, IconButton, SectionLabel, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { attachmentFile, fileIcon, imageFile, openPreview, previewClick } from './Preview.jsx';
 import { AssigneeMenu, ItemContextMenu } from './ItemContextMenu.jsx';
@@ -17,8 +18,8 @@ import { PriorityMenu } from './Priority.jsx';
 import { PointsMenu, takesPoints } from './Points.jsx';
 import { StateAction, StateMenu } from './StateMenu.jsx';
 import { SessionsSection } from './Sessions.jsx';
-import { PrList, StageBadge } from './PullRequests.jsx';
-import { tracksStages } from '../lib/stages.js';
+import { OnTest, PrList, StageBadge } from './PullRequests.jsx';
+import { shippingOf, tracksStages } from '../lib/stages.js';
 import { ItemWork } from './WorkLog.jsx';
 import { DescriptionEditor, EditDescriptionButton, EditableTitle, descriptionHtml } from './EditText.jsx';
 import { LogHours, TimerButton } from './Time.jsx';
@@ -199,8 +200,13 @@ function DriveCard({ link, itemId }) {
 function hasRepro(item) {
   const html = item.reproSteps || '';
   if (!html.trim() || html.trim() === (item.description || '').trim()) return false;
-  const text = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ');
-  return /[\p{L}\p{N}]/u.test(text) || /<img/i.test(html);
+  return hasText(html);
+}
+
+/** Rich text with something in it: words or a picture, not a placeholder ("."). */
+function hasText(html) {
+  const text = String(html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ');
+  return /[\p{L}\p{N}]/u.test(text) || /<img/i.test(html || '');
 }
 
 /** A file row's download button, shown on hover: skips the preview. */
@@ -307,8 +313,14 @@ function Body({ item, onOpen }) {
   const { config, types, focusLane, focusInherited, pin, unpin, sessionsIdx, dev, readOnly, time } = useApp();
   // The item whose description is being edited (so moving to another item leaves editing).
   const [editingDesc, setEditingDesc] = useState(null);
+  // Its form keeps the text in Repro Steps (a Bug, usually): that's the section to edit.
+  const reproMain = mainTextOf(types, item.type) === REPRO_STEPS;
+  // Description stays offered where the form has it too; where it doesn't, it shows only when it has text.
+  const showDesc = !reproMain || !!item.description || !!types?.[item.type]?.texts?.includes('System.Description');
   // How far its work has gone (Settings > Shipping), for the pill by its number and the pull requests' chips.
   const stages = useStages(tracksStages(config) ? [item.id] : []).data?.[item.id];
+  // The test environments its work is on right now, with links to them.
+  const onTest = useOnTest(shippingOf(config).tests?.length ? [item.id] : []).data?.[item.id];
   const [hideDoneKids, setHideDoneKids] = useState(() => load('childrenHideDone', false));
   const doneKids = item.children.filter((c) => isDone(types, c)).length;
   const shownKids = hideDoneKids ? item.children.filter((c) => !isDone(types, c)) : item.children;
@@ -374,7 +386,7 @@ function Body({ item, onOpen }) {
     <>
       {/* Right-click gives the item's menu, as on a row. */}
       <ItemContextMenu item={item}>
-      <div className="flex w-fit items-center gap-1 text-[12px] font-medium text-ink-3">
+      <div className="flex items-center gap-1 text-[12px] font-medium text-ink-3">
         {/* The handle for dragging the item out (onto Now, Next, a sprint), so the title stays selectable. */}
         <Tip content="Drag onto Now, Next or a sprint">
           <span
@@ -388,7 +400,11 @@ function Body({ item, onOpen }) {
           </span>
         </Tip>
         <CopyId id={item.id} />
-        <StageBadge stages={stages} />
+        {/* Where its work has got to, at the far end: a status, not part of its number. */}
+        <span className="ml-auto flex min-w-0 items-center gap-1.5 pl-3">
+          <StageBadge stages={stages} />
+          <OnTest hits={onTest} />
+        </span>
       </div>
       </ItemContextMenu>
       <EditableTitle key={item.id} item={item} />
@@ -527,6 +543,24 @@ function Body({ item, onOpen }) {
         </Section>
       )}
 
+      {/* Where the type's form in Azure DevOps keeps its text: Repro Steps first on a Bug that shows that (with the
+          description too when it has one), else the description. */}
+      {reproMain && (
+        <Section title="Repro steps" className="group/desc" right={editingDesc !== `${item.id}|repro` && <EditDescriptionButton label="Edit repro steps" onClick={() => setEditingDesc(`${item.id}|repro`)} />}>
+          {editingDesc === `${item.id}|repro` ? (
+            <DescriptionEditor item={item} repro onDone={() => setEditingDesc(null)} />
+          ) : hasText(item.reproSteps) ? (
+            <div className="rich text-[14px]" onClick={openRef} dangerouslySetInnerHTML={{ __html: descriptionHtml(item, true) }} />
+          ) : readOnly ? (
+            <p className="text-ink-3 italic">No repro steps.</p>
+          ) : (
+            <button type="button" onClick={() => setEditingDesc(`${item.id}|repro`)} className="text-ink-3 italic hover:text-ink hover:underline">
+              Add repro steps
+            </button>
+          )}
+        </Section>
+      )}
+      {(showDesc || editingDesc === item.id) && (
       <Section title="Description" className="group/desc" right={editingDesc !== item.id && <EditDescriptionButton onClick={() => setEditingDesc(item.id)} />}>
         {editingDesc === item.id ? (
           <DescriptionEditor item={item} onDone={() => setEditingDesc(null)} />
@@ -540,13 +574,14 @@ function Body({ item, onOpen }) {
           </button>
         )}
       </Section>
+      )}
       {item.acceptanceCriteria && (
         <Section title="Acceptance criteria">
           <div className="rich rounded-xl border-l-[3px] border-accent bg-raised/60 py-3 pr-4 pl-4 text-[14px]" onClick={openRef} dangerouslySetInnerHTML={{ __html: sanitize(item.acceptanceCriteria, { refs: true }) }} />
         </Section>
       )}
       {/* Skipped when it only repeats the description, or holds a placeholder ("." where the process requires the field). */}
-      {hasRepro(item) && (
+      {!reproMain && hasRepro(item) && (
         <Section title="Repro steps">
           <div className="rich text-[14px]" onClick={openRef} dangerouslySetInnerHTML={{ __html: sanitize(item.reproSteps, { refs: true }) }} />
         </Section>
@@ -747,7 +782,10 @@ export function DetailSheet({ id, onClose, onOpen, full, onToggleFull, trail }) 
               <Empty title={`Couldn't load #${id}`}>{q.error.message}</Empty>
             ) : (
               <motion.div key={item.id} layout="position" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, layout: SHEET_SPRING }}>
-                <Body item={item} onOpen={onOpen} />
+                {/* Its editors' drafts hold the panel open (lib/unsaved.js). */}
+                <InPanel.Provider value={true}>
+                  <Body item={item} onOpen={onOpen} />
+                </InPanel.Provider>
               </motion.div>
             )}
           </motion.div>

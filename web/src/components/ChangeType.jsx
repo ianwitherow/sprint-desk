@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { forwardRef, useState, useSyncExternalStore } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { CornerLeftUp } from 'lucide-react';
 import { toast } from 'sonner';
@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api, useWorkItem } from '../lib/api.js';
 import { record } from '../lib/undo.js';
 import { ParentPicker, plural, useParentTypes } from './ParentPicker.jsx';
-import { Button, Skeleton, TypeIcon, useApp } from './ui.jsx';
+import { Button, Skeleton, TypeIcon, useApp, useLinger, CloseX } from './ui.jsx';
 
 // Types that trade places: a Bug that turns out to be a task, and back.
 const SWAPS = { Bug: 'Task', Task: 'Bug' };
@@ -35,17 +35,19 @@ export const refreshWork = (qc) => {
 export function ChangeTypeDialog() {
   const item = useSyncExternalStore(subscribe, () => asking);
   const { readOnly } = useApp();
+  const shown = useLinger(item);
   return (
     <Dialog.Root open={!!item && !readOnly} onOpenChange={(o) => !o && set(null)}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px]" />
-        {item && <ChangeTypeForm item={item} onClose={() => set(null)} />}
+        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px] data-[state=closed]:animate-fade-out" />
+        {shown && <ChangeTypeForm item={shown} onClose={() => set(null)} />}
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function ChangeTypeForm({ item, onClose }) {
+// Its ref reaches Dialog.Content, so Radix can wait for the closing animation before unmounting it.
+const ChangeTypeForm = forwardRef(function ChangeTypeForm({ item, onClose }, ref) {
   const { team, childTypes } = useApp();
   const qc = useQueryClient();
   const to = SWAPS[item.type];
@@ -88,11 +90,12 @@ function ChangeTypeForm({ item, onClose }) {
 
   return (
     <Dialog.Content
+      ref={ref}
       aria-describedby={undefined}
       // Closes only the dialog: the app's Escape would close the card behind it too.
       onEscapeKeyDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && submit()}
-      className="fixed top-[16vh] left-1/2 z-[76] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise max-md:top-4"
+      className="fixed top-[16vh] left-1/2 z-[76] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise max-md:top-4 data-[state=closed]:animate-sink"
     >
       <Dialog.Title className="font-display text-[22px] font-medium">
         Change #{item.id} to {a(to)}
@@ -131,6 +134,8 @@ function ChangeTypeForm({ item, onClose }) {
           {busy ? 'Changing...' : `Change to ${to}`}
         </Button>
       </div>
+      {/* Last, so opening focuses the dialog's own first control rather than this. */}
+      <CloseX onClick={onClose} className="absolute top-6 right-4" />
     </Dialog.Content>
   );
-}
+});

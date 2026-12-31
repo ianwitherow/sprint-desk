@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { motion } from 'motion/react';
-import { cx, fmtDate, plural, sprintUrl, backlogUrl } from '../lib/util.js';
+import { cx, fmtDate, plural, sprintUrl, backlogUrl, outLink } from '../lib/util.js';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { IconButton, Skeleton, Tip, useApp } from './ui.jsx';
 import { ColumnMenu } from './ItemContextMenu.jsx';
@@ -248,6 +248,7 @@ export function SprintLink({ team, iteration, className }) {
 
 /** `collapsed` hides the counts row (and the app hides Now and Next) to leave more room for the items. */
 export function SprintHeader({ team, iteration, stats, scopeLabel, collapsed = false, onToggle }) {
+  const { config } = useApp();
   if (!iteration) return null;
   const status = statusOf(iteration);
   return (
@@ -259,7 +260,10 @@ export function SprintHeader({ team, iteration, stats, scopeLabel, collapsed = f
           <SprintLink team={team} iteration={iteration} />
         </h1>
         <span className="truncate text-[11px] font-semibold tracking-[0.14em] text-ink-3 uppercase">
-          {team} · {status}
+          <a {...outLink(backlogUrl(config, team))} className="hover:text-ink hover:underline">
+            {team}
+          </a>{' '}
+          · {status}
           {iteration.startDate && (
             <span className="font-mono tracking-normal normal-case">
               {' '}

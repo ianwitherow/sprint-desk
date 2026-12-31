@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowUpDown, CalendarCheck, CalendarDays, Check, ChevronRight, GitBranch, List, ListTree, PanelRightClose, RefreshCw } from 'lucide-react';
+import { ArrowUpDown, CalendarDays, Check, ChevronRight, List, ListTree, PanelRightClose, PanelRightOpen, RefreshCw } from 'lucide-react';
 import { useSprint, useWorkItem } from '../lib/api.js';
 import { cx, displayName, fmtDate, load, save } from '../lib/util.js';
 import { opensItem } from '../lib/newTab.js';
@@ -17,6 +17,7 @@ import { Avatar, Chip, Empty, IconButton, ParentWhere, SectionLabel, Skeleton, S
 import { NotesMark } from './WorkLog.jsx';
 import { altClick } from '../lib/keys.js';
 import { useTreeColumns } from './TreeHeader.jsx';
+import { SprintLink } from './SprintHeader.jsx';
 
 const CONTAINERS = new Set(['Epic', 'Feature']);
 
@@ -184,35 +185,20 @@ export const PANE_PICKS = [
   { id: 'next', label: 'Next' },
 ];
 
-/** The right column's "Pushes | Sprint" switch, shown in place of either side's heading. */
-export function SideSwitch({ value, onChange }) {
-  const reduce = useReducedMotion();
+/** The sprint pane folded to a thin rail at the right edge; a click opens it again. */
+export function SprintRail({ onExpand }) {
   return (
-    <div role="radiogroup" aria-label="Right column shows" className="flex rounded-lg bg-sunken p-0.5">
-      {[
-        { id: 'pushes', label: 'Pushes', icon: GitBranch },
-        { id: 'sprint', label: 'Sprint', icon: CalendarDays },
-      ].map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          role="radio"
-          aria-checked={value === o.id}
-          onClick={() => onChange(o.id)}
-          className={cx('relative flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[13px] font-medium transition-colors', value === o.id ? 'text-ink' : 'text-ink-3 hover:text-ink')}
-        >
-          {value === o.id && (
-            <motion.span
-              layoutId="side-switch-pill"
-              transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 500, damping: 34 }}
-              className="absolute inset-0 rounded-md bg-raised shadow-sm"
-            />
-          )}
-          <o.icon size={13} className="relative" />
-          <span className="relative">{o.label}</span>
-        </button>
-      ))}
-    </div>
+    <Tip content="Show the sprint" icon side="left">
+      <button
+        type="button"
+        onClick={onExpand}
+        className="paper shadow-card hidden min-h-0 flex-col items-center gap-3 rounded-2xl border border-line bg-panel py-4 text-ink-3 transition-colors hover:text-ink md:flex"
+      >
+        <PanelRightOpen size={17} />
+        <CalendarDays size={17} />
+        <span className="text-[12px] font-medium tracking-wide [writing-mode:vertical-rl]">Sprint</span>
+      </button>
+    </Tip>
   );
 }
 
@@ -400,7 +386,7 @@ export function PaneRow({ row, types, flat, byId, lit, iteration, onOpen, onTogg
  * iteration isn't known to be missing; error: loading them failed; landed / caught: a card just flew in, or rows were
  * just dropped.
  */
-export function SprintPane({ team, iteration, loading, error, pick, onPick, picks, viewingId, dragIn, switcher, onOpen, onCollapse, onDragRow, onDropRows, onMove, aim, landed, caught, released }) {
+export function SprintPane({ team, iteration, loading, error, pick, onPick, picks, viewingId, dragIn, onOpen, onCollapse, onDragRow, onDropRows, onMove, aim, landed, caught, released }) {
   const { types, config, readOnly } = useApp();
   const reduce = useReducedMotion();
   const q = useSprint(team, iteration?.id);
@@ -506,6 +492,19 @@ export function SprintPane({ team, iteration, loading, error, pick, onPick, pick
   // Days left only means something for the sprint under way.
   const left = iteration?.finishDate && pick === 'current' ? daysLeft(iteration.finishDate) : null;
 
+  const buttons = (
+    <>
+      <IconButton label="Refresh sprint" className="ml-auto" onClick={() => q.refetch()}>
+        <RefreshCw size={15} className={q.isFetching ? 'animate-spin' : ''} />
+      </IconButton>
+      {onCollapse && (
+        <IconButton label="Collapse" className="-ml-1 hidden md:inline-flex" onClick={onCollapse}>
+          <PanelRightClose size={16} />
+        </IconButton>
+      )}
+    </>
+  );
+
   const groups = sorted ? groupRows(rows, sort, { byId, columns, types }) : [{ key: 'all', rows }];
   const groupIds = sorted ? groups.map((g) => `${sort}:${g.key}`) : [];
   const allFolded = groupIds.length > 0 && groupIds.every((id) => folded.has(id));
@@ -529,18 +528,80 @@ export function SprintPane({ team, iteration, loading, error, pick, onPick, pick
         onDropRows(d.ids || [d.id], { key: iteration.id, to: iteration.path, label: iteration.name });
       }}
     >
-      <div className="space-y-3 border-b border-line p-4">
-        <div className="flex items-center gap-2">
-          {switcher}
-          <IconButton label="Refresh sprint" className="ml-auto" onClick={() => q.refetch()}>
-            <RefreshCw size={15} className={q.isFetching ? 'animate-spin' : ''} />
-          </IconButton>
-          {onCollapse && (
-            <IconButton label="Collapse" className="-ml-1 hidden md:inline-flex" onClick={onCollapse}>
-              <PanelRightClose size={16} />
-            </IconButton>
-          )}
-        </div>
+      <div className="flex flex-col gap-3 border-b border-line p-4">
+        {/* The sprint it shows heads the pane, as the sprint heads the tree: its name, dates and progress. It's also
+            where cards dropped or added here land. */}
+        {iteration ? (
+          <motion.div
+            data-sprint-pane-card
+            style={{ transformOrigin: 'center' }}
+            {...zoneMotion({ over, aim: false, landed, caught, source: released, reduce })}
+            className={cx(
+              '-m-2 rounded-xl border p-2 transition-colors duration-300',
+              landed || caught || warm || released ? 'border-accent-text bg-accent-soft' : over ? 'border-dashed border-accent-text bg-accent-soft/60' : 'border-transparent',
+            )}
+          >
+            <div className="flex items-center gap-2">
+              {/* Baseline-aligned, like the tree's sprint line: the dates sit on the name's baseline. */}
+              <h2 className="flex min-w-0 items-baseline gap-2.5">
+                {pick === 'current' && <span className="live-dot size-1.5 shrink-0 self-center rounded-full bg-accent" />}
+                <span className="min-w-0 truncate font-display text-[22px] leading-tight font-medium tracking-[-0.01em] text-ink">
+                  <SprintLink team={team} iteration={iteration} />
+                </span>
+                {iteration.startDate && (
+                  <span className="shrink-0 font-mono text-[11.5px] text-ink-3">
+                    {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
+                  </span>
+                )}
+              </h2>
+              {buttons}
+            </div>
+            <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-sunken">
+              <motion.div className="h-full rounded-full bg-accent" initial={false} animate={{ width: `${pct}%` }} transition={{ duration: 0.4 }} />
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-1.5 text-[11.5px] text-ink-3">
+              {stats ? (
+                <>
+                  <span>
+                    {doneN} of {total} done
+                  </span>
+                  {left != null && (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span>{left === 1 ? '1 day left' : `${left} days left`}</span>
+                    </>
+                  )}
+                  <span className="ml-auto font-mono tabular-nums">{Math.round(stats.remaining * 10) / 10}h left</span>
+                </>
+              ) : (
+                <Skeleton className="h-3 w-24" />
+              )}
+            </div>
+            {over && <div className="mt-2 text-center text-[11.5px] font-medium text-accent-text">Drop to move into {iteration.name}</div>}
+          </motion.div>
+        ) : (
+          <div>
+            <div className="flex items-center gap-2">
+              {loading && !error ? (
+                <Skeleton className="h-[26px] w-40" />
+              ) : (
+                <h2 className="font-display text-[22px] leading-tight font-medium tracking-[-0.01em] text-ink-3">{error ? 'Sprint' : `No ${pick} sprint`}</h2>
+              )}
+              {buttons}
+            </div>
+            {error ? (
+              <p className="mt-1.5 text-[12px] text-danger">Couldn't load sprints: {error.message}</p>
+            ) : loading ? (
+              <>
+                <Skeleton className="mt-2.5 h-1.5 w-full rounded-full" />
+                <Skeleton className="mt-1.5 h-3 w-24" />
+              </>
+            ) : (
+              <p className="mt-1 text-[12.5px] text-ink-3">None is scheduled for this team.</p>
+            )}
+          </div>
+        )}
+        {/* Which sprint it shows; each of the others takes drops, to move work there. */}
         <div role="radiogroup" aria-label="Sprint" className="flex gap-1 rounded-lg bg-sunken p-1">
           {PANE_PICKS.map((p) => (
             <button
@@ -586,53 +647,6 @@ export function SprintPane({ team, iteration, loading, error, pick, onPick, pick
             </button>
           ))}
         </div>
-        {iteration ? (
-          <motion.div
-            data-sprint-pane-card
-            style={{ transformOrigin: 'center' }}
-            {...zoneMotion({ over, aim: false, landed, caught, source: released, reduce })}
-            className={cx(
-              'rounded-xl border px-3.5 py-3 transition-colors duration-300',
-              landed || caught || warm || released ? 'border-accent-text bg-accent-soft' : over ? 'border-dashed border-accent-text bg-accent-soft/60' : 'border-line bg-raised/60',
-            )}
-          >
-            {/* Baseline-aligned, like the sprint header: the dates and days left sit on the name's baseline. */}
-            <div className="flex items-baseline gap-2">
-              {pick === 'current' ? <CalendarCheck size={15} className="self-center text-accent-text" /> : <CalendarDays size={15} className="self-center text-ink-3" />}
-              <span className="font-display text-[17px] font-medium">{iteration.name}</span>
-              <span className="text-[12px] text-ink-3">
-                {fmtDate(iteration.startDate)} - {fmtDate(iteration.finishDate)}
-              </span>
-              {left != null && <span className="ml-auto text-[11.5px] text-ink-3">{left === 1 ? '1 day left' : `${left} days left`}</span>}
-            </div>
-            <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-sunken">
-              <motion.div className="h-full rounded-full bg-accent" initial={false} animate={{ width: `${pct}%` }} transition={{ duration: 0.4 }} />
-            </div>
-            <div className="mt-1.5 flex items-baseline text-[11.5px] text-ink-3">
-              {stats ? (
-                <>
-                  <span>
-                    {doneN} of {total} done
-                  </span>
-                  <span className="ml-auto font-mono tabular-nums">{Math.round(stats.remaining * 10) / 10}h left</span>
-                </>
-              ) : (
-                <Skeleton className="h-3 w-24" />
-              )}
-            </div>
-            {over && <div className="mt-2 text-center text-[11.5px] font-medium text-accent-text">Drop to move into {iteration.name}</div>}
-          </motion.div>
-        ) : error ? (
-          <div className="rounded-xl border border-dashed border-line px-3.5 py-3 text-[12px] text-danger">Couldn't load sprints: {error.message}</div>
-        ) : loading ? (
-          <div className="rounded-xl border border-line bg-raised/60 px-3.5 py-3">
-            <Skeleton className="h-[22px] w-48" />
-            <Skeleton className="mt-2.5 h-1.5 w-full rounded-full" />
-            <Skeleton className="mt-1.5 h-3 w-24" />
-          </div>
-        ) : (
-          <div className="rounded-xl border border-dashed border-line px-3.5 py-3 text-[12.5px] text-ink-3">No {pick} sprint is scheduled for this team.</div>
-        )}
       </div>
       {!iteration && loading && !error && (
         <div className="space-y-2 p-4">

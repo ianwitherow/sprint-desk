@@ -1,17 +1,19 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { forwardRef, useMemo, useState, useSyncExternalStore } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { CalendarDays, Inbox, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, useItems, useIterations, useWorkItem } from '../lib/api.js';
 import { record } from '../lib/undo.js';
+import { useLeaveGuard } from '../lib/unsaved.js';
 import { cx } from '../lib/util.js';
 import { finishState } from '../lib/workflow.js';
 import { refreshWork } from './ChangeType.jsx';
 import { plural } from './ParentPicker.jsx';
 import { Picker } from './Picker.jsx';
 import { ItemHierarchy } from './SprintPane.jsx';
-import { AppContext, Button, ItemLink, Skeleton, Tip, TypeIcon, useApp } from './ui.jsx';
+import { AppContext, Button, ItemLink, Skeleton, Tip, TypeIcon, useApp, useLinger, CloseX } from './ui.jsx';
+import { DiscardBar } from './Unsaved.jsx';
 
 // One dialog for the whole app, opened from an item's menu.
 let asking = null;
@@ -60,24 +62,21 @@ const ACTIONS = [
 export function SplitDialog() {
   const item = useSyncExternalStore(subscribe, () => asking);
   const { readOnly } = useApp();
+  const shown = useLinger(item);
   return (
     <Dialog.Root open={!!item && !readOnly} onOpenChange={(o) => !o && set(null)}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px]" />
-        {item && <SplitForm key={item.id} item={item} onClose={() => set(null)} />}
+        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px] data-[state=closed]:animate-fade-out" />
+        {shown && <SplitForm key={shown.id} item={shown} onClose={() => set(null)} />}
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function SplitForm({ item, onClose }) {
+// Its ref reaches Dialog.Content, so Radix can wait for the closing animation before unmounting it.
+const SplitForm = forwardRef(function SplitForm({ item, onClose }, ref) {
   const app = useApp();
   const { team, types, config } = app;
-  // Opening an item from in here (a number, its hover, its menu) shows its card, which sits under the dialog: close first.
-  const scoped = useMemo(
-    () => ({ ...app, openItem: (id) => (onClose(), app.openItem(id)), showInTree: app.showInTree && ((id) => (onClose(), app.showInTree(id))) }),
-    [app, onClose],
-  );
   const qc = useQueryClient();
   const detail = useWorkItem(item.id).data;
   const iterations = useIterations(team).data;
@@ -112,10 +111,20 @@ function SplitForm({ item, onClose }) {
   const [title, setTitle] = useState(null);
   const [closeMain, setCloseMain] = useState(true);
   const [tags, setTags] = useState(true);
+  // "Split from" and "split into" comments on the copy and the original.
+  const [comment, setComment] = useState(true);
   const [plan, setPlan] = useState({});
   // Edit titles: every child's title becomes editable, so moved and left ones can be renamed too.
   const [editAll, setEditAll] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Anything changed: Esc, a click outside or opening an item from in here asks first (Cancel doesn't).
+  const leave = useLeaveGuard((title != null || Object.keys(plan).length > 0 || !!targetPick || editAll || !closeMain || !tags || !comment) && !busy, onClose);
+  // Opening an item from in here (a number, its hover, its menu) shows its card, which sits under the dialog: close first.
+  const { guard } = leave;
+  const scoped = useMemo(
+    () => ({ ...app, openItem: (id) => guard(() => (onClose(), app.openItem(id))), showInTree: app.showInTree && ((id) => guard(() => (onClose(), app.showInTree(id)))) }),
+    [app, onClose, guard],
+  );
   const mainDone = isDone(detail || item);
   // A title that names the sprint gets the new one; any other keeps its name.
   const mainTitle = title ?? swapSprint(item.title, fromName, toName) ?? item.title;
@@ -176,6 +185,7 @@ function SplitForm({ item, onClose }) {
       title: mainTitle.trim(),
       close: closeMain && !mainDone ? closeState(item.type) : null,
       tags,
+      note: comment,
       children: rows.map((r) => ({ id: r.c.id, action: r.action, title: r.action === 'copy' || renames.includes(r) ? r.title.trim() : null, close: r.close ? closeState(r.c.type) : null })),
     };
     const post = (path, data) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).finally(() => refreshWork(qc));
@@ -187,6 +197,7 @@ function SplitForm({ item, onClose }) {
     split().then(
       (r) => {
         onClose();
+        if (r.noteError) toast.error(`Split #${item.id}, but couldn't add the comments`, { description: r.noteError });
         const parts = [copies.length && `${copies.length} copied`, moves.length && `${moves.length} moved`, renames.length && `${renames.length} renamed`, closing && `${closing} closed`].filter(Boolean);
         record(
           `Split #${item.id} into #${r.copy.id}`,
@@ -212,17 +223,19 @@ function SplitForm({ item, onClose }) {
 
   return (
     <Dialog.Content
+      ref={ref}
       aria-describedby={undefined}
       // Closes only the dialog: the app's Escape would close the card behind it too.
-      onEscapeKeyDown={(e) => e.stopPropagation()}
+      onEscapeKeyDown={(e) => (e.stopPropagation(), leave.escape(e))}
+      onInteractOutside={leave.hold}
       // The dialog itself takes focus, not its first link (the item, which Enter would open), so Ctrl+Enter still splits.
       onOpenAutoFocus={(e) => (e.preventDefault(), e.currentTarget.focus())}
       onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && submit()}
-      className="fixed top-[8vh] left-1/2 z-[76] flex outline-none max-h-[calc(92vh-16px)] w-[min(780px,calc(100vw-32px))] -translate-x-1/2 flex-col rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise max-md:top-4 max-md:max-h-[calc(100vh-32px)]"
+      className="fixed top-[8vh] left-1/2 z-[76] flex outline-none max-h-[calc(92vh-16px)] w-[min(780px,calc(100vw-32px))] -translate-x-1/2 flex-col rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise max-md:top-4 max-md:max-h-[calc(100vh-32px)] data-[state=closed]:animate-sink"
     >
       <AppContext.Provider value={scoped}>
         {/* The item beside the heading, on its baseline. */}
-        <div className="flex min-w-0 items-baseline gap-4">
+        <div className="flex min-w-0 items-baseline gap-4 pr-9">
           <Dialog.Title className="shrink-0 font-display text-[22px] font-medium">Split #{item.id}</Dialog.Title>
           <p className="flex min-w-0 items-baseline gap-3">
             <ItemLink item={detail || item} iconSize={13} tip={<ItemHierarchy item={detail || item} />} className="min-w-0 text-[16px] font-medium text-ink" />
@@ -251,6 +264,12 @@ function SplitForm({ item, onClose }) {
             <input type="checkbox" checked={tags} onChange={(e) => setTags(e.target.checked)} className="accent-accent" />
             Copy tags
           </label>
+          <Tip content={`"Split from #${item.id}" on the copy, "Split into" on #${item.id}`}>
+            <label className="flex items-center gap-2 text-[12.5px] text-ink-2">
+              <input type="checkbox" checked={comment} onChange={(e) => setComment(e.target.checked)} className="accent-accent" />
+              Add comments
+            </label>
+          </Tip>
           {!mainDone && (
             <Tip content={`Sets #${item.id} to ${closeState(item.type) || 'its finished state'}`}>
               <label className="flex items-center gap-2 text-[12.5px] text-ink-2">
@@ -362,6 +381,9 @@ function SplitForm({ item, onClose }) {
           )}
         </div>
 
+        {leave.asking ? (
+          <DiscardBar className="mt-4 pt-4" onKeep={leave.keep} onDiscard={leave.discard} />
+        ) : (
         <div className="mt-4 flex items-center gap-2 border-t border-line pt-4">
           <span className="min-w-0 flex-1 text-[12.5px] leading-snug text-ink-2">{target && summary(item.type, copies.map((r) => r.c.type), moves.flatMap((r) => [r.c.type, ...(same(r.c.iterationPath, target.path) ? [] : r.along.map((g) => g.type))]), closing, closeMain && !mainDone, target, renames.length)}</span>
           <Button variant="ghost" size="sm" className="ml-auto shrink-0" onClick={onClose}>
@@ -371,10 +393,13 @@ function SplitForm({ item, onClose }) {
             {busy ? 'Splitting...' : 'Split'}
           </Button>
         </div>
+        )}
       </AppContext.Provider>
+      {/* Last, so opening focuses the dialog's own first control rather than this. */}
+      <CloseX onClick={() => leave.guard()} className="absolute top-6 right-4" />
     </Dialog.Content>
   );
-}
+});
 
 /** "Task", "2 open Tasks", "3 items" (of mixed types): a child's own items, for its note. */
 function nounFor(list, adj = '') {

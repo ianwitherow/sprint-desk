@@ -2,7 +2,7 @@ import { cloneElement, createContext, forwardRef, useContext, useEffect, useId, 
 import { dragItem } from '../lib/drag.js';
 import { opensItem } from '../lib/newTab.js';
 import { TipBubble, dropTip, refreshTip, tipHandlers, useTipOpen } from './Tooltip.jsx';
-import { CalendarDays, Check, ChevronRight, Inbox } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, Inbox, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { copyText, cx, displayName, fmtDate, hue, initials, load, save } from '../lib/util.js';
@@ -357,3 +357,25 @@ export function Empty({ icon: Icon, title, children }) {
 export function Skeleton({ className, ...props }) {
   return <div data-skeleton {...props} className={cx('animate-pulse rounded-md', className)} />;
 }
+
+/**
+ * `value`, or the last one it had while it's null: a dialog shows its contents while it animates out after whatever
+ * opened it is cleared.
+ */
+export function useLinger(value) {
+  const [last, setLast] = useState(value);
+  if (value && value !== last) setLast(value);
+  return value || last;
+}
+
+/**
+ * The X that closes a popup: a dialog's, in its top right corner, or a popover's (`small`). A popover's is left out of
+ * the tab order (Esc closes it), so opening one doesn't focus it and show its tooltip.
+ */
+export const CloseX = forwardRef(function CloseX({ small, label = 'Close', className, ...props }, ref) {
+  return (
+    <IconButton ref={ref} label={label} tabIndex={small ? -1 : undefined} className={cx(small && 'size-6!', className)} {...props}>
+      <X size={small ? 14 : 16} />
+    </IconButton>
+  );
+});

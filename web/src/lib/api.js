@@ -39,6 +39,9 @@ export const useOpenItems = (team, types, enabled) =>
     staleTime: 60 * 1000,
     enabled: !!(enabled && team && types.length),
   });
+/** Everyone on the team in Azure DevOps (for assigning, and Settings > My team). */
+export const useTeamMembers = (team, enabled = true) =>
+  useQuery({ queryKey: ['team-members', team], queryFn: () => api(`/api/team-members?team=${encodeURIComponent(team)}`), enabled: !!(enabled && team), staleTime: 30 * 60 * 1000 });
 /** What can go directly under each work item type in the team's backlog, as Azure's own + offers (Add child). */
 export const useChildTypes = (team) =>
   useQuery({ queryKey: ['child-types', team], queryFn: () => api(`/api/child-types?team=${encodeURIComponent(team)}`), staleTime: 5 * 60 * 1000, enabled: !!team });
@@ -98,13 +101,15 @@ export function useCan() {
   const can = q.data?.can;
   const has = (k) => known && (can ? !!can[k] : true);
   const code = has('code');
-  return { known, checked: !!can, write: can ? !!can.write : true, readOnly: !!can && !can.write, code, release: has('release'), wiki: has('wiki'), dev, time, pushes: code && dev };
+  // deploys: a pipeline's deployments can be read, classic (Release) or YAML (Build).
+  return { known, checked: !!can, write: can ? !!can.write : true, readOnly: !!can && !can.write, code, release: has('release'), deploys: has('release') || has('build'), wiki: has('wiki'), dev, time, pushes: code && dev };
 }
 
 /** Why a feature is off when the token lacks its scope, for greyed-out settings. */
 export const NEEDS_SCOPE = {
   code: 'Needs the Code (Read) scope on your token.',
   release: 'Needs the Release (Read) scope on your token.',
+  deploys: 'Needs the Release (Read) or Build (Read) scope on your token.',
   wiki: 'Needs the Wiki (Read) scope on your token.',
   write: 'Needs the Work Items (Read & Write) scope on your token.',
 };
@@ -156,6 +161,13 @@ export const useStages = (ids, enabled = true) => {
   return useQuery({ queryKey: ['stages', key], queryFn: () => api(`/api/stages?ids=${key}`), enabled: !!key && code && enabled, staleTime: MIN, refetchInterval: 2 * MIN, placeholderData: keepPreviousData });
 };
 
+/** Which test environment (Settings > Shipping) items' work is deployed to right now: { [id]: [{ test, at, branch, ... }] }. */
+export const useOnTest = (ids, enabled = true) => {
+  const { code, deploys } = useCan();
+  const key = [...new Set(ids || [])].sort((a, b) => a - b).join(',');
+  return useQuery({ queryKey: ['on-test', key], queryFn: () => api(`/api/on-test?ids=${key}`), enabled: !!key && code && deploys && enabled, staleTime: MIN, refetchInterval: 2 * MIN, placeholderData: keepPreviousData });
+};
+
 export const useWorkItem = (id) => {
   const qc = useQueryClient();
   return useQuery({
@@ -187,7 +199,13 @@ export function useSaveConfig() {
       return { prev };
     },
     onError: (_e, _p, ctx) => ctx?.prev && qc.setQueryData(['config'], ctx.prev),
-    onSuccess: (c) => qc.setQueryData(['config'], (old) => ({ ...old, ...c })),
+    onSuccess: (c, patch) => {
+      qc.setQueryData(['config'], (old) => ({ ...old, ...c }));
+      // Your repositories narrow what these read.
+      if (patch.favoriteRepos) for (const key of ['pipeline-envs', 'branch-names', 'stages', 'shipped', 'release-definitions']) qc.invalidateQueries({ queryKey: [key] });
+      // Pipelines moved to other environments.
+      if (patch.shipping) for (const key of ['pipeline-envs', 'shipped', 'stages', 'on-test']) qc.invalidateQueries({ queryKey: [key] });
+    },
   });
 }
 
@@ -367,18 +385,21 @@ export function useSetText() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...body }) => api(`/api/workitem/${id}/text`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-    onMutate: async ({ id, title, description, format }) => {
+    // `field`: Repro Steps' reference name to edit that in place of the description.
+    onMutate: async ({ id, title, description, format, field }) => {
       await qc.cancelQueries({ queryKey: ['sprint'] });
       const sprints = qc.getQueriesData({ queryKey: ['sprint'] });
       const detail = qc.getQueryData(['workitem', id]);
+      const repro = field === 'Microsoft.VSTS.TCM.ReproSteps';
       if (title != null) qc.setQueriesData({ queryKey: ['sprint'] }, (old) => (old ? { ...old, items: old.items.map((i) => (i.id === id ? { ...i, title } : i)) } : old));
-      if (detail) qc.setQueryData(['workitem', id], { ...detail, ...(title != null && { title }), ...(description != null && { description, descriptionFormat: format || detail.descriptionFormat }) });
+      const text = description == null ? {} : repro ? { reproSteps: description, reproFormat: format || detail?.reproFormat } : { description, descriptionFormat: format || detail?.descriptionFormat };
+      if (detail) qc.setQueryData(['workitem', id], { ...detail, ...(title != null && { title }), ...text });
       return { sprints, detail };
     },
     // The new revision, so another edit straight after isn't refused as stale.
     onSuccess: (res, { id }) => {
       const d = qc.getQueryData(['workitem', id]);
-      if (d) qc.setQueryData(['workitem', id], { ...d, rev: res.rev, title: res.title, description: res.description, descriptionFormat: res.descriptionFormat });
+      if (d) qc.setQueryData(['workitem', id], { ...d, rev: res.rev, title: res.title, description: res.description, descriptionFormat: res.descriptionFormat, reproSteps: res.reproSteps, reproFormat: res.reproFormat });
     },
     onError: (_e, { id }, ctx) => {
       ctx?.sprints?.forEach(([key, data]) => qc.setQueryData(key, data));

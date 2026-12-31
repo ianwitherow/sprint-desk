@@ -411,10 +411,10 @@ export function PatDialog({ open, onOpenChange, reason }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px] data-[state=closed]:animate-fade-out" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed top-1/2 left-1/2 z-[76] w-[min(500px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-7 shadow-2xl data-[state=open]:animate-rise"
+          className="fixed top-1/2 left-1/2 z-[76] w-[min(500px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-7 shadow-2xl data-[state=open]:animate-rise data-[state=closed]:animate-sink"
         >
           <Dialog.Title className="sr-only">Azure DevOps access token</Dialog.Title>
           <Dialog.Close asChild>

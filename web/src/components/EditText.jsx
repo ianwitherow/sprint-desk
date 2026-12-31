@@ -5,6 +5,8 @@ import { useSetText } from '../lib/api.js';
 import { useImagePaste } from '../lib/imagePaste.js';
 import { losesStyling, toHtml, toMarkdown } from '../lib/markdown.js';
 import { record } from '../lib/undo.js';
+import { useDraft } from '../lib/unsaved.js';
+import { REPRO_STEPS } from '../lib/workitems.js';
 import { copyText, cx, sanitize } from '../lib/util.js';
 import { Button, IconButton, useApp } from './ui.jsx';
 
@@ -86,14 +88,17 @@ export function EditableTitle({ item }) {
   );
 }
 
-/** The description as the card shows it: HTML cleaned for display, or Markdown rendered. */
-export const descriptionHtml = (item) => sanitize(item.descriptionFormat === 'markdown' ? toHtml(item.description) : item.description, { refs: true });
+/** The description (or, with `repro`, the repro steps) as the card shows it: HTML cleaned for display, or Markdown rendered. */
+export const descriptionHtml = (item, repro = false) => {
+  const [text, format] = repro ? [item.reproSteps, item.reproFormat] : [item.description, item.descriptionFormat];
+  return sanitize(format === 'markdown' ? toHtml(text) : text, { refs: true });
+};
 
-/** The pencil for the Description section's header, shown on hover (the section is group/desc). */
-export function EditDescriptionButton({ onClick }) {
+/** The pencil for the Description (or Repro steps) section's header, shown on hover (the section is group/desc). */
+export function EditDescriptionButton({ onClick, label = 'Edit description' }) {
   if (useApp().readOnly) return null;
   return (
-    <IconButton label="Edit description" onClick={onClick} className="-my-1.5 opacity-0 transition-opacity group-hover/desc:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
+    <IconButton label={label} onClick={onClick} className="-my-1.5 opacity-0 transition-opacity group-hover/desc:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
       <Pencil size={13} />
     </IconButton>
   );
@@ -104,11 +109,14 @@ export function EditDescriptionButton({ onClick }) {
  * and saved back as HTML, so Azure DevOps keeps its rich text editor; a Markdown one stays Markdown. Saving is
  * refused when someone changed the item since the card loaded, and the draft stays put.
  */
-export function DescriptionEditor({ item, onDone }) {
+export function DescriptionEditor({ item, repro = false, onDone }) {
   const setText = useSetText();
-  const markdown = item.descriptionFormat === 'markdown';
+  // Repro Steps, where the type's form shows that in place of Description (a Bug, usually): the same, in its own field.
+  const field = repro ? REPRO_STEPS : undefined;
+  const what = repro ? 'repro steps' : 'description';
+  const markdown = (repro ? item.reproFormat : item.descriptionFormat) === 'markdown';
   // What it was when editing started: the base for Undo and for the stale check.
-  const [base] = useState(() => ({ rev: item.rev, description: item.description, format: item.descriptionFormat }));
+  const [base] = useState(() => (repro ? { rev: item.rev, description: item.reproSteps || '', format: item.reproFormat } : { rev: item.rev, description: item.description, format: item.descriptionFormat }));
   const initial = useMemo(() => (markdown ? base.description : toMarkdown(base.description)), [base, markdown]);
   const [draft, setDraft] = useState(initial);
   const [preview, setPreview] = useState(false);
@@ -118,26 +126,27 @@ export function DescriptionEditor({ item, onDone }) {
     if (!preview) fit(ref.current, max);
   }, [preview, max]);
   const changed = draft.trim() !== initial.trim();
+  useDraft(changed);
   // Pictures on their way up to Azure DevOps; saving waits for them.
   const [uploading, imageProps] = useImagePaste(ref, setDraft, (el) => fit(el, max));
   const save = () => {
     if (uploading) return;
     if (!changed) return onDone();
     const value = markdown ? draft.trim() : draft.trim() ? toHtml(draft.trim()) : '';
-    setText.mutateAsync({ id: item.id, description: value, format: base.format, rev: base.rev }).then(
+    setText.mutateAsync({ id: item.id, description: value, format: base.format, field, rev: base.rev }).then(
       () => {
         onDone();
         record(
-          `Edited #${item.id}'s description`,
+          `Edited #${item.id}'s ${what}`,
           {
-            undo: () => setText.mutate({ id: item.id, description: base.description, format: base.format }),
-            redo: () => setText.mutate({ id: item.id, description: value, format: base.format }),
+            undo: () => setText.mutate({ id: item.id, description: base.description, format: base.format, field }),
+            redo: () => setText.mutate({ id: item.id, description: value, format: base.format, field }),
           },
-          { title: `Saved #${item.id}'s description` },
+          { title: `Saved #${item.id}'s ${what}` },
         );
       },
       (e) =>
-        toast.error("Couldn't save the description", {
+        toast.error(`Couldn't save the ${what}`, {
           description: e.message,
           ...(e.status === 409 && { action: { label: 'Copy my text', onClick: () => copyText(draft).catch(() => {}) } }),
         }),
@@ -182,8 +191,8 @@ export function DescriptionEditor({ item, onDone }) {
             ref={ref}
             autoFocus
             value={draft}
-            aria-label="Description"
-            placeholder="What needs doing, and why"
+            aria-label={repro ? 'Repro steps' : 'Description'}
+            placeholder={repro ? 'Steps to see it happen, and what was expected' : 'What needs doing, and why'}
             onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
             onChange={(e) => {
               setDraft(e.target.value);

@@ -3,7 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Check } from 'lucide-react';
 import { closeKidsAsk, finishItems } from '../lib/api.js';
-import { Button, TypeIcon } from './ui.jsx';
+import { Button, TypeIcon, useLinger, CloseX } from './ui.jsx';
 
 const SHOWN = 8;
 
@@ -13,19 +13,21 @@ const SHOWN = 8;
  */
 export function CloseKidsDialog() {
   const qc = useQueryClient();
-  const ask = useSyncExternalStore(closeKidsAsk.subscribe, closeKidsAsk.get);
+  const live = useSyncExternalStore(closeKidsAsk.subscribe, closeKidsAsk.get);
+  // Still shown while it animates out.
+  const ask = useLinger(live);
   const close = () => closeKidsAsk.set(null);
   const open = ask?.open || [];
   const one = ask?.parents.length === 1 ? ask.parents[0] : null;
   return (
-    <Dialog.Root open={!!ask} onOpenChange={(o) => !o && close()}>
+    <Dialog.Root open={!!live} onOpenChange={(o) => !o && close()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px] data-[state=closed]:animate-fade-out" />
         <Dialog.Content
           aria-describedby={undefined}
           // Closes only the dialog: the app's Escape would close the card behind it too.
           onEscapeKeyDown={(e) => e.stopPropagation()}
-          className="fixed top-1/2 left-1/2 z-[76] w-[min(480px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise"
+          className="fixed top-1/2 left-1/2 z-[76] w-[min(480px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise data-[state=closed]:animate-sink"
         >
           <Dialog.Title className="font-display text-[22px] font-medium">Close what's under {one ? 'it' : 'them'}?</Dialog.Title>
           <p className="mt-2 text-[13px] text-ink-2">
@@ -63,6 +65,8 @@ export function CloseKidsDialog() {
               <Check size={13} /> {open.length === 1 ? 'Close it' : `Close all ${open.length}`}
             </Button>
           </div>
+          {/* Last, so opening focuses the dialog's own first control rather than this. */}
+          <CloseX onClick={close} className="absolute top-6 right-4" />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

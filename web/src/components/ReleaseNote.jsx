@@ -7,7 +7,8 @@ import { Check, Copy, FilePlus2, Link2, Plus, Rocket, Trash2, X } from 'lucide-r
 import { toast } from 'sonner';
 import { api } from '../lib/api.js';
 import { record } from '../lib/undo.js';
-import { copyText, cx, load, save } from '../lib/util.js';
+import { useDraft } from '../lib/unsaved.js';
+import { copyText, cx, load, save, outLink } from '../lib/util.js';
 import { Button, IconButton, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { DateField } from './DateTime.jsx';
 import { Picker } from './Picker.jsx';
@@ -174,11 +175,13 @@ function HashTextarea({ value, onChange, candidates }) {
 }
 
 function ReleasePicker({ value, onChange, team }) {
+  const { config } = useApp();
   const defsQ = useQuery({ queryKey: ['release-definitions'], queryFn: () => api('/api/release-definitions'), retry: false, staleTime: 30 * 60 * 1000 });
   const defs = defsQ.data || [];
   const inTeam = (d) => team && d.path.toLowerCase().startsWith(`\\${team.toLowerCase()}`);
-  // Default to the team's (non-retired) production pipeline until the user picks one.
-  const guess = defs.find((d) => inTeam(d) && /prod/i.test(d.name) && !/\[old\]/i.test(d.name))?.id ?? '';
+  // Until one is picked: the (non-retired) production pipeline that deploys your repositories, else the team's.
+  const prod = (d) => /prod/i.test(d.name) && !/\[old\]/i.test(d.name);
+  const guess = (defs.find((d) => d.yours && prod(d)) || defs.find((d) => inTeam(d) && prod(d)))?.id ?? '';
   const [picked, setPicked] = useState(() => load('releaseDefId', null));
   const defId = picked ?? guess;
   const q = useQuery({
@@ -192,8 +195,10 @@ function ReleasePicker({ value, onChange, team }) {
   const [manualNum, setManualNum] = useState('');
   const [manualUrl, setManualUrl] = useState('');
   const releases = q.data || [];
-  const teamDefs = defs.filter(inTeam);
-  const otherDefs = defs.filter((d) => !inTeam(d));
+  // Ones that deploy Your repositories (My team) first, then the team's by folder, then the rest.
+  const yourDefs = defs.filter((d) => d.yours);
+  const teamDefs = defs.filter((d) => !d.yours && inTeam(d));
+  const otherDefs = defs.filter((d) => !d.yours && !inTeam(d));
   const add = (r) => {
     if (value.some((x) => x.number === r.number && x.id === r.id)) return;
     onChange([...value, r]);
@@ -207,8 +212,9 @@ function ReleasePicker({ value, onChange, team }) {
   // Searchable, as a project can have hundreds; "All pipelines" is a choice of its own, so it's never the quiet default.
   const defItem = (d) => ({ value: String(d.id), label: d.name, hint: d.path !== '\\' ? d.path.replace(/^\\/, '') : '' });
   const pipelineGroups = [
+    ...(yourDefs.length ? [{ heading: 'Deploying your repositories', items: yourDefs.map(defItem) }] : []),
     ...(teamDefs.length ? [{ heading: `${team} pipelines`, items: teamDefs.map(defItem) }] : []),
-    { heading: teamDefs.length ? 'Other pipelines' : 'Pipelines', items: otherDefs.map(defItem) },
+    { heading: yourDefs.length || teamDefs.length ? 'Other pipelines' : 'Pipelines', items: otherDefs.map(defItem) },
     { heading: '', items: [{ value: 'all', label: 'All pipelines', hint: "Every pipeline's releases" }] },
   ];
   const defName = defId === '' ? 'All pipelines' : defs.find((d) => d.id === defId)?.name || `Pipeline ${defId}`;
@@ -225,7 +231,13 @@ function ReleasePicker({ value, onChange, team }) {
         {value.map((r, i) => (
           <span key={`${r.number}-${i}`} className="inline-flex h-7 items-center gap-1 rounded-full border border-line-strong bg-panel pr-1 pl-2.5 text-[12.5px]">
             {r.id ? <Link2 size={12} className="text-accent-text" /> : null}
-            Release {r.number}
+            {r.id ? (
+              <a {...outLink(releaseUrl(projectUrl(config), r.id))} className="hover:underline">
+                Release {r.number}
+              </a>
+            ) : (
+              `Release ${r.number}`
+            )}
             <IconButton label="Remove" className="size-5" onClick={() => onChange(value.filter((_, j) => j !== i))}>
               <X size={12} />
             </IconButton>
@@ -357,6 +369,11 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
   }, [open, notes, defaultProject]);
 
   const set = (k, v) => setNote((n) => ({ ...n, [k]: v }));
+  // It's kept while the page is open (closing the dialog loses nothing) and saved on Copy: a reload asks first.
+  // As the server keeps it (lib/notes.js), so a note just loaded doesn't read as changed.
+  const fields = (n) => JSON.stringify([n.date, n.completed !== false, n.project || '', n.summary || '', n.change || '', n.status || '', (n.releases || []).map((r) => [String(r.number), Number.isInteger(r.id) ? r.id : null])]);
+  const saved = note.id && notes.find((n) => n.id === note.id);
+  useDraft(note.id ? !!saved && fields(saved) !== fields(note) : !!(note.summary.trim() || note.change.trim() || note.releases.length));
   const segments = useMemo(() => compose(note, base), [note, base]);
   const titleOf = (id) => candidates.find((c) => c.id === id)?.title;
 
@@ -375,14 +392,14 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px] data-[state=closed]:animate-fade-out" />
         <Dialog.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             document.getElementById('release-summary')?.focus();
           }}
-          className="fixed top-1/2 left-1/2 z-[71] flex h-[min(720px,calc(100vh-32px))] w-[min(1040px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl data-[state=open]:animate-rise"
+          className="fixed top-1/2 left-1/2 z-[71] flex h-[min(720px,calc(100vh-32px))] w-[min(1040px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl data-[state=open]:animate-rise data-[state=closed]:animate-sink"
         >
           <aside className="flex w-[250px] shrink-0 flex-col border-r border-line bg-panel">
             <div className="flex items-center gap-2 px-4 pt-4 pb-2">

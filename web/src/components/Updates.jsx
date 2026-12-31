@@ -84,7 +84,8 @@ function inline(text) {
 
 function Notes({ text }) {
   const [all, setAll] = useState(false);
-  const lines = text.replace(/\r/g, '').split('\n');
+  // The notes open with "## What's new", which the heading above them already says.
+  const lines = text.replace(/\r/g, '').replace(/^\s*#{1,6}\s*what's new\s*\n/i, '').split('\n');
   const long = lines.length > 14;
   return (
     <div>
@@ -143,6 +144,8 @@ export function UpdateSettings({ config }) {
   }, [target, d?.current]);
   const checks = config.updateChecks !== false;
   const latest = d?.latest;
+  // What's new in this version (when no newer one is out to show instead), for the notice's What's new after an update.
+  const notes = useQuery({ queryKey: ['update-notes', d?.current], queryFn: () => api('/api/updates/notes'), enabled: !!d && !d.newer && checks, staleTime: Infinity, retry: 1 }).data;
   const busy = check.isPending || q.isFetching;
 
   return (
@@ -231,6 +234,21 @@ export function UpdateSettings({ config }) {
           </div>
         )}
       </div>
+
+      {d && !d.newer && notes?.notes && (
+        <section className="space-y-2">
+          <div className="flex items-baseline gap-2">
+            <h3 className="font-medium text-ink">What's new in {notes.version}</h3>
+            {notes.publishedAt && <span className="text-[12px] text-ink-3">{timeAgo(notes.publishedAt)}</span>}
+            {notes.url && (
+              <a href={notes.url} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-[12px] text-ink-3 hover:text-ink hover:underline">
+                Release page <ExternalLink size={11} />
+              </a>
+            )}
+          </div>
+          <Notes text={notes.notes} />
+        </section>
+      )}
     </div>
   );
 }

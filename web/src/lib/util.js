@@ -231,6 +231,17 @@ export function splitRefs(msg) {
   return parts;
 }
 
+// Azure DevOps addresses for repositories and branches. A pull request's own address gives its repository's (in
+// whatever project it's in); a repository named on its own is taken to be in the configured project.
+const projectBase = (config) => (config?.org && config?.project ? `https://dev.azure.com/${encodeURIComponent(config.org)}/${encodeURIComponent(config.project)}` : null);
+export const repoUrlOf = (config, repo) => (projectBase(config) && repo ? `${projectBase(config)}/_git/${encodeURIComponent(repo)}` : null);
+export const branchUrlOf = (config, repo, branch) => (repoUrlOf(config, repo) && branch ? `${repoUrlOf(config, repo)}?version=GB${encodeURIComponent(branch)}` : null);
+export const prRepoUrl = (pr) => (pr?.url?.includes('/pullrequest/') ? pr.url.replace(/\/pullrequest\/.*$/, '') : null);
+/** A branch of a pull request's repository: its target unless another is named (its source, say). */
+export const prBranchUrl = (pr, branch = pr?.target) => (prRepoUrl(pr) && branch ? `${prRepoUrl(pr)}?version=GB${encodeURIComponent(branch)}` : null);
+/** Props for a link out: a new tab, without the click reaching the row or card under it. Nothing without an address. */
+export const outLink = (href) => (href ? { href, target: '_blank', rel: 'noopener noreferrer', onClick: (e) => e.stopPropagation() } : {});
+
 /** The team's backlog in Azure DevOps. */
 export function backlogUrl(config, team) {
   if (!config?.org || !config?.project || !team) return null;

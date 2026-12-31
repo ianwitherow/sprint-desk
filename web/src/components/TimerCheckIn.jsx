@@ -3,7 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Bot, GitBranch, Moon, Pencil, Play, Trash2, X } from 'lucide-react';
 import { fmtElapsed, useTimerActivity } from '../lib/time.js';
 import { cx } from '../lib/util.js';
-import { Button, IconButton } from './ui.jsx';
+import { Button, IconButton, useLinger } from './ui.jsx';
 import { TimeField } from './DateTime.jsx';
 import { MathInput } from './MathInput.jsx';
 import { evalMath } from '../lib/math.js';
@@ -37,7 +37,9 @@ function Chip({ onClick, icon: Icon, children, hint }) {
  * Asks what to do with a timer that has run past its check-in (or across a sleep). Closing it with Esc or the
  * X counts as "still working": nothing is logged and it asks again after the next interval.
  */
-export function TimerCheckIn({ open, timer, title, sleep, switchTargets, onStillWorking, onStopAt, onLogHours, onSwitch, onDiscard, onSleep }) {
+export function TimerCheckIn({ open, timer: liveTimer, title, sleep, switchTargets, onStillWorking, onStopAt, onLogHours, onSwitch, onDiscard, onSleep }) {
+  // Still shown while it animates out, after a stop clears the timer.
+  const timer = useLinger(liveTimer);
   const [time, setTime] = useState('');
   const [hours, setHours] = useState('');
   const due = !!timer && !!timer.checkInAt && Date.now() >= new Date(timer.checkInAt).getTime();
@@ -49,11 +51,11 @@ export function TimerCheckIn({ open, timer, title, sleep, switchTargets, onStill
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onStillWorking()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/40 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/40 backdrop-blur-[2px] data-[state=closed]:animate-fade-out" />
         <Dialog.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}
-          className="fixed top-1/2 left-1/2 z-[76] max-h-[calc(100vh-32px)] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl outline-none data-[state=open]:animate-rise"
+          className="fixed top-1/2 left-1/2 z-[76] max-h-[calc(100vh-32px)] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl outline-none data-[state=open]:animate-rise data-[state=closed]:animate-sink"
         >
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">

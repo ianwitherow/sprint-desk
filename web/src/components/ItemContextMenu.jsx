@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 import * as CM from '@radix-ui/react-context-menu';
-import { ArrowRightLeft, CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Flag, Gauge, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Split, Square, SquareArrowOutUpRight, SquareParking, Tag, Trash2, User, X } from 'lucide-react';
+import { ArrowRightLeft, CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronRight, Flag, Gauge, Columns3, Copy, ListTree, ExternalLink, GitBranch, Hash, Hourglass, Inbox, Link2, PanelRight, Pause, Pin, PinOff, Play, Split, Square, SquareArrowOutUpRight, SquareParking, Tag, Trash2, User, X, Plus, CornerLeftUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { record } from '../lib/undo.js';
 import { useChangeState, useIterations, useSetAssignee, useSetIteration } from '../lib/api.js';
 import { itemKey, useAddRow, useCopyRows, useWeek, weekOf } from '../lib/time.js';
 import { branchName, copyText, cx, displayName } from '../lib/util.js';
 import { openInNewTab } from '../lib/newTab.js';
-import { stateInfo } from '../lib/workitems.js';
+import { stateInfo, typeColor, typeIcon } from '../lib/workitems.js';
 import { menuStates, parkState, startState } from '../lib/workflow.js';
 import { useTimerControl } from './Time.jsx';
 import { Avatar, Truncate, useApp } from './ui.jsx';
@@ -15,6 +15,8 @@ import { askDelete } from './DeleteDialog.jsx';
 import { askTags } from './TagsDialog.jsx';
 import { askChangeType, swapType } from './ChangeType.jsx';
 import { askSplit } from './SplitDialog.jsx';
+import { askNewItem } from './NewItem.jsx';
+import { askParent } from './ParentPicker.jsx';
 import { MenuItem, MenuPopover } from './IterationMenu.jsx';
 import { useChangePriority } from './Priority.jsx';
 import { PRIORITIES } from '../lib/priority.js';
@@ -52,6 +54,18 @@ function Sub({ icon: Icon, label, children }) {
 }
 
 const Sep = () => <CM.Separator className="my-1 h-px bg-line" />;
+
+/** A work item type to make, with its icon in its color. */
+function TypeItem({ type, onSelect }) {
+  const { types } = useApp();
+  const Icon = typeIcon(type);
+  return (
+    <CM.Item className={ROW} onSelect={onSelect}>
+      <Icon size={14} strokeWidth={2.2} className="shrink-0" style={{ color: `color-mix(in srgb, ${typeColor(types, type)} 80%, var(--type-ink-mix))` }} />
+      <span className="min-w-0 flex-1 truncate">{type}...</span>
+    </CM.Item>
+  );
+}
 
 const samePerson = (a, b) => !!a && !!b && (a.id === b.id || (!!a.uniqueName && a.uniqueName.toLowerCase() === b.uniqueName?.toLowerCase()));
 
@@ -230,7 +244,13 @@ export function ItemContextMenu({ item, children }) {
   if (!item?.id) return children;
   return (
     <CM.Root>
-      <CM.Trigger asChild onContextMenu={(e) => (origin.current = { left: e.clientX, top: e.clientY, width: 0, height: 0 })}>
+      <CM.Trigger
+        asChild
+        onContextMenu={(e) => (origin.current = { left: e.clientX, top: e.clientY, width: 0, height: 0 })}
+        // A right-click in a popup drawn elsewhere on the page (a form opened from the row) reaches here through React,
+        // not the page: it's left to the browser's own menu, and the popup stays open.
+        onContextMenuCapture={(e) => !e.currentTarget.contains(e.target) && e.stopPropagation()}
+      >
         {children}
       </CM.Trigger>
       <CM.Portal>
@@ -347,6 +367,10 @@ function MenuBody({ item, app, origin }) {
   );
   const url = item.url || `${location.origin}/#item=${item.id}`;
   const swap = swapType(types, item);
+  const kinds = app.childTypes?.[item.type] || [];
+  // Some type in the team's backlog takes it as a child.
+  const movable = Object.values(app.childTypes || {}).some((k) => k.includes(item.type));
+  const newChild = (type) => askNewItem({ parent: { id: item.id, type: item.type, title: item.title }, type });
 
   // These wait on the request's promise rather than passing callbacks to mutate(): the menu closes (and unmounts) as
   // soon as you pick something, and React Query drops mutate() callbacks for unmounted components, which lost the Undo
@@ -480,6 +504,25 @@ function MenuBody({ item, app, origin }) {
       </Sub>
       {!app.readOnly && (
         <>
+          {/* A child, of the types the team's backlog takes under this one (Bugs follow its "Working with bugs"
+              setting): one row for one type, else a submenu. Opens New work item under it. */}
+          {kinds.length === 1 ? (
+            <Item icon={Plus} onSelect={() => newChild(kinds[0])}>
+              New {kinds[0]}...
+            </Item>
+          ) : kinds.length > 1 ? (
+            <Sub icon={Plus} label="New">
+              {kinds.map((k) => (
+                <TypeItem key={k} type={k} onSelect={() => newChild(k)} />
+              ))}
+            </Sub>
+          ) : null}
+          {/* Most often a story put under the wrong feature, or a task under the wrong story. */}
+          {movable && (
+            <Item icon={CornerLeftUp} onSelect={() => askParent(item)}>
+              Change parent...
+            </Item>
+          )}
           <Item icon={Tag} hint={item.tags?.length ? item.tags.join(', ') : null} onSelect={() => askTags(item)}>
             Tags...
           </Item>

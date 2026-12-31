@@ -43,6 +43,18 @@ export function stateInfo(types, item) {
 /** In a parked state (Settings > Workflow): paused work, open but not being done. */
 export const isParked = (types, item) => !!types?.[item.type]?.states?.[item.state]?.parked;
 
+export const REPRO_STEPS = 'Microsoft.VSTS.TCM.ReproSteps';
+/**
+ * Where a type keeps its main text, as its form in Azure DevOps shows it (lib/ado.js mainTextField): Repro Steps when
+ * the form has that and not Description, or Repro Steps first (a Bug, usually); else Description.
+ */
+export function mainTextOf(types, type) {
+  const texts = types?.[type]?.texts;
+  if (!texts?.includes(REPRO_STEPS)) return 'System.Description';
+  const d = texts.indexOf('System.Description');
+  return d < 0 || texts.indexOf(REPRO_STEPS) < d ? REPRO_STEPS : 'System.Description';
+}
+
 export function isDone(types, item) {
   const c = stateInfo(types, item).category;
   return c === 'done' || c === 'removed';

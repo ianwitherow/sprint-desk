@@ -18,7 +18,7 @@ import { dragIdOf } from '../lib/drag.js';
 import { CommitMessage, RefText } from './PushFeed.jsx';
 import { SprintLink } from './SprintHeader.jsx';
 import { LogHoursForm, StartFromEditor, StartedAt, useTimerControl, useTodayTotal } from './Time.jsx';
-import { Avatar, CopyId, Empty, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { Avatar, CopyId, Empty, ItemLink, Skeleton, Tip, Truncate, TypeIcon, useApp, CloseX } from './ui.jsx';
 import { NotesMark, NowNotes } from './WorkLog.jsx';
 import { ColumnMenu, ItemContextMenu } from './ItemContextMenu.jsx';
 import { EntryEditor, SOURCES, range } from './EntryLog.jsx';
@@ -104,6 +104,9 @@ function TodayEntries({ itemId }) {
           <div className="flex items-baseline px-2 pt-1 pb-1.5 text-[12px]">
             <span className="font-medium text-ink-2">Today</span>
             <span className="ml-auto font-mono text-ink-3">{fmtHours(total)}h</span>
+            <Popover.Close asChild>
+              <CloseX small className="-my-1 ml-1.5 self-center" />
+            </Popover.Close>
           </div>
           <ul>
             {[...list].reverse().map((e) => {

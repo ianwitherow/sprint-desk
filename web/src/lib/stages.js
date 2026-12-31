@@ -1,17 +1,23 @@
 import { CircleCheck, Flag, FlaskConical, GitBranch, GitMerge, Layers, Package, Rocket, Star, Tag, Target, Zap } from 'lucide-react';
 
-// How far an item's work has gone: the stages in Settings > Shipping, first to last (develop, then production, say).
-// The server works it out by commit (lib/stages.js); this is how stages show, and the matching Settings previews with.
+// How far an item's work has gone: the path to production's steps in Settings > Shipping, first to last (develop, then
+// production, say), each the branches work is merged into and the environments it's deployed to. They're kept as
+// `stages`. The server works merges out by commit (lib/stages.js); this is how steps show, and the matching Settings
+// previews with.
 
 export const STAGE_ICONS = { GitMerge, GitBranch, Layers, Rocket, Flag, Tag, Star, Target, CircleCheck, Zap, FlaskConical, Package };
 export const STAGE_COLORS = ['purple', 'blue', 'teal', 'green', 'yellow', 'amber', 'orange', 'red', 'grey'];
 
-const EMPTY = { stages: [], repos: [], environments: {} };
+const EMPTY = { stages: [], repos: [], moves: [] };
 /** Settings > Shipping, as stored (lib/config.js cleanShipping). */
 export const shippingOf = (config) => config?.shipping || EMPTY;
 
-/** Whether any branches are tracked, so stages are worth asking for. */
+/** Whether any branches are tracked, so merges are worth asking for. */
 export const tracksStages = (config) => shippingOf(config).stages.some((s) => s.branches?.some((b) => b.pattern));
+/** Whether any environment is on the path, so deployments are. */
+export const tracksEnvs = (config) => shippingOf(config).stages.some((s) => s.environments?.length);
+/** The step an environment is in, by its name, or null. */
+export const stepOfEnv = (config, env) => shippingOf(config).stages.find((s) => (s.environments || []).some((e) => e.toLowerCase() === String(env || '').toLowerCase())) || null;
 
 /** A stage's (or an environment's) icon and colors: text in `color`, pills on `soft`. */
 export function lookOf(x) {
@@ -73,7 +79,7 @@ export function stageOf(branch, config, repo) {
   return null;
 }
 
-// Release pipeline environments' looks, by name, until Settings > Shipping sets one.
+// Environments' looks, by name, until they're in a step.
 const ENV_LOOKS = [
   [/^dev/i, 'blue', 'Zap'],
   [/^(qa|test)/i, 'teal', 'FlaskConical'],
@@ -81,10 +87,10 @@ const ENV_LOOKS = [
   [/^uat/i, 'amber', 'Target'],
   [/prod$/i, 'green', 'Rocket'],
 ];
-/** An environment as it shows: { label, color, icon, off }, from Settings > Shipping or its name. */
+/** An environment as it shows: its step's label and look once it's in one (with `step`, its id), else by its name. */
 export function envLook(config, env) {
-  const set = shippingOf(config).environments?.[env];
-  if (set) return set;
+  const step = stepOfEnv(config, env);
+  if (step) return { label: step.label, color: step.color, icon: step.icon, step: step.id };
   const hit = ENV_LOOKS.find(([re]) => re.test(env));
-  return { label: env, color: hit?.[1] || 'grey', icon: hit?.[2] || 'Package', off: false };
+  return { label: env, color: hit?.[1] || 'grey', icon: hit?.[2] || 'Package', step: null };
 }

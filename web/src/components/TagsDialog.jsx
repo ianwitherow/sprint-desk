@@ -1,9 +1,9 @@
-import { useState, useSyncExternalStore } from 'react';
+import { forwardRef, useState, useSyncExternalStore } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { Plus, X } from 'lucide-react';
 import { saveTags, useProjectTags } from '../lib/api.js';
-import { Button, TypeIcon } from './ui.jsx';
+import { Button, TypeIcon, useLinger, CloseX } from './ui.jsx';
 
 // One dialog for the whole app, opened from an item's menu (tags change rarely, so they have no button of their own).
 let asking = null;
@@ -19,17 +19,19 @@ const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 export function TagsDialog() {
   const item = useSyncExternalStore(subscribe, () => asking);
+  const shown = useLinger(item);
   return (
     <Dialog.Root open={!!item} onOpenChange={(o) => !o && set(null)}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px]" />
-        {item && <TagsEditor key={item.id} item={item} onClose={() => set(null)} />}
+        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px] data-[state=closed]:animate-fade-out" />
+        {shown && <TagsEditor key={shown.id} item={shown} onClose={() => set(null)} />}
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function TagsEditor({ item, onClose }) {
+// Its ref reaches Dialog.Content, so Radix can wait for the closing animation before unmounting it.
+const TagsEditor = forwardRef(function TagsEditor({ item, onClose }, ref) {
   const qc = useQueryClient();
   const [tags, setTags] = useState(item.tags || []);
   const [text, setText] = useState('');
@@ -52,10 +54,11 @@ function TagsEditor({ item, onClose }) {
   };
   return (
     <Dialog.Content
+      ref={ref}
       aria-describedby={undefined}
       // Closes only the dialog: the app's Escape would close the card behind it too.
       onEscapeKeyDown={(e) => e.stopPropagation()}
-      className="fixed top-1/2 left-1/2 z-[76] w-[min(440px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise"
+      className="fixed top-1/2 left-1/2 z-[76] w-[min(440px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise data-[state=closed]:animate-sink"
     >
       <Dialog.Title className="font-display text-[22px] font-medium">Tags</Dialog.Title>
       <div className="mt-1 flex min-w-0 items-baseline gap-1.5 text-[13px] text-ink-2">
@@ -111,6 +114,8 @@ function TagsEditor({ item, onClose }) {
           Save
         </Button>
       </div>
+      {/* Last, so opening focuses the dialog's own first control rather than this. */}
+      <CloseX onClick={onClose} className="absolute top-6 right-4" />
     </Dialog.Content>
   );
-}
+});

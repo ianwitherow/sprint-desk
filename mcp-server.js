@@ -6,6 +6,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { CACHE_DIR, loadConfig } from './lib/config.js';
 import { describeImages, findLocalImages, uploadLocalImages } from './lib/inline-images.js';
+import { MAX_IMAGE_BYTES, describeImage, itemImages, loadImage } from './lib/item-images.js';
 import { Ado, PRIORITY, branchName } from './lib/ado.js';
 import { htmlToText } from './lib/links.js';
 import { randomBytes } from 'node:crypto';
@@ -31,7 +32,7 @@ const INSTRUCTIONS = `Azure DevOps work tracking for org ${CFG.org || '(not set 
 - When the user names a feature or topic ("checkout page", "billing export", "login page"), call work_status with that text as the query. It finds the topmost matching Feature/Epic and returns the whole hierarchy across all sprints: progress, outstanding work by person, recently finished items, pull requests, branches, Drive files still missing, and recent discussion. Use it before answering "where are we" or "what's left".
 - If work_status reports several candidate roots, or the name is ambiguous, call find_work to see all matches and their parent paths, then call work_status with the right id.
 - Before creating, naming or suggesting a git branch for a work item, call branch_name and follow what it returns. Reuse an existing branch for the item when there is one (including one saved in Sprint Desk). Say which name you chose and why in one line.
-- For full requirements of a specific item (description, acceptance criteria, comments), call work_item. Requirements may live in Google Drive links, which cannot be fetched directly. If a link shows ATTACHED, read it with get_attachment. If it shows NOT ATTACHED and the file matters for what you are doing (requirements, a template or spec you need), ask the user to attach it, naming the file and giving the dashboard link ${DASH}<id>; don't ask about files that aren't relevant to the task.
+- For full requirements of a specific item (description, acceptance criteria, comments), call work_item. Requirements may live in Google Drive links, which cannot be fetched directly. If a link shows ATTACHED, read it with get_attachment. Pictures in the text show as [image N]: call get_image to see one when it matters (a bug's screenshot, a mockup). If it shows NOT ATTACHED and the file matters for what you are doing (requirements, a template or spec you need), ask the user to attach it, naming the file and giving the dashboard link ${DASH}<id>; don't ask about files that aren't relevant to the task.
 - The user pins what they are actively working on in the dashboard (a "Now" lane, plus "Next" for what is queued). When they say "let's continue", "what was I doing", "what am I working on", or ask for a standup or status update, call my_focus first and start from those items.
 - The user logs hours per work item in the dashboard's "My week" timesheet. For the weekly hours report ("write my weekly summary", "how many hours on X"), call timesheet; it returns the ready-to-paste summary.
 - When this session starts implementing a work item (creating or checking out its branch or a worktree for it, or the user saying "start on #1234"), call start_work with its id. It links the session and does what the user set up for this in the dashboard: pin the item to Now, start a timer, move its state. Say in one line what it reports.
@@ -169,9 +170,12 @@ server.registerTool(
       if (d.ancestors.length) {
         parts.push('## Parent chain\n' + d.ancestors.map((a, i) => `${'  '.repeat(i)}- ${line(a)}`).join('\n'));
       }
-      if (d.description) parts.push('## Description\n' + htmlToText(d.description));
-      if (d.acceptanceCriteria) parts.push('## Acceptance Criteria\n' + htmlToText(d.acceptanceCriteria));
-      if (d.reproSteps) parts.push('## Repro Steps\n' + htmlToText(d.reproSteps));
+      // Pictures are [image N] here (get_image shows one), never their data: URIs.
+      const images = itemImages(d);
+      const asText = (html) => htmlToText(html, { image: (src) => `[image ${images.numberOf(src) ?? '?'}]` });
+      if (d.description) parts.push('## Description\n' + asText(d.description));
+      if (d.acceptanceCriteria) parts.push('## Acceptance Criteria\n' + asText(d.acceptanceCriteria));
+      if (d.reproSteps) parts.push('## Repro Steps\n' + asText(d.reproSteps));
       if (d.children.length) parts.push('## Children\n' + d.children.map((c) => `- ${line(c)}`).join('\n'));
       if (d.driveLinks.length) {
         parts.push(
@@ -196,7 +200,12 @@ server.registerTool(
       if (d.comments.length) {
         parts.push(
           '## Comments (newest first)\n' +
-            d.comments.map((c) => `### ${c.author} - ${c.date?.slice(0, 10)}\n${htmlToText(c.html)}`).join('\n\n'),
+            d.comments.map((c) => `### ${c.author} - ${c.date?.slice(0, 10)}\n${asText(c.html)}`).join('\n\n'),
+        );
+      }
+      if (images.list.length) {
+        parts.push(
+          `## Images\nTo see one, call get_image with workItemId ${d.id} and its number.\n` + images.list.map((i) => `${i.n}. ${i.where} (${describeImage(i.src)})`).join('\n'),
         );
       }
       return parts.join('\n\n');
@@ -281,6 +290,38 @@ server.registerTool(
       parts.push(`When you create or check out this branch (or a worktree for it) to start working on #${d.id}, call start_work with id ${d.id} and the branch name, which saves it in Sprint Desk (or call save_branch).`);
       return parts.join('\n\n');
     }),
+);
+
+server.registerTool(
+  'get_image',
+  {
+    description:
+      "See a picture from a work item's description, acceptance criteria, repro steps or comments: work_item shows them as [image N]. Returns the image (and saves a copy, whose path it gives). Fetch one when it matters to the task, such as a screenshot of a bug or a mockup.",
+    inputSchema: {
+      workItemId: z.number().int(),
+      image: z.number().int().describe('N, from [image N] in work_item'),
+    },
+  },
+  async ({ workItemId, image }) => {
+    try {
+      const ado = new Ado();
+      const d = await ado.detail(workItemId);
+      const { list } = itemImages(d);
+      const img = list.find((i) => i.n === image);
+      if (!img) return text(list.length ? `#${workItemId} has ${list.length} image${list.length === 1 ? '' : 's'} (1-${list.length}).` : `#${workItemId} has no images.`);
+      const { buffer, mime, name } = await loadImage(ado, img.src, image);
+      const dir = path.join(CACHE_DIR, 'images', String(workItemId));
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, buffer);
+      const note = `Image ${image} of #${workItemId}, from ${img.where}. Saved to: ${file}`;
+      // SVGs and very large pictures go back as the saved file, to open with the Read tool.
+      if (mime === 'image/svg+xml' || buffer.length > MAX_IMAGE_BYTES) return text(`${note}\n\nIt's too large (or not a picture format) to return here; read the saved file instead.`);
+      return { content: [{ type: 'text', text: note }, { type: 'image', data: buffer.toString('base64'), mimeType: mime }] };
+    } catch (e) {
+      return { ...text(`Error: ${e.message}`), isError: true };
+    }
+  },
 );
 
 server.registerTool(

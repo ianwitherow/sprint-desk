@@ -1,13 +1,13 @@
 import { ScopeNote, SettingsNav } from './ScopeNote.jsx';
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Bell, Check, Code, Rocket, Search, Sparkles, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleMinus, Columns3, ExternalLink, HardDrive, RefreshCw, Timer, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X, Zap } from 'lucide-react';
+import { Bell, Check, Code, Rocket, Search, Sparkles, ChevronRight, CircleAlert, CircleArrowUp, CircleCheck, CircleMinus, Columns3, ExternalLink, FolderGit2, HardDrive, Plus, RefreshCw, Timer, KeyRound, Monitor, Moon, Palette, Sun, UserPlus, Users, Workflow, X, Zap } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, useCan, useSaveConfig, useTextureActions, useTextures } from '../lib/api.js';
 import { SCHEMES, TEXTURES } from '../lib/theme.js';
-import { cx, displayName, load, NAME_STYLES, save } from '../lib/util.js';
-import { Avatar, Button, IconButton, Truncate, useApp } from './ui.jsx';
+import { cx, displayName, load, NAME_STYLES, save, timeAgo } from '../lib/util.js';
+import { Avatar, Button, IconButton, Truncate, useApp, CloseX } from './ui.jsx';
 import { TimeField } from './DateTime.jsx';
 import { Picker } from './Picker.jsx';
 import { BranchSettings } from './BranchSettings.jsx';
@@ -46,6 +46,7 @@ const SEARCH = [
   { tab: 'appearance', label: 'Start on', words: 'default view start page tab' },
   { tab: 'appearance', label: 'Names in the Tree', words: 'display names people first' },
   { tab: 'team', label: 'People in the picker', find: 'People you can switch to', words: 'team members teammates' },
+  { tab: 'team', label: 'Your repositories', find: 'Your repositories', words: 'repos repositories favorites starred pipelines environments' },
   { tab: 'team', label: 'Upcoming sprints in lists', words: 'future sprints iterations' },
   { tab: 'team', label: 'Offer to carry over unfinished work', words: 'carry over leftover past sprint' },
   { tab: 'board', label: 'Board columns', find: 'Columns for the Board', words: 'columns states kanban' },
@@ -67,7 +68,8 @@ const SEARCH = [
   { tab: 'branches', label: 'Title case', words: 'branch lowercase' },
   { tab: 'branches', label: 'Folder rules', words: 'branch feature bugfix prefix' },
   { tab: 'branches', label: 'Guidelines for Claude', words: 'branch wiki rules claude' },
-  { tab: 'shipping', label: 'Shipping stages', find: null, words: 'tracked branches production prod base develop release main master merged deployed shipped live stage repository repo wildcard' },
+  { tab: 'shipping', label: 'Path to production', find: null, words: 'tracked branches production prod base develop release main master merged deployed shipped live stage step repository repo wildcard pipeline environment link url' },
+  { tab: 'shipping', label: 'Test environments', find: null, words: 'test testing qa environment pipeline deployed link url tester' },
   { tab: 'time', label: 'Track time', words: 'time tracking timer timers hours timesheet week log clock' },
   { tab: 'updates', label: 'Check for updates', words: 'update updates upgrade version release new download setup install' },
   { tab: 'time', label: 'Hours per week', words: 'target week timesheet' },
@@ -259,6 +261,57 @@ function NameSettings() {
   );
 }
 
+/** Your repositories (the Pushes picker's stars): the ones the team works in, that Pushes, Shipping and Shipped go by. */
+function YourRepos({ config, open }) {
+  const { code, known } = useCan();
+  const save = useSaveConfig();
+  const repos = useQuery({ queryKey: ['repos'], queryFn: () => api('/api/repos'), staleTime: 10 * 60 * 1000, enabled: open && code }).data || [];
+  const list = config.favoriteRepos || [];
+  const has = (name) => list.some((x) => x.toLowerCase() === name.toLowerCase());
+  const set = (next, label) => {
+    const before = list;
+    save.mutate({ favoriteRepos: next });
+    if (label) record(label, { undo: () => save.mutate({ favoriteRepos: before }), redo: () => save.mutate({ favoriteRepos: next }) }, { title: label });
+  };
+  if (known && !code) return null;
+  // Recently pushed to first: in a big project, the ones worth picking.
+  const choices = repos.filter((r) => !has(r.name)).sort((a, b) => (b.lastPush || '').localeCompare(a.lastPush || '') || a.name.localeCompare(b.name));
+  return (
+    <div className="mt-5 border-t border-line pt-4">
+      <div className="text-[12.5px] text-ink-2">Your repositories</div>
+      <p className="mt-0.5 text-[12px] text-ink-3">Pushes, Shipping and Shipped go by these; with none, every repository.</p>
+      {list.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {list.map((r) => (
+            <span key={r} className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong bg-panel pr-1 pl-2.5 text-[12.5px] text-ink">
+              <FolderGit2 size={13} className="shrink-0 text-ink-3" />
+              {r}
+              <IconButton label={`Remove ${r}`} className="size-5 rounded-full" onClick={() => set(list.filter((x) => x !== r), `Removed ${r} from your repositories`)}>
+                <X size={12} />
+              </IconButton>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="mt-2.5">
+        <Picker
+          value={null}
+          onSelect={(name) => name && !has(name) && set([...list, name])}
+          width={380}
+          placeholder={`Search ${repos.length || ''} repositories...`.replace('  ', ' ')}
+          triggerClassName="w-full"
+          trigger={
+            <span className="flex items-center gap-2 text-ink-2">
+              <Plus size={14} /> Add a repository
+            </span>
+          }
+          groups={[{ heading: 'Repositories', items: choices.map((r) => ({ value: r.name, label: r.name, right: r.lastPush ? timeAgo(r.lastPush) : 'no pushes', icon: <FolderGit2 size={15} className="shrink-0 text-ink-3" /> })) }]}
+        />
+      </div>
+    </div>
+  );
+}
+
 function MyTeam({ config, team, sprintPeople, open }) {
   const save = useSaveConfig();
   const members = useQuery({
@@ -329,6 +382,7 @@ function MyTeam({ config, team, sprintPeople, open }) {
         ]}
       />
       <p className="mt-2 text-[12px] text-ink-3">People you can switch to in the top-bar picker.</p>
+      <YourRepos config={config} open={open} />
       <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4 text-[12.5px] text-ink-2">
         <span>Upcoming sprints in lists</span>
         <select
@@ -734,10 +788,10 @@ function UnsavedDialog({ open, section, onCancel, onDiscard, onSave }) {
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onCancel()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/30" />
+        <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/30 data-[state=closed]:animate-fade-out" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed top-1/2 left-1/2 z-[91] w-[min(400px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise"
+          className="fixed top-1/2 left-1/2 z-[91] w-[min(400px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise data-[state=closed]:animate-sink"
         >
           <Dialog.Title className="font-display text-[21px] font-medium">Save your changes?</Dialog.Title>
           <p className="mt-2 text-[13px] leading-relaxed text-ink-2">You changed {section} settings without saving them.</p>
@@ -750,6 +804,8 @@ function UnsavedDialog({ open, section, onCancel, onDiscard, onSave }) {
               Save
             </Button>
           </div>
+          {/* Last, so opening focuses the dialog's own first control rather than this. */}
+          <CloseX onClick={onCancel} className="absolute top-6 right-4" />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -833,7 +889,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
   return (
     <Dialog.Root open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px] data-[state=closed]:animate-fade-out" />
         <Dialog.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => {
@@ -852,7 +908,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
             searchRef.current?.focus();
           }}
           // Full screen on a phone.
-          className="fixed top-1/2 left-1/2 z-[71] max-h-[calc(100vh-32px)] outline-none h-[min(860px,calc(100vh-32px))] w-[min(880px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl data-[state=open]:animate-rise max-md:inset-0 max-md:h-full max-md:max-h-none max-md:w-full max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0 max-md:pt-[env(safe-area-inset-top)]"
+          className="fixed top-1/2 left-1/2 z-[71] max-h-[calc(100vh-32px)] outline-none h-[min(860px,calc(100vh-32px))] w-[min(880px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl data-[state=open]:animate-rise max-md:inset-0 max-md:h-full max-md:max-h-none max-md:w-full max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0 max-md:pt-[env(safe-area-inset-top)] data-[state=closed]:animate-sink"
         >
           <div className="flex shrink-0 items-center px-6 pt-6 pb-2 max-md:px-4 max-md:pt-4">
             <Dialog.Title className="font-display text-[24px] font-medium max-md:text-[22px]">Settings</Dialog.Title>
@@ -1060,7 +1116,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
                   {dev && <BranchSettings config={config} sampleItems={sampleItems} onDirty={setDirty} />}
                 </>
               )}
-              {tab === 'shipping' && <ShippingSettings config={config} onDirty={setDirty} />}
+              {tab === 'shipping' && <ShippingSettings config={config} onDirty={setDirty} onTab={setTab} />}
               {tab === 'time' && <TimeSettings config={config} />}
               {tab === 'notifications' && <FeedSettings />}
               {tab === 'extras' && <ExtrasSettings config={config} onDirty={setDirty} />}

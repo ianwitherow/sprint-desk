@@ -481,7 +481,7 @@ const Row = memo(function Row({ row, index, cols, rank, selected, flash, adoptTo
         <ParentWhere item={item} iteration={iteration} pinned={row.pinned} />
         <PrBadge item={item} />
         <SessionBadge entries={sessionsIdx?.get(item.id)} />
-        <span className={cx('ml-auto hidden shrink-0 items-center gap-0.5 pr-2.5 pl-2 group-hover:flex has-[[data-state=open]]:flex', selected && 'flex')}>
+        <span className={cx('ml-auto hidden shrink-0 items-center gap-0.5 pr-2.5 pl-2 group-hover:flex has-[[data-state=open]]:flex has-[[data-active]]:flex', selected && 'flex')}>
           <AddChild parent={item} iteration={iteration} />
           {!cover && (
             <IconButton

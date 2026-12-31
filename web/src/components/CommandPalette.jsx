@@ -7,7 +7,7 @@ import { ALL_REPOS, FAVORITE_REPOS } from '../lib/api.js';
 import { cx, fmtDate, nameFormatter, timeAgo } from '../lib/util.js';
 import { opensItem } from '../lib/newTab.js';
 import { dragItem } from '../lib/drag.js';
-import { StateDot, StateLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
+import { StateDot, StateLabel, Tip, Truncate, TypeIcon, useApp, CloseX } from './ui.jsx';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 
 // The most of the view's own items the list shows at once.
@@ -126,6 +126,10 @@ function SearchingElsewhere() {
 
 export function CommandPalette({ open, onOpenChange, items, iterations, repos, favorites, actions, onOpenItem, onIteration, onRepo }) {
   const [search, setSearch] = useState('');
+  // Cleared as it opens rather than as it closes, so the list doesn't change while it animates out.
+  useEffect(() => {
+    if (open) setSearch('');
+  }, [open]);
   const close = () => onOpenChange(false);
   const run = (fn) => () => {
     fn();
@@ -259,12 +263,12 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
   );
 
   return (
-    <Dialog.Root open={open} onOpenChange={(o) => (onOpenChange(o), o || setSearch(''))}>
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px] data-[state=open]:animate-[rise_.2s_both]" />
+        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px] data-[state=open]:animate-[rise_.2s_both] data-[state=closed]:animate-fade-out" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed top-[12vh] left-1/2 z-[71] w-[min(640px,calc(100vw-32px))] max-md:top-[calc(env(safe-area-inset-top)+10px)] max-md:w-[calc(100vw-20px)] -translate-x-1/2 overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-[0_30px_100px_-20px_rgba(0,0,0,0.6)] data-[state=open]:animate-rise"
+          className="fixed top-[12vh] left-1/2 z-[71] w-[min(640px,calc(100vw-32px))] max-md:top-[calc(env(safe-area-inset-top)+10px)] max-md:w-[calc(100vw-20px)] -translate-x-1/2 overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-[0_30px_100px_-20px_rgba(0,0,0,0.6)] data-[state=open]:animate-rise data-[state=closed]:animate-sink"
         >
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           {/* cmdk only re-scores an item when its value changes, so server matches would be filtered against stale
@@ -279,6 +283,7 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                 className="h-14 w-full bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-3"
               />
               <kbd>Esc</kbd>
+              <CloseX small className="-mr-1.5" onClick={() => onOpenChange(false)} />
             </div>
             <Command.List ref={listRef} className="max-h-[min(520px,62vh)] overflow-y-auto overscroll-contain p-2 max-md:max-h-[50dvh]">
               {/* The project search runs once typing settles, so it isn't "nothing" until that has come back. */}
@@ -329,8 +334,8 @@ export function CommandPalette({ open, onOpenChange, items, iterations, repos, f
                   <Layers size={15} className="text-accent-text" /> All active repositories
                 </Item>
                 {favorites?.length > 0 && (
-                  <Item value="repo-favs" keywords={['favorite repositories', 'feed', 'pushes']} onSelect={run(() => onRepo(FAVORITE_REPOS))}>
-                    <Star size={15} className="fill-warn text-warn" /> Favorite repositories
+                  <Item value="repo-favs" keywords={['your repositories', 'favorite repositories', 'feed', 'pushes']} onSelect={run(() => onRepo(FAVORITE_REPOS))}>
+                    <Star size={15} className="fill-warn text-warn" /> Your repositories
                   </Item>
                 )}
                 {sortedRepos.map((r) => (

@@ -29,7 +29,7 @@ import { cx, load } from '../lib/util.js';
 import { record } from '../lib/undo.js';
 import { ItemContextMenu } from './ItemContextMenu.jsx';
 import { TimerCheckIn } from './TimerCheckIn.jsx';
-import { Button, IconButton, ItemLink, Tip, Truncate, useApp } from './ui.jsx';
+import { Button, IconButton, ItemLink, Tip, Truncate, useApp, useLinger, CloseX } from './ui.jsx';
 import { TimeField } from './DateTime.jsx';
 import { useChangeState } from '../lib/api.js';
 import { startFor } from '../lib/workflow.js';
@@ -324,16 +324,18 @@ export function TimerProvider({ enabled, off = false, titleFor, lookupItem, swit
   );
 }
 
-function LongTimerDialog({ state, title, onClose, onLog, onDiscard }) {
+function LongTimerDialog({ state: live, title, onClose, onLog, onDiscard }) {
+  // Still shown while it animates out.
+  const state = useLinger(live);
   const [hours, setHours] = useState('');
   return (
-    <Dialog.Root open={!!state} onOpenChange={(o) => !o && onClose()}>
+    <Dialog.Root open={!!live} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px] data-[state=closed]:animate-fade-out" />
         <Dialog.Content
           aria-describedby={undefined}
           onOpenAutoFocus={() => setHours(String(state?.hours ?? ''))}
-          className="fixed top-1/2 left-1/2 z-[76] w-[min(420px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise"
+          className="fixed top-1/2 left-1/2 z-[76] w-[min(420px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise data-[state=closed]:animate-sink"
         >
           <Dialog.Title className="font-display text-[22px] font-medium">Timer ran {fmtHours(state?.hours)}h</Dialog.Title>
           <p className="mt-2 text-[13px] text-ink-2">
@@ -358,6 +360,8 @@ function LongTimerDialog({ state, title, onClose, onLog, onDiscard }) {
             <Button variant="ghost" onClick={onDiscard}>Discard</Button>
             <Button variant="primary" type="submit">Log</Button>
           </form>
+          {/* Last, so opening focuses the dialog's own first control rather than this. */}
+          <CloseX onClick={onClose} className="absolute top-6 right-4" />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -409,7 +413,12 @@ function StartEditor({ base, verb, suffix, note, heading = 'When did you start?'
         onSet(draft);
       }}
     >
-      <div className="text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">{heading}</div>
+      <div className="flex items-center text-[10.5px] font-semibold tracking-[0.12em] text-ink-3 uppercase">
+        {heading}
+        <Popover.Close asChild>
+          <CloseX small className="-my-1 -mr-1 ml-auto" />
+        </Popover.Close>
+      </div>
       <div className="mt-2 flex gap-1.5">
         {[5, 15, 30, 60].map((m) => (
           <button key={m} type="button" onClick={() => back(m)} className={chip}>
@@ -613,9 +622,11 @@ export function TimerPill({ titleFor }) {
               className={cx('flex h-7 items-center gap-1.5 rounded-md px-1.5 tabular-nums hover:bg-raised/70', timer ? 'font-mono text-ink' : paused ? 'font-mono text-ink-2 hover:text-ink' : 'text-ink-3 hover:text-ink')}
             >
               {timer ? <span className="live-dot size-2 rounded-full bg-accent" /> : paused ? <Pause size={12} className="fill-current" /> : <TimerIcon size={14} />}
-              {timer ? fmtElapsed(dayTotal(timer.key, now)) : paused ? fmtElapsed(dayTotal(paused.key)) : <span className="max-md:hidden">{list.length > 1 ? `${list.length} timers` : 'Timer'}</span>}
-              {timer && list.length > 1 && <span className="rounded-full bg-raised/80 px-1.5 font-sans text-[10.5px] font-semibold text-ink-2 max-md:hidden">{list.length}</span>}
-              <ChevronDown size={13} className={cx('text-ink-3 transition-transform max-md:hidden', open && 'rotate-180')} />
+              {/* Under 1280px: the clock and a count, no wording or chevron (a running one keeps its time). */}
+              {timer ? fmtElapsed(dayTotal(timer.key, now)) : paused ? fmtElapsed(dayTotal(paused.key)) : <span className="max-xl:hidden">{list.length > 1 ? `${list.length} timers` : 'Timer'}</span>}
+              {!timer && !paused && list.length > 1 && <span className="font-sans text-[12px] font-medium text-ink-2 xl:hidden">{list.length}</span>}
+              {timer && list.length > 1 && <span className="rounded-full bg-raised/80 px-1.5 font-sans text-[10.5px] font-semibold text-ink-2 max-xl:hidden">{list.length}</span>}
+              <ChevronDown size={13} className={cx('text-ink-3 transition-transform max-xl:hidden', open && 'rotate-180')} />
             </button>
           </Popover.Trigger>
         </Tip>
@@ -647,6 +658,9 @@ export function TimerPill({ titleFor }) {
           <div className="flex items-baseline gap-2 px-2 pt-1.5 pb-2">
             <h2 className="font-display text-[17px] font-medium text-ink">Timers</h2>
             <span className="ml-auto font-mono text-[11.5px] text-ink-3 tabular-nums">{fmtHours(Math.round(total * 100) / 100)}h today</span>
+            <Popover.Close asChild>
+            <CloseX small className="-my-1 -mr-0.5 ml-1.5 self-center" />
+          </Popover.Close>
           </div>
           <ul className="space-y-0.5">
             {list.map((t) => (
@@ -719,6 +733,9 @@ export function LogHoursForm({ targets, weekHours, onDone }) {
       <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-3">
         <TimerIcon size={12} /> Log time
         {weekHours != null && <span className="ml-auto normal-case tracking-normal">{fmtHM(weekHours)} this week</span>}
+        <Popover.Close asChild>
+          <CloseX small className={cx('-my-1 -mr-1', weekHours == null && 'ml-auto')} />
+        </Popover.Close>
       </div>
       {targets.length > 1 && (
         <select

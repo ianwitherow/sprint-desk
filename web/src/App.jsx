@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Activity, CalendarArrowRight, CalendarClock, ChevronsDownUp, ChevronsUpDown, CircleCheck, Columns3, Crosshair, EyeOff, ListTree, Moon, Paperclip, Pin, Plus, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
-import { useIsMobile } from './lib/media.js';
+import { Activity, CalendarArrowRight, CalendarClock, CalendarDays, ChevronsDownUp, ChevronsUpDown, CircleCheck, Columns3, Crosshair, EyeOff, ListTree, Moon, Paperclip, Pin, Plus, RefreshCw, Rocket, Settings, SquareTerminal, User } from 'lucide-react';
+import { useIsMobile, useNarrowTabs } from './lib/media.js';
 import { useStable } from './lib/stable.js';
-import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems, useCan, useCarryover, useChildTypes, useFeedActions, useSetParent, useReorder, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes, usePrStatus, useStages } from './lib/api.js';
-import { tracksStages } from './lib/stages.js';
+import { ALL_REPOS, FAVORITE_REPOS, api, closeKidsAsk, deleteItems, restoreItems, useCan, useCarryover, useChildTypes, useFeedActions, useSetParent, useReorder, useConfig, useFocus, useItems, useIterations, useRepos, useSaveConfig, useSaveFocus, useSetState, useSprint, useTeams, useTypes, usePrStatus, useStages, useOnTest } from './lib/api.js';
+import { shippingOf, tracksStages } from './lib/stages.js';
 import { finishState, targetState, workflowColumns } from './lib/workflow.js';
 import { automatedState, automations, returnedState } from './lib/automations.js';
 import { fmtHours, itemKey, useNow, useWeek, useWeekTotals, weekOf } from './lib/time.js';
@@ -19,7 +19,6 @@ import { FeedButton, useFeedWatcher, useReminderWatcher } from './components/Fee
 import { SprintHeader, SprintHeaderSkeleton, SprintLine } from './components/SprintHeader.jsx';
 import { TreeFilterBar } from './components/TreeHeader.jsx';
 import { SprintToolbar, SprintTree } from './components/SprintTree.jsx';
-import { PushFeed, PushRail } from './components/PushFeed.jsx';
 import { PaneResizer } from './components/PaneResizer.jsx';
 import { DetailSheet } from './components/DetailSheet.jsx';
 import { CommandPalette } from './components/CommandPalette.jsx';
@@ -29,7 +28,7 @@ import { FocusTray, dragItem, isDragFrom, isItemDrag, readDrag } from './compone
 import { dragIdOf } from './lib/drag.js';
 import { BulkBar, FlightCard, SprintDropZones, dragBadge, sprintTargets, useBulk } from './components/Bulk.jsx';
 import { CarryOverBanner } from './components/CarryOver.jsx';
-import { PANE_PICKS, SideSwitch, SprintPane } from './components/SprintPane.jsx';
+import { PANE_PICKS, SprintRail, SprintPane } from './components/SprintPane.jsx';
 import { AnimatePresence } from 'motion/react';
 import { TimerPill, TimerProvider, useTimerControl } from './components/Time.jsx';
 import { PreviewHost } from './components/Preview.jsx';
@@ -41,8 +40,11 @@ import { ActivityView } from './components/Activity.jsx';
 import { ShippedView } from './components/ShippedView.jsx';
 import { PersonPicker } from './components/PersonPicker.jsx';
 import { ReleaseNoteDialog } from './components/ReleaseNote.jsx';
+import { UnsavedPrompt } from './components/Unsaved.jsx';
+import { ParentDialog } from './components/ParentPicker.jsx';
 import { sessionsByItem, useSessions } from './components/Sessions.jsx';
 import { record } from './lib/undo.js';
+import { leavePanel } from './lib/unsaved.js';
 import { DeleteDialog, askDelete, deleteAsking } from './components/DeleteDialog.jsx';
 import { CloseKidsDialog } from './components/CloseKidsDialog.jsx';
 import { TagsDialog, tagsAsking } from './components/TagsDialog.jsx';
@@ -122,6 +124,7 @@ const bumpedNotice = (bumped) => (bumped.length ? { title: `Moved ${bumped.map((
 
 export function App() {
   const mobile = useIsMobile();
+  const narrowTabs = useNarrowTabs();
   const qc = useQueryClient();
   const configQ = useConfig();
   const config = configQ.data;
@@ -314,7 +317,7 @@ export function App() {
     if (config && !repo) setRepo(config.defaultRepo || ALL_REPOS);
   }, [config, repo]);
 
-  // Unstarring the last favorite would otherwise leave an empty Favorites feed selected.
+  // Unstarring the last of your repositories would otherwise leave an empty Your repositories feed selected.
   useEffect(() => {
     if (repo === FAVORITE_REPOS && config && !config.favoriteRepos?.length) changeRepo(ALL_REPOS);
   }, [repo, config?.favoriteRepos]);
@@ -378,8 +381,10 @@ export function App() {
   // How far their work has gone (Settings > Shipping), for everyone, developer or not: every item, as work can reach a
   // branch by commit without a pull request.
   const stages = useStages(tracksStages(config) ? marked.map((i) => i.id).slice(0, 400) : []).data;
+  // Which test environment their work is on right now (Settings > Shipping), for testers to see on the cards.
+  const onTest = useOnTest(shippingOf(config).tests?.length ? marked.map((i) => i.id).slice(0, 400) : []).data;
   // The Shipped page, for anyone who can read code, once there's something to show: tracked branches or release pipelines.
-  const shippedOn = can.code && (tracksStages(config) || can.release);
+  const shippedOn = can.code && (tracksStages(config) || can.deploys);
   // The Tree's Desk chip: Now and Next lead the tree, each with what's under it, and leave the tree below. Your
   // Desk, so only with your work or everyone's in view. Remembered; off by default.
   const [treeDesk, setTreeDesk] = useState(() => load('treeDesk', false));
@@ -434,14 +439,15 @@ export function App() {
     [collapsed, setCollapsed],
   );
 
+  // Another item, or closing, asks first while an editor in the card has unsaved text (lib/unsaved.js).
+  const drawerRef = useRef(drawerId);
+  drawerRef.current = drawerId;
   const openItem = useCallback((id) => {
-    setSelectedId(id);
-    setDrawerId(id);
+    const go = () => (setSelectedId(id), setDrawerId(id));
+    if (id === drawerRef.current) go();
+    else leavePanel(go);
   }, []);
-  const closeItem = useCallback(() => {
-    setDrawerId(null);
-    setFull(false);
-  }, []);
+  const closeItem = useCallback(() => leavePanel(() => (setDrawerId(null), setFull(false))), []);
   // A click on a toast about an item (main.jsx) opens its card.
   useEffect(() => {
     const on = (e) => openItem(e.detail);
@@ -465,9 +471,11 @@ export function App() {
     (delta) => {
       const id = trail.ids[trail.at + delta];
       if (!id) return;
-      setTrail((t) => ({ ...t, at: t.at + delta }));
-      setSelectedId(id);
-      setDrawerId(id);
+      leavePanel(() => {
+        setTrail((t) => ({ ...t, at: t.at + delta }));
+        setSelectedId(id);
+        setDrawerId(id);
+      });
     },
     [trail],
   );
@@ -739,7 +747,8 @@ export function App() {
   const removeItems = useCallback(
     async (list) => {
       const one = list.length === 1 ? list[0] : null;
-      if (drawerId && list.some((i) => i.id === drawerId)) closeItem();
+      // Closes it even with an edit open: the item's gone.
+      if (drawerId && list.some((i) => i.id === drawerId)) (setDrawerId(null), setFull(false));
       const { done, error } = await deleteItems(
         qc,
         list.map((i) => i.id),
@@ -951,25 +960,19 @@ export function App() {
   // Hides the counts row and Now/Next above the tree and board, for more room.
   const [headerCollapsed, setHeaderCollapsed] = useState(() => load('headerCollapsed', false));
   const deskCount = (shownFocus?.now?.length || 0) + (shownFocus?.next?.length || 0);
-  const [pushesCollapsed, setPushesCollapsed] = useState(() => load('pushesCollapsed', false));
+  // The sprint pane on the right can fold to a thin rail (stored under its old name, from when it held pushes).
+  const [paneCollapsed, setPaneCollapsed] = useState(() => load('pushesCollapsed', false));
   // How much wider than usual the side pane is, per view (dragged at the gap between it and the sprint).
   const mainRef = useRef(null);
   const [paneExtra, setPaneExtra] = useState(() => load('paneExtra', {}));
   const changePaneExtra = (v) => setPaneExtra((p) => (save('paneExtra', { ...p, [view]: v }), { ...p, [view]: v }));
-  const togglePushes = () => {
-    save('pushesSeen', new Date().toISOString());
-    setPushesCollapsed((c) => (save('pushesCollapsed', !c), !c));
-  };
-  // The right column shows Pushes or a sprint (previous, current or next, picked there); both choices are remembered.
-  const [side, setSide] = useState(() => load('sidePane', 'pushes'));
-  const changeSide = (v) => (save('sidePane', v), setSide(v));
-  // Pushes need the Code scope; without it the column only shows a sprint.
-  const sideShown = can.known && !can.pushes ? 'sprint' : side;
+  const togglePane = () => setPaneCollapsed((c) => (save('pushesCollapsed', !c), !c));
+  // The sprint it shows (previous, current or next) is picked there and remembered.
   const [panePick, setPanePick] = useState(() => load('sprintPanePick', 'current'));
   const rels = useMemo(() => sprintRels(iterations), [iterations]);
   const panePicks = useMemo(() => Object.fromEntries(PANE_PICKS.map((p) => [p.id, iterations.find((i) => rels.get(i.id) === p.id) || null])), [iterations, rels]);
   const paneIteration = panePicks[panePick] || panePicks.current || panePicks.next;
-  const paneShown = sideShown === 'sprint' && !pushesCollapsed && !!config;
+  const paneShown = !paneCollapsed && !!config;
   paneTarget.current = paneShown ? paneIteration?.id : null;
   const [paneCaught, setPaneCaught] = useState(false);
   // A row dragged out of the sprint pane can be dropped on the tree when it shows somewhere else (the backlog, or
@@ -1622,11 +1625,6 @@ export function App() {
     [reorderList, treeDragIds, iteration, team, reorder],
   );
   const inTree = useCallback((id) => treeIds.current.has(id), []);
-  // The pushes list is long, so it's memoized; these keep its props the same while the tree changes beside it.
-  const stableRepo = useStable(changeRepo);
-  const stableTogglePushes = useStable(togglePushes);
-  const stableSide = useStable(changeSide);
-  const pushTitle = useMemo(() => <SideSwitch value={side} onChange={stableSide} />, [side, stableSide]);
   // Every row reads this context, so its actions keep their identity: they depend on state that changes on every
   // render (the focus mutation, say), and a new function each time re-rendered the whole tree.
   const stable = {
@@ -1639,8 +1637,8 @@ export function App() {
     showInTree: useStable(showInTree),
   };
   const ctx = useMemo(
-    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, stages, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree, ...stable, readOnly: can.readOnly, dev: can.dev, time: can.time }),
-    [can.readOnly, can.dev, can.time, types, me, config, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, stages, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree],
+    () => ({ types, me, config: config || {}, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, stages, onTest, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree, ...stable, readOnly: can.readOnly, dev: can.dev, time: can.time }),
+    [can.readOnly, can.dev, can.time, types, me, config, team, sprintIds, focusLane, focusInherited, sessionsIdx, showSessions, setShowSessions, prStatus, stages, onTest, openItem, feedNew, bulk, sprintByPath, childTypes, nameStyle, setNameStyle, nameOf, sprintPeople, view, inTree],
   );
 
   // Every hook must run before this early return, or React's hook order breaks once the token is fixed.
@@ -1699,29 +1697,36 @@ export function App() {
     { id: 'settings', label: 'Settings', icon: <Settings size={15} className="text-ink-3" />, run: () => setSettingsOpen(true) },
   ];
 
+  // Names when there's room; icons (named in tooltips) in a narrow window.
   const viewToggle = (
-    <div className="inline-flex rounded-lg border border-line bg-sunken p-0.5" role="tablist" aria-label="View">
+    <div className="inline-flex shrink-0 rounded-lg border border-line bg-sunken p-0.5" role="tablist" aria-label="View">
       {[
-        ['focus', 'Focus'],
-        ['board', 'Board'],
-        ['sprint', 'Tree'],
-        ['week', 'Week'],
-        ['activity', 'Activity'],
-        ['shipped', 'Shipped'],
+        ['focus', 'Focus', Crosshair],
+        ['board', 'Board', Columns3],
+        ['sprint', 'Tree', ListTree],
+        ['week', 'Week', CalendarDays],
+        ['activity', 'Activity', Activity],
+        ['shipped', 'Shipped', Rocket],
       ]
         .filter(([v]) => (v !== 'week' || can.time) && (v !== 'shipped' || shippedOn))
-        .map(([v, l]) => (
-        <button
-          key={v}
-          type="button"
-          role="tab"
-          aria-selected={view === v}
-          onClick={() => switchView(v)}
-          className={cx('h-7 rounded-md px-3 text-[12.5px] font-medium transition-colors', view === v ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink')}
-        >
-          {l}
-        </button>
-      ))}
+        .map(([v, l, Icon]) => (
+          <Tip key={v} content={narrowTabs ? l : null} icon>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === v}
+              aria-label={l}
+              onClick={() => switchView(v)}
+              className={cx(
+                'flex h-7 items-center justify-center rounded-md px-3 text-[12.5px] font-medium transition-colors max-[1440px]:w-8 max-[1440px]:px-0',
+                view === v ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink',
+              )}
+            >
+              <Icon size={15} className="min-[1440px]:hidden" />
+              <span className="max-[1440px]:hidden">{l}</span>
+            </button>
+          </Tip>
+        ))}
     </div>
   );
   const weekView = (layout) => (
@@ -1827,7 +1832,7 @@ export function App() {
           </main>
         ) : view === 'activity' ? (
           <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">
-            <ActivityView repo={repo} lookup={lookupWeekItem} />
+            <ActivityView repo={repo} lookup={lookupWeekItem} repos={reposQ.data} onRepo={changeRepo} config={config} />
           </main>
         ) : view === 'shipped' ? (
           <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">
@@ -1856,7 +1861,7 @@ export function App() {
             // The board's header scrolls away on a phone, leaving the columns the screen.
             view === 'board' && 'max-md:overflow-y-auto',
             // The pane's usual width plus what it's been widened by, leaving the sprint at least 560px (576 with the gap).
-            pushesCollapsed
+            paneCollapsed
               ? 'md:grid-cols-[minmax(0,1fr)_48px]'
               : 'md:grid-cols-[minmax(0,1fr)_max(340px,min(340px_+_var(--pane-extra),100%_-_576px))] lg:grid-cols-[minmax(0,1fr)_max(380px,min(380px_+_var(--pane-extra),100%_-_576px))] xl:grid-cols-[minmax(0,1fr)_max(440px,min(440px_+_var(--pane-extra),100%_-_576px))]',
           )}
@@ -2052,12 +2057,12 @@ export function App() {
             </>
             )}
           </section>
-          {config && !mobile && !pushesCollapsed && <PaneResizer main={mainRef} value={paneExtra[view] || 0} onChange={changePaneExtra} />}
+          {config && !mobile && !paneCollapsed && <PaneResizer main={mainRef} value={paneExtra[view] || 0} onChange={changePaneExtra} />}
           {config &&
             !mobile &&
-            (pushesCollapsed ? (
-              <PushRail repo={repo} config={config} onExpand={togglePushes} side={sideShown} />
-            ) : sideShown === 'sprint' ? (
+            (paneCollapsed ? (
+              <SprintRail onExpand={togglePane} />
+            ) : (
               <SprintPane
                 team={team}
                 iteration={paneIteration}
@@ -2068,9 +2073,8 @@ export function App() {
                 onPick={(p) => (save('sprintPanePick', p), setPanePick(p))}
                 viewingId={iterationId}
                 dragIn={!!treeDrag && treeDragIn && !dragFrom}
-                switcher={can.pushes ? <SideSwitch value={side} onChange={changeSide} /> : <span className="text-[14px] font-medium text-ink">Sprint</span>}
                 onOpen={openItem}
-                onCollapse={togglePushes}
+                onCollapse={togglePane}
                 onDragRow={dragPaneRow}
                 onMove={(ids, t) => bulk.moveTo(ids, t)}
                 aim={!!flight?.selector && !flight.reverse && flight.targetKey === paneIteration?.id}
@@ -2083,8 +2087,6 @@ export function App() {
                   setTimeout(() => setPaneCaught(false), 880);
                 }}
               />
-            ) : (
-              <PushFeed repos={reposQ.data} repo={repo} onRepo={stableRepo} config={config} onOpen={openItem} onCollapse={stableTogglePushes} title={pushTitle} />
             ))}
         </main>
         )}
@@ -2102,6 +2104,8 @@ export function App() {
         onToggleFull={() => setFull((f) => !f)}
         trail={trail.ids.length > 1 ? { back: trail.ids[trail.at - 1], forward: trail.ids[trail.at + 1], titleOf: (x) => byId.get(x)?.title || qc.getQueryData(['workitem', x])?.title, go: goTrail } : null}
       />
+      <UnsavedPrompt />
+      <ParentDialog />
       <ReleaseNoteDialog open={releaseOpen} onOpenChange={setReleaseOpen} candidates={noteCandidates} team={team} />
       <PatDialog open={pat.open && !!config} onOpenChange={(o) => setPat((p) => ({ ...p, open: o }))} reason={pat.reason} />
       <DeleteDialog onDelete={removeItems} />

@@ -116,6 +116,17 @@
 }
 
 
+/* Shipping stage colors (Settings > Shipping), the same under every scheme: readable as text on light paper, and
+   lighter in dark. Pills put them over a 12% wash of themselves. */
+:root {
+  --stage-purple: #7a45b5; --stage-blue: #2f62c9; --stage-teal: #0a7286; --stage-green: #1f7a46;
+  --stage-yellow: #8a6f00; --stage-amber: #925400; --stage-orange: #c2410c; --stage-red: #b8382a; --stage-grey: #6b5d52;
+}
+.dark {
+  --stage-purple: #c4a0f2; --stage-blue: #86afff; --stage-teal: #5ccbdc; --stage-green: #5fd39a;
+  --stage-yellow: #f0d24a; --stage-amber: #ffb547; --stage-orange: #ff9a66; --stage-red: #ff8a78; --stage-grey: #b3a69c;
+}
+
 /* ---------- Color schemes: each defines a light palette and a .dark palette ---------- */
 :root[data-scheme="ember"] {
   --bg: #f5efe8; --panel: #fcf8f3; --raised: #ffffff; --sunken: #ede4d9; --line: #e6dbcd; --line-strong: #d4c5b3;

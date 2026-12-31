@@ -38,6 +38,7 @@ import { WeekPage } from './components/WeekPage.jsx';
 import { SprintBoard, buildCards } from './components/SprintBoard.jsx';
 import { FocusView } from './components/FocusView.jsx';
 import { ActivityView } from './components/Activity.jsx';
+import { ShippedView } from './components/ShippedView.jsx';
 import { PersonPicker } from './components/PersonPicker.jsx';
 import { ReleaseNoteDialog } from './components/ReleaseNote.jsx';
 import { sessionsByItem, useSessions } from './components/Sessions.jsx';
@@ -69,8 +70,8 @@ const EVERYTHING_ITERATION = { id: 'everything', name: 'Everything', timeFrame: 
 const hashId = () => Number(location.hash.match(/^#item=(\d+)$/)?.[1]) || null;
 // The URL holds what you're looking at, so Back/Forward work and a copied link opens the same place:
 // ?view=focus|board|tree|week[-full]|activity &team= &sprint=<name, when not the current one> &column=<workflow column> #item=<id>
-const VIEW_PARAM = { sprint: 'tree', board: 'board', focus: 'focus', week: 'week', activity: 'activity' };
-const parseView = (v) => (v === 'tree' || v === 'sprint' ? 'sprint' : v?.startsWith('week') ? 'week' : ['board', 'focus', 'activity'].includes(v) ? v : null);
+const VIEW_PARAM = { sprint: 'tree', board: 'board', focus: 'focus', week: 'week', activity: 'activity', shipped: 'shipped' };
+const parseView = (v) => (v === 'tree' || v === 'sprint' ? 'sprint' : v?.startsWith('week') ? 'week' : ['board', 'focus', 'activity', 'shipped'].includes(v) ? v : null);
 /** Whose work the sprint view shows, from its key: 'all', 'unassigned', 'me', or a teammate's id. */
 function scopeFrom(key, people, me) {
   if (key === 'all') return { kind: 'all', label: 'Everyone' };
@@ -374,9 +375,11 @@ export function App() {
   const marked = useMemo(() => [...items, ...(extraItems || [])], [items, extraItems]);
   const prIds = useMemo(() => (can.dev ? marked.flatMap((i) => i.prIds || []) : []), [marked, can.dev]);
   const prStatus = usePrStatus(prIds).data;
-  // How far their work has gone, when branches are tracked (Settings > Developer): every item, as work can reach a
+  // How far their work has gone (Settings > Shipping), for everyone, developer or not: every item, as work can reach a
   // branch by commit without a pull request.
-  const stages = useStages(can.dev && tracksStages(config) ? marked.map((i) => i.id).slice(0, 400) : []).data;
+  const stages = useStages(tracksStages(config) ? marked.map((i) => i.id).slice(0, 400) : []).data;
+  // The Shipped page, for anyone who can read code, once there's something to show: tracked branches or release pipelines.
+  const shippedOn = can.code && (tracksStages(config) || can.release);
   // The Tree's Desk chip: Now and Next lead the tree, each with what's under it, and leave the tree below. Your
   // Desk, so only with your work or everyone's in view. Remembered; off by default.
   const [treeDesk, setTreeDesk] = useState(() => load('treeDesk', false));
@@ -1658,6 +1661,7 @@ export function App() {
       .map((v) => ({ id: `scope-${v.key}`, label: v.label, icon: <User size={15} className="text-ink-3" />, run: () => changeScope(v.key) })),
     ...(!can.readOnly ? [{ id: 'new-item', label: 'New work item (c)', icon: <Plus size={15} className="text-ink-3" />, run: () => askNewItem() }] : []),
     ...(view !== 'activity' ? [{ id: 'activity', label: 'Open Activity (a)', icon: <Activity size={15} className="text-ink-3" />, run: () => switchView('activity') }] : []),
+    ...(view !== 'shipped' && shippedOn ? [{ id: 'shipped', label: 'Open Shipped', icon: <Rocket size={15} className="text-ink-3" />, run: () => switchView('shipped') }] : []),
     ...(carry && !can.readOnly ? [{ id: 'carry', label: 'Carry over unfinished work', icon: <CalendarArrowRight size={15} className="text-ink-3" />, run: reviewCarry }] : []),
     { id: 'done', label: filters.hideDone ? 'Show done items' : 'Hide done items', icon: <EyeOff size={15} className="text-ink-3" />, run: () => setFilter('hideDone', !filters.hideDone) },
     ...(config?.usePriority
@@ -1703,8 +1707,9 @@ export function App() {
         ['sprint', 'Tree'],
         ['week', 'Week'],
         ['activity', 'Activity'],
+        ['shipped', 'Shipped'],
       ]
-        .filter(([v]) => v !== 'week' || can.time)
+        .filter(([v]) => (v !== 'week' || can.time) && (v !== 'shipped' || shippedOn))
         .map(([v, l]) => (
         <button
           key={v}
@@ -1823,6 +1828,10 @@ export function App() {
         ) : view === 'activity' ? (
           <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">
             <ActivityView repo={repo} lookup={lookupWeekItem} />
+          </main>
+        ) : view === 'shipped' ? (
+          <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">
+            <ShippedView onSetup={() => (setSettingsTab('shipping'), setSettingsOpen(true))} />
           </main>
         ) : view === 'week' ? (
           <main className="paper-scroll min-h-0 flex-1 overflow-y-auto bg-bg">

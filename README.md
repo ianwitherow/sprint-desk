@@ -180,7 +180,7 @@ The item panel's State field has the next step beside the state: **Start** for w
 
 ## Branch names
 
-Settings → Developer controls the name Sprint Desk copies and suggests to Claude, and the branches it tracks work into (below).
+Settings → Developer controls the name Sprint Desk copies and suggests to Claude.
 
 - **Format** with tokens `{type}` (feature or bugfix), `{id}`, `{slug}` (the title) and `{folder}`. The token's casing sets the output: `{type}` gives feature, `{Type}` Feature, `{TYPE}` FEATURE (same for `{Slug}`, `{Folder}`).
 - **Words** joined with dashes or underscores, and the title either lowercased or kept as titled.
@@ -202,11 +202,19 @@ Settings → Developer controls the name Sprint Desk copies and suggests to Clau
 
 - **Guidelines for Claude**: link a wiki page (search the project's wikis or paste a link) and/or write your own rules. Claude's `branch_name` tool reads them together with the repo's current branches, so it can make the calls a pattern can't (Shared or Maintenance?) and reuse an existing branch for the item. Your text takes priority over the wiki.
 
-### Tracked branches
+## Shipping
 
-**Base** and **Production** (Settings → Developer, Code scope) each take one or more branch names; a name counts in every repo that has it, so repos that name theirs differently each get theirs. An item counts as merged into one once any of its work is in that branch's history in that repo: its pull requests' merge commits, the commits and branches linked to it, and the branches Sprint Desk saved for it. A merge without a pull request counts, and so does work that got there through another branch.
+Settings → Shipping (Code scope; developer features not needed) lists the stages work goes through, first to last: Develop, then Production, say, or a Feature base before them. Each stage has its own label, color and icon, and its branches: a name, or a pattern with `*` (`release/*`, `*_Base`), for **All repositories** or for one. A repository's own branches for a stage replace the rest there (which then read **Other repositories**), and a stage can be marked not tracked in a repository. Stages with the same name are one stage. Suggestions come from the repos' default and common branches, and an empty setup offers presets. Base and Production branches set before Shipping carry over as its first stages.
 
-Rows and Board cards show a rocket for production and a merge mark for a base branch (amber when some repos with merged work don't have it yet), the item's card a pill by its number ("In production", "Merged to develop"), and its pull requests a chip for each tracked branch their merge reached past its own target. Dates are when the push that brought the work landed (the last 180 days of each branch's pushes); each branch's history is kept in `.cache/` and grows with each push.
+An item has reached a stage once any of its work is in one of that stage's branches in that repo: its pull requests' merge commits, the commits and branches linked to it, and the branches Sprint Desk saved for it. A merge without a pull request counts, and so does work that got there through another branch.
+
+Rows and Board cards show the furthest stage's icon in its color (amber when some repos with merged work don't have it yet), the item's card a pill by its number, and its pull requests a pill for each stage their merge reached past its own target. Dates are when the push that brought the work landed (the last 180 days of each branch's pushes); each branch's history is kept in `.cache/` and grows with each push.
+
+**Environments** (Release scope) lists the environments your classic release pipelines deploy to, named as pull request updates name them. Each can be renamed, recolored or left out of the Shipped page.
+
+### The Shipped page
+
+Shipped (in the view switch once branches are tracked or release pipelines can be read) lists the team's work newest first. **Merged** shows each time an item's work reached a stage, by day, with the stage, what brought it there (a pull request, commit or branch), the repository and how far the item has got. **Deployed** shows each release deployment with the items it brought to that environment: their merged work, in what it deployed that the stage's previous deployment didn't. Chips narrow it to one stage or environment; it also filters by repository, time span (7 to 90 days) and your own work. The side column counts each stage or environment and each repository, and **Copy as release notes** copies the list as filtered, one line per item with links.
 
 ## Working on (Now / Next)
 
@@ -244,7 +252,7 @@ Hours live in `timesheet.json` (gitignored). Set `SPRINT_DESK_DATA=<dir>` to kee
 
 ## Developer features
 
-The switch at the top of Settings → Developer. Branches, pull requests and a work log on cards (with `b` to copy a branch name), Claude sessions on rows and cards, the Work log and Pushes in Activity and Focus, the Pushes column, and the rest of that tab (branch names, tracked branches). On unless turned off; first-time setup asks ("I write code", ticked when the token has the Code scope), so project managers and scrum masters get a quieter app. Turning it off hides all of it and deletes nothing. Pushes also need the Code scope.
+The switch at the top of Settings → Developer. Branches, pull requests and a work log on cards (with `b` to copy a branch name), Claude sessions on rows and cards, the Work log and Pushes in Activity and Focus, the Pushes column, and the rest of that tab (branch names). On unless turned off; first-time setup asks ("I write code", ticked when the token has the Code scope), so project managers and scrum masters get a quieter app. Turning it off hides all of it and deletes nothing. Pushes also need the Code scope.
 
 ## Extras
 
@@ -275,7 +283,7 @@ Sprint Desk collects what others do that concerns you into Focus's "On the team"
 - **State changes** and **assignment changes** on the sprint's items, by anyone (yours too, under Your own changes). Assignments to you are their own kind. Shown under the **Changes** chip; Notify is off for these by default.
 - **New items you create** anywhere (or Claude creates as you), under Your own changes, saying where they went.
 - **Pull request reviews** (developer features, Code scope): votes on your pull requests, your votes on other people's, and reviews asked of you.
-- **Work reaching tracked branches** (Settings → Developer): an item from this sprint, the last one or your Desk merging to a base branch or reaching production, dated when its work landed. The first look only records where things stand.
+- **Work reaching a Shipping stage** (Settings → Shipping): an item from this sprint, the last one or your Desk reaching one of the stages, dated when its work landed. The first look only records where things stand.
 - **Your pull requests** (developer features, Code scope): when you open one (or Claude opens one for you), when it's merged, then the first time a classic release pipeline deploys its merge commit to each environment, even after the branch it went into is merged on. Environments are named from the pipelines: the stage ("Dev", "UAT", "Prod"), with a word many pipeline names share before it ("Acme Dev" from `..._Acme_Dev`). A merged pull request is followed for 90 days or until it reaches production. Deployments need the Release (Read) scope; these checks run every 5 minutes, and show in "On the team" and Activity under their own **Pull requests** chip, with each linked work item. Rows and Board cards mark items with a linked pull request (green when open), and the item's card lists them with where yours have been deployed.
 
 Your own comments and attachments are ignored. Updates stay under the bell until you dismiss them (with Undo / Ctrl+Z); dismissing leaves them in "On the team", which has toggles for pushes, pull requests, sprint changes, other changes, comments and files. Choose what to watch, and what to be notified about, in Settings → Notifications (Feed and Notify columns).

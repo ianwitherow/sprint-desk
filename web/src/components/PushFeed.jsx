@@ -1,5 +1,5 @@
 import { Fragment, forwardRef, memo, useMemo, useRef, useState } from 'react';
-import { CalendarDays, GitBranch, PanelRightClose, PanelRightOpen, Radio, RefreshCw, Search, X } from 'lucide-react';
+import { CalendarDays, GitBranch, PanelRightClose, PanelRightOpen, RefreshCw, Search, X } from 'lucide-react';
 import { ALL_REPOS, FAVORITE_REPOS, repoSet, usePushes } from '../lib/api.js';
 import { cx, dayLabel, displayName, load, save, splitRefs, timeAgo } from '../lib/util.js';
 import { opensItem } from '../lib/newTab.js';
@@ -148,13 +148,14 @@ export function Push({ push, multiRepo, fresh, onOpen, clock = false }) {
           {push.refs.map((r) => {
             const content = (
               <>
-                <GitBranch size={11} className="shrink-0" />
+                <GitBranch size={11} className="shrink-0 self-center" />
                 <Truncate className="">{r.name}</Truncate>
                 {r.created && <span className="font-sans text-[10px] font-semibold text-ok uppercase">new</span>}
               </>
             );
             const cls = cx(
-              'inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-sunken px-1.5 py-px font-mono text-[11.5px] text-ink-2',
+              // Baseline, so the smaller "new" sits on the name's line; the icon is centred on its own.
+              'inline-flex max-w-full items-baseline gap-1 rounded-md border border-line bg-sunken px-1.5 py-px font-mono text-[11.5px] text-ink-2',
               r.deleted && 'line-through opacity-60',
             );
             return r.deleted || !webUrl ? (
@@ -242,11 +243,6 @@ export const PushFeed = memo(function PushFeed({ repos, repo, onRepo, config, on
       <div className="space-y-3 border-b border-line p-4">
         <div className="flex items-center gap-2">
           {title || <h2 className="font-display text-[20px] font-medium tracking-[-0.01em]">Pushes</h2>}
-          <Tip content="Refreshes every 2 minutes">
-            <span className="flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-3">
-              <Radio size={11} className="text-accent-text" /> Live
-            </span>
-          </Tip>
           <IconButton label="Refresh pushes" className="ml-auto" onClick={() => q.refetch()}>
             <RefreshCw size={15} className={q.isFetching ? 'animate-spin' : ''} />
           </IconButton>

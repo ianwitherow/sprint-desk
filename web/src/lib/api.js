@@ -137,7 +137,19 @@ export const usePrStatus = (ids) => {
   return useQuery({ queryKey: ['prs', key], queryFn: () => api(`/api/prs?ids=${key}`), enabled: !!key && code, staleTime: MIN, refetchInterval: 2 * MIN, placeholderData: keepPreviousData });
 };
 
-/** How far items' work has gone (lib/stages.js): { [id]: { base?, production? } }, for tracked branches only. */
+/** The Shipped page's list (lib/shipped.js): merged ({ events, reached, items }) or deployed ({ releases, items }). */
+export const useShipped = (mode, days, team, enabled = true) =>
+  useQuery({
+    queryKey: ['shipped', mode, days, team],
+    queryFn: () => api(`/api/shipped?mode=${mode}&days=${days}${team ? `&team=${encodeURIComponent(team)}` : ''}`),
+    enabled,
+    staleTime: MIN,
+    refetchInterval: 5 * MIN,
+    placeholderData: keepPreviousData,
+    retry: (n, e) => e?.code !== 'release_scope' && n < 1,
+  });
+
+/** How far items' work has gone (lib/stages.js): { [id]: { [stage id]: info } }, for Settings > Shipping's stages. */
 export const useStages = (ids, enabled = true) => {
   const { code } = useCan();
   const key = [...new Set(ids || [])].sort((a, b) => a - b).join(',');

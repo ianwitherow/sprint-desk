@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Copy, Plus, Tag, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePushes } from '../lib/api.js';
-import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quarter, addRowUndoable, removeRowUndoable, reorderUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useDismissSuggestion, useEntries, useRemoveRow, useReorderRows, useRestoreRow, useSetCell, useWeek, weekLabel, weekOf } from '../lib/time.js';
+import { DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, quarter, addRowUndoable, removeRowUndoable, reorderUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useEntries, useRemoveRow, useReorderRows, useRestoreRow, useSetCell, useWeek, weekLabel, weekOf } from '../lib/time.js';
 import { copyText, cx, load, save, timeAgo } from '../lib/util.js';
 import { groupNodeOf } from '../lib/workitems.js';
 import { hashColor } from './SprintBoard.jsx';
@@ -151,15 +151,15 @@ function useSuggestions({ focus, rows, week, lookupItem, repo }) {
       if (!reasons.has(id)) reasons.set(id, []);
       reasons.get(id).push(why);
     };
-    focus.now.forEach((e) => add(e.id, { short: 'pinned to Now', text: 'Pinned to Now' }));
-    focus.next.forEach((e) => add(e.id, { short: 'pinned to Next', text: 'Pinned to Next' }));
+    focus.now.forEach((e) => add(e.id, { kind: 'now', text: 'Pinned to Now' }));
+    focus.next.forEach((e) => add(e.id, { kind: 'next', text: 'Pinned to Next' }));
     for (const p of pushes) {
       if (p.pushedBy?.id !== me?.id || new Date(p.date) < dayStart) continue;
       for (const r of p.refs) {
         const m = /(?:^|\/)(\d{5,7})(?:_|-|$)/.exec(r.name);
         if (m && !reasons.get(Number(m[1]))?.some((w) => w.branch === r.name))
           add(Number(m[1]), {
-            short: r.created ? 'branch created today' : 'pushed today',
+            kind: r.created ? 'created' : 'pushed',
             text: `${r.created ? 'Created' : 'Pushed to'} a branch ${timeAgo(p.date)}`,
             branch: r.name,
             url: p.repo?.webUrl ? `${p.repo.webUrl}?version=GB${encodeURIComponent(r.name)}` : null,
@@ -308,7 +308,6 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
   const removeRow = useRemoveRow();
   const restoreRow = useRestoreRow();
   const { undo: removeEmpty } = useCopyRows();
-  const dismiss = useDismissSuggestion();
   const rows = q.data?.rows || [];
   const [flashKey, flashRow] = useRowFlash(rows.map((r) => r.key));
   const isThisWeek = week === weekOf();
@@ -329,17 +328,14 @@ export function WeekPage({ items, focus, lookupItem, sprintItems, iterations, re
   const day = slots.includes(pickedDay) ? pickedDay : slots.includes(todaySlot) ? todaySlot : 'mon';
   const shown = mobile ? [day] : slots;
 
-  // Suggested items (pinned, or pushed to today) wait at the top of Add a row until you add or dismiss them.
-  const dismissed = new Set(q.data?.dismissed || []);
-  const suggested = isThisWeek && !loading ? suggestions.filter((x) => !dismissed.has(itemKey(x.id))) : [];
+  // Suggested items (pinned, or pushed to today) wait at the top of Add a row until you add them.
+  const suggested = isThisWeek && !loading ? suggestions : [];
   const empty = !loading && !failed && !rows.length;
   const addRowProps = {
     candidates: sprintItems,
     lookupItem,
     existingKeys: rows.map((r) => r.key),
     suggestions: suggested,
-    dismissed: q.data?.dismissed,
-    onDismiss: ({ id, item }) => dismiss({ week, key: itemKey(id), name: item.title }),
     onAdd: (row) => (flashRow(row.key), addRowUndoable(addRow, removeEmpty, { week, row })),
   };
   const dayTotal = (s) => rows.reduce((a, r) => a + (r.hours[s] || 0), 0);

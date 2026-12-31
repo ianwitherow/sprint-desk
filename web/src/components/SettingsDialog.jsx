@@ -11,6 +11,7 @@ import { Avatar, Button, IconButton, Truncate, useApp } from './ui.jsx';
 import { TimeField } from './DateTime.jsx';
 import { Picker } from './Picker.jsx';
 import { BranchSettings } from './BranchSettings.jsx';
+import { ShippingSettings } from './ShippingSettings.jsx';
 import { AutomationSettings, BoardSettings, WorkflowSettings } from './WorkflowSettings.jsx';
 import { MathInput } from './MathInput.jsx';
 import { DataSettings } from './DataSettings.jsx';
@@ -27,6 +28,7 @@ const TABS = [
   { id: 'board', label: 'Board', icon: Columns3 },
   { id: 'workflow', label: 'Workflow', icon: Workflow },
   { id: 'automations', label: 'Automations', icon: Zap },
+  { id: 'shipping', label: 'Shipping', icon: Rocket },
   { id: 'branches', label: 'Developer', icon: Code },
   { id: 'time', label: 'Time tracking', icon: Timer },
   { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -65,7 +67,7 @@ const SEARCH = [
   { tab: 'branches', label: 'Title case', words: 'branch lowercase' },
   { tab: 'branches', label: 'Folder rules', words: 'branch feature bugfix prefix' },
   { tab: 'branches', label: 'Guidelines for Claude', words: 'branch wiki rules claude' },
-  { tab: 'branches', label: 'Tracked branches', words: 'production prod base develop release main master merged deployed live stage' },
+  { tab: 'shipping', label: 'Shipping stages', find: null, words: 'tracked branches production prod base develop release main master merged deployed shipped live stage repository repo wildcard' },
   { tab: 'time', label: 'Track time', words: 'time tracking timer timers hours timesheet week log clock' },
   { tab: 'updates', label: 'Check for updates', words: 'update updates upgrade version release new download setup install' },
   { tab: 'time', label: 'Hours per week', words: 'target week timesheet' },
@@ -1058,6 +1060,7 @@ export function SettingsDialog({ open, onOpenChange, config, theme, onChangePat,
                   {dev && <BranchSettings config={config} sampleItems={sampleItems} onDirty={setDirty} />}
                 </>
               )}
+              {tab === 'shipping' && <ShippingSettings config={config} onDirty={setDirty} />}
               {tab === 'time' && <TimeSettings config={config} />}
               {tab === 'notifications' && <FeedSettings />}
               {tab === 'extras' && <ExtrasSettings config={config} onDirty={setDirty} />}

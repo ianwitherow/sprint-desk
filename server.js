@@ -10,6 +10,7 @@ import * as timesheet from "./lib/timesheet.js";
 import { deleteNote, listNotes, saveNote } from "./lib/notes.js";
 import { addNote, editEntry, editNote, loadWorklog, logWork, removeEntry, removeNote, restoreEntry, restoreNote, setBranches, takeDueReminders } from "./lib/worklog.js";
 import { forgetSession, listSessions, pingSession, restoreSession } from "./lib/sessions.js";
+import { pipelineEnvironments, shippedDeployed, shippedMerged } from "./lib/shipped.js";
 import { activitySince, addEvents, addReminders, feedView, knownIds, lastChecked, markSeen, recordCheck, saveStagesSeen, setDismissed, stagesSeen } from "./lib/feed.js";
 import { checkPullRequests, reachedEnvs } from "./lib/prwatch.js";
 import { decodeEntities } from "./lib/links.js";
@@ -193,7 +194,7 @@ async function rowMeta(key, meta) {
   return timesheet.itemMeta(s);
 }
 
-const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'baseBranches', 'productionBranches', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverOff', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures', 'timeTracking', 'updateChecks', 'reminders'];
+const BRANCH_KEYS = ['branchFormat', 'branchSeparator', 'branchCase', 'branchFolder', 'branchRules', 'branchGuidelines', 'branchWiki', 'shipping', 'boardColumns', 'timerCheckInHours', 'timerEndOfDay', 'weekTargetHours', 'focusFinishColumn', 'notifySprintAdds', 'notifyMinutes', 'notifyKinds', 'notifyAlerts', 'upcomingSprints', 'carryOverOff', 'usePriority', 'useStoryPoints', 'finishStates', 'startStates', 'stateMeanings', 'parkedStates', 'menuStates', 'parkTo', 'timerStartsWork', 'automations', 'devFeatures', 'timeTracking', 'updateChecks', 'reminders'];
 const branchSettings = (c) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, c[k]]));
 
 /** When to next ask whether a timer is still running (Settings > Time tracking). */
@@ -308,9 +309,9 @@ async function runSprintCheck(team, force) {
     console.error("New items check failed:", e.message);
     return [];
   });
-  // Tracked branches are a developer feature, and need a token that can read code.
-  const codeOk = c.devFeatures !== false && (await capabilities(a).then((r) => r.can?.code !== false).catch(() => true));
-  const stages = kinds.stage === false || !codeOk ? [] : await stageChanges(a, c, team, me, sprint, activityFrom, checkedAt).catch((e) => {
+  // Shipping's stages need a token that can read code; developer features don't matter.
+  const code = await capabilities(a).then((r) => r.can?.code !== false).catch(() => true);
+  const stages = kinds.stage === false || !code ? [] : await stageChanges(a, c, team, me, sprint, activityFrom, checkedAt).catch((e) => {
     console.error("Branch check failed:", e.message);
     return [];
   });
@@ -426,13 +427,13 @@ async function ownCreations(a, me, team, from, batch, covered) {
 }
 
 /**
- * Items whose work newly reached a tracked branch (Settings > Branches): this sprint's, the last one's (production
+ * Items whose work newly reached a tracked branch (Settings > Shipping): this sprint's, the last one's (production
  * often comes after), and your Desk's. The first look records where things stand; an item new to the watch counts only
  * if it got there since the last look. Each is dated when its work landed, when that's known.
  */
 async function stageChanges(a, c, team, me, sprint, from, batch) {
-  const wanted = { base: c.baseBranches || [], production: c.productionBranches || [] };
-  if (!wanted.base.length && !wanted.production.length) return [];
+  const wanted = (c.shipping?.stages || []).filter((st) => st.branches?.some((b) => b.pattern));
+  if (!wanted.length) return [];
   const prev = await a.sprint(team, "previous").catch(() => null);
   const pool = new Map();
   for (const i of [...sprint.items, ...(prev?.items || [])]) if (i.inSprint && !pool.has(i.id)) pool.set(i.id, i);
@@ -448,18 +449,22 @@ async function stageChanges(a, c, team, me, sprint, from, batch) {
   const out = [];
   for (const id of ids) {
     const s = found[id] || {};
-    const now = ["base", "production"].filter((k) => s[k]);
+    const now = wanted.map((st) => st.id).filter((k) => s[k]);
     const had = seen?.[id];
     delete next[id];
     next[id] = now;
     if (!seen) continue;
     for (const k of now) {
-      if (had?.includes(k) || (!had && !(s[k].at && s[k].at > since))) continue;
+      // Only work that got there since: a stage that starts counting older work (a branch newly tracked, stages
+      // combined) doesn't announce it.
+      if (had?.includes(k) || (s[k].at && s[k].at <= since) || (!had && !s[k].at)) continue;
       const item = pool.get(id);
       out.push({
         id: `sg:${id}:${k}`,
         kind: "stage",
         stage: k,
+        // Named as it was then, should the stage be renamed or removed later.
+        label: wanted.find((st) => st.id === k)?.label || "",
         branches: s[k].branches,
         itemId: id,
         item: snapOf(item),
@@ -954,7 +959,7 @@ const routes = [
       return prs;
     },
   ],
-  // How far items' work has gone: merged into a base branch, or into production (Settings > Branches), by commit.
+  // How far items' work has gone: the Shipping stages it has reached (Settings > Shipping), by commit.
   [
     "GET",
     /^\/api\/stages$/,
@@ -962,9 +967,24 @@ const routes = [
       const ids = [...new Set((url.searchParams.get("ids") || "").split(",").map(Number).filter((n) => n > 0))].slice(0, 400);
       const c = loadConfig();
       const saved = loadWorklog().items;
-      return itemStages(ado(), ids, { base: c.baseBranches || [], production: c.productionBranches || [] }, (id) => (saved[id]?.branches || []).map((b) => b.name));
+      return itemStages(ado(), ids, c.shipping?.stages || [], (id) => (saved[id]?.branches || []).map((b) => b.name));
     },
   ],
+  [
+    "GET",
+    /^\/api\/shipped$/,
+    (req, url) => {
+      // The Shipped page: work that reached a Shipping stage lately (merged), or a pipeline deployed (deployed).
+      const c = loadConfig();
+      const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 14));
+      const team = url.searchParams.get("team") || c.team;
+      const worklog = loadWorklog().items;
+      const extraIds = Object.entries(worklog).filter(([, v]) => v.branches?.length).map(([id]) => Number(id)).slice(-100);
+      if (url.searchParams.get("mode") === "deployed") return shippedDeployed(ado(), { team, days, extraIds });
+      return shippedMerged(ado(), { team, days, extraIds, stages: c.shipping?.stages || [], savedBranches: (id) => (worklog[id]?.branches || []).map((b) => b.name) });
+    },
+  ],
+  ["GET", /^\/api\/shipping\/environments$/, () => pipelineEnvironments(ado())],
   ["POST", /^\/api\/feed\/seen$/, () => markSeen()],
   [
     "POST",
@@ -1048,7 +1068,6 @@ const routes = [
   ["PATCH", /^\/api\/timesheet\/label$/, async (req) => timesheet.renameLabel(await json(req))],
   ["GET", /^\/api\/timesheet\/labels$/, () => timesheet.listLabels()],
   ["POST", /^\/api\/timesheet\/labels\/hide$/, async (req) => timesheet.hideLabel(await json(req))],
-  ["POST", /^\/api\/timesheet\/dismiss$/, async (req) => timesheet.dismissSuggestion(await json(req))],
   [
     "PATCH",
     /^\/api\/timesheet\/entries\/([^/]+)$/,
@@ -1251,10 +1270,12 @@ const routes = [
       const c = loadConfig();
       const a = ado();
       const id = Number(m[1]);
-      const dev = c.devFeatures !== false && (await capabilities(a).then((r) => r.can?.code !== false).catch(() => true));
+      const code = await capabilities(a).then((r) => r.can?.code !== false).catch(() => true);
+      const dev = c.devFeatures !== false && code;
       return itemActivity(a, id, {
         dev,
-        stages: { base: c.baseBranches || [], production: c.productionBranches || [] },
+        shipping: code,
+        stages: c.shipping?.stages || [],
         saved: loadWorklog().items[id]?.branches || [],
         reached: dev ? reachedEnvs() : {},
         itemStages,
@@ -1564,7 +1585,7 @@ const routes = [
     },
   ],
   ["GET", /^\/api\/tags$/, () => ado().projectTags()],
-  // Every branch name across the project's repos, for picking the production branch.
+  // Every branch name across the project's repos, with the repos it's in and is the default of (Settings > Shipping).
   ["GET", /^\/api\/branch-names$/, () => ado().branchNames()],
   [
     // Into the Recycle Bin; restore brings it back.

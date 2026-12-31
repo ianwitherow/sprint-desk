@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Command, defaultFilter } from 'cmdk';
-import { Check, ChevronLeft, ChevronRight, Copy, GripVertical, Maximize2, Minimize2, Pencil, Pin, Plus, Tag, Trash2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, GitBranch, GitCommitHorizontal, GripVertical, Maximize2, Minimize2, Pencil, Pin, Plus, Tag, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, addRowUndoable, removeRowUndoable, reorderUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useDismissSuggestion, useHideLabel, useLabels, useRemoveRow, useReorderRows, useRestoreRow, useRenameLabel, useSetCell,
+  DAY_LABELS, DAYS, addWeeks, dayDate, fmtHours, hoursWord, itemKey, labelKey, quarter, addRowUndoable, removeRowUndoable, reorderUndoable, rowTitle, setCellUndoable, slotOf, useAddRow, useCopyRows, useHideLabel, useLabels, useRemoveRow, useReorderRows, useRestoreRow, useRenameLabel, useSetCell,
   useWeek, useWeeks, weekLabel, weekOf,
 } from '../lib/time.js';
 import { copyText, cx, load, plural, save } from '../lib/util.js';
@@ -342,13 +342,36 @@ export function useRowFlash(keys) {
   return [shown ? flash : null, setFlash];
 }
 
+const WHY = { now: [Pin, 'Now'], next: [Pin, 'Next'], pushed: [GitCommitHorizontal, 'Pushed'], created: [GitBranch, 'New branch'] };
+
+/** Why a row is suggested, in a word or two each (Now, Pushed), so the title keeps the room; the whole reason on hover. */
+function Reasons({ why }) {
+  const kinds = [...new Set(why.map((w) => w.kind))].filter((k) => WHY[k]);
+  return (
+    <Tip content={[...new Set(why.map((w) => w.text))].join(', ')}>
+      <span className="flex shrink-0 items-baseline gap-2.5 text-[11.5px] text-ink-3">
+        {kinds.map((k) => {
+          const [Icon, label] = WHY[k];
+          const pin = k === 'now' || k === 'next';
+          return (
+            <span key={k} className="flex items-baseline gap-1">
+              <Icon size={11} className={cx('shrink-0 self-center', pin && '-rotate-45 text-accent-text')} />
+              {label}
+            </span>
+          );
+        })}
+      </span>
+    </Tip>
+  );
+}
+
 /**
- * Picker for adding a row to the week: suggestions first (`suggestions`: [{ id, item, why: [{ short }] }], plus anything
- * pinned to Now or Next whose key isn't in `dismissed`, each with an x that calls `onDismiss`), then your sprint items (pinned, then in progress, then to do), labels you've used (any
+ * Picker for adding a row to the week: suggestions first (`suggestions`: [{ id, item, why: [{ kind, text }] }], plus anything
+ * pinned to Now or Next), then your sprint items (pinned, then in progress, then to do), labels you've used (any
  * you've made a row for, until you stop suggesting one), the rest of the sprint, and project-wide matches once you
  * type. Rows already on the week are left out.
  */
-export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupItem, suggestions = [], dismissed = [], onDismiss }) {
+export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupItem, suggestions = [] }) {
   const { me, team, types, focusLane } = useApp();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -367,14 +390,12 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupIt
   };
   const given = suggestions.filter((s) => s.item && !taken.has(itemKey(s.id)));
   const givenIds = new Set(given.map((s) => s.id));
-  // Now, then Next: wherever they are, in this sprint or not, and whoever they're assigned to. A dismissed one drops to
-  // its usual group.
+  // Now, then Next: wherever they are, in this sprint or not, and whoever they're assigned to.
   const byId = new Map(candidates.map((i) => [i.id, i]));
-  const dismissedKeys = new Set(dismissed);
   const pinnedLeft = [...(focusLane || [])]
-    .filter(([id]) => !givenIds.has(id) && !taken.has(itemKey(id)) && !dismissedKeys.has(itemKey(id)))
+    .filter(([id]) => !givenIds.has(id) && !taken.has(itemKey(id)))
     .sort(([, a], [, b]) => (a === 'now' ? 0 : 1) - (b === 'now' ? 0 : 1))
-    .map(([id, lane]) => ({ id, item: byId.get(id) || lookupItem?.(id) || { id, title: `#${id}` }, why: [{ short: lane === 'now' ? 'pinned to Now' : 'pinned to Next' }] }));
+    .map(([id, lane]) => ({ id, item: byId.get(id) || lookupItem?.(id) || { id, title: `#${id}` }, why: [{ kind: lane, text: lane === 'now' ? 'Pinned to Now' : 'Pinned to Next' }] }));
   const suggested = [...given, ...pinnedLeft];
   const pinnedIds = new Set(suggested.map((s) => s.id));
   const fresh = candidates.filter((i) => !taken.has(itemKey(i.id)) && !pinnedIds.has(i.id));
@@ -401,7 +422,7 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupIt
       className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px]"
     >
       <TypeIcon type={i.type} size={10} />
-      <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-2">{i.id}</span>
+      <span className="wi-id min-w-10 shrink-0 font-mono text-[11.5px] text-ink-2">{i.id}</span>
       <Truncate className="min-w-0 flex-1">{i.title}</Truncate>
       {focusLane?.get(i.id) && <Pin size={11} className="shrink-0 -rotate-45 text-accent-text" />}
       {i.state && <span className="shrink-0 text-[11.5px] text-ink-3">{i.state}</span>}
@@ -452,25 +473,12 @@ export function AddRow({ candidates, onAdd, trigger, existingKeys = [], lookupIt
                       value={`suggested-${id}`}
                       keywords={[String(id), i.title]}
                       onSelect={() => pick({ key: itemKey(id), meta: { kind: 'item', id, title: i.title, type: i.type } })}
-                      className="group/sug flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px]"
+                      className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px]"
                     >
                       <TypeIcon type={i.type} size={10} />
-                      <span className="wi-id w-14 shrink-0 font-mono text-[11.5px] text-ink-2">{id}</span>
+                      <span className="wi-id min-w-10 shrink-0 font-mono text-[11.5px] text-ink-2">{id}</span>
                       <Truncate className="min-w-0 flex-1">{i.title}</Truncate>
-                      <span className="shrink-0 text-[11.5px] text-ink-3">{[...new Set(why.map((w) => w.short))].join(' · ')}</span>
-                      {onDismiss && (
-                        <IconButton
-                          label="Not this week"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDismiss({ id, item: i });
-                          }}
-                          className="-my-1 -mr-1.5 size-6 rounded-md opacity-0 group-hover/sug:opacity-100 group-data-[selected=true]/sug:opacity-100 focus-visible:opacity-100"
-                        >
-                          <X size={13} />
-                        </IconButton>
-                      )}
+                      <Reasons why={why} />
                     </Command.Item>
                   ))}
                 </Command.Group>
@@ -653,7 +661,6 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
   const removeRow = useRemoveRow();
   const restoreRow = useRestoreRow();
   const { undo: removeEmpty } = useCopyRows();
-  const dismiss = useDismissSuggestion();
   const [flashKey, flashRow] = useRowFlash((q.data?.rows || []).map((r) => r.key));
   const [weekend, setWeekend] = useState(() => load('showWeekend', false));
   const [mode, setMode] = useState(() => load('weekMode', 'grid'));
@@ -670,8 +677,6 @@ export function WeekView({ layout, onToggleFull, onOpen, pinnedIds, lookupItem, 
     candidates: sprintItems,
     lookupItem,
     existingKeys: rows.map((r) => r.key),
-    dismissed: q.data?.dismissed,
-    onDismiss: ({ id, item }) => dismiss({ week, key: itemKey(id), name: item.title }),
     onAdd: (row) => (flashRow(row.key), addRowUndoable(addRow, removeEmpty, { week, row })),
   };
 

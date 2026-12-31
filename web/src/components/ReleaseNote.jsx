@@ -10,11 +10,14 @@ import { record } from '../lib/undo.js';
 import { copyText, cx, load, save } from '../lib/util.js';
 import { Button, IconButton, SectionLabel, Tip, Truncate, TypeIcon, useApp } from './ui.jsx';
 import { DateField } from './DateTime.jsx';
+import { Picker } from './Picker.jsx';
 
 const projectUrl = (config) => `https://dev.azure.com/${encodeURIComponent(config?.org || '')}/${encodeURIComponent(config?.project || '')}`;
 const itemUrl = (base, id) => `${base}/_workitems/edit/${id}`;
 const releaseUrl = (base, id) => `${base}/_releaseProgress?releaseId=${id}&_a=release-pipeline-progress`;
 const STATUSES = ['Completed Successfully', 'Completed with Issues', 'Rolled Back'];
+const FIELD_LABEL = 'mb-1 block text-[12px] font-medium text-ink-2';
+const FIELD = 'block h-9 w-full rounded-lg border border-line-strong bg-panel px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-accent-text';
 
 const todayYmd = () => {
   const d = new Date();
@@ -36,8 +39,13 @@ const endWithPeriod = (s) => (s && !/[.!?]$/.test(s) ? `${s}.` : s);
 function compose(note, base) {
   const seg = [];
   const text = (t) => t && seg.push({ text: t });
+  const summary = note.summary.trim();
+  // Several lines (a list) start on a line of their own and keep their breaks; the rest follows on its own line too.
+  const lines = summary.includes('\n');
   text(`${note.completed ? 'Completed - ' : ''}Published to production on ${longDate(note.date)}: `);
-  const body = endWithPeriod([note.project.trim(), note.summary.trim()].filter(Boolean).join(' - '));
+  const body = lines
+    ? `${note.project.trim()}\n${summary.replace(/\n{3,}/g, '\n\n')}`
+    : endWithPeriod([note.project.trim(), summary].filter(Boolean).join(' - '));
   let last = 0;
   for (const m of body.matchAll(/#(\d{3,7})\b/g)) {
     text(body.slice(last, m.index));
@@ -45,20 +53,24 @@ function compose(note, base) {
     last = m.index + m[0].length;
   }
   text(body.slice(last));
-  if (note.change.trim()) text(` ${endWithPeriod(note.change.trim())}`);
+  const tail = [];
+  if (note.change.trim()) tail.push(endWithPeriod(note.change.trim()));
+  if (tail.length || note.releases.length || note.status.trim()) text(lines ? '\n' : ' ');
+  if (tail.length) text(tail.join(' '));
   if (note.releases.length) {
-    text(' Release - ');
+    text(`${tail.length ? ' ' : ''}Release - `);
     note.releases.forEach((r, i) => {
       if (i) text(', ');
       seg.push(r.id ? { text: r.number, href: releaseUrl(base, r.id) } : { text: r.number });
     });
     text('.');
   }
-  if (note.status.trim()) text(` Status: ${note.status.trim()}`);
+  if (note.status.trim()) text(`${tail.length || note.releases.length ? ' ' : ''}Status: ${note.status.trim()}`);
   return seg;
 }
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const toHtml = (seg) => `<meta charset="utf-8"><span>${seg.map((s) => (s.href ? `<a href="${esc(s.href)}">${esc(s.text)}</a>` : esc(s.text))).join('')}</span>`;
+// Line breaks as <br>, so Google Docs keeps them (it drops plain newlines in pasted HTML).
+const toHtml = (seg) => `<meta charset="utf-8"><span>${seg.map((s) => (s.href ? `<a href="${esc(s.href)}">${esc(s.text)}</a>` : esc(s.text).replace(/\n/g, '<br>'))).join('')}</span>`;
 const toPlain = (seg) => seg.map((s) => s.text).join('');
 
 /**
@@ -108,7 +120,7 @@ function HashTextarea({ value, onChange, candidates }) {
         id="release-summary"
         ref={ref}
         value={value}
-        rows={3}
+        rows={5}
         onChange={(e) => {
           onChange(e.target.value);
           setQuery(detect(e.target.value, e.target.selectionStart));
@@ -129,7 +141,7 @@ function HashTextarea({ value, onChange, candidates }) {
             setQuery(null);
           }
         }}
-        placeholder="What shipped, e.g. the new export screen and sign-in fixes. #1234, #1240"
+        placeholder={'What shipped, e.g. the new export screen and sign-in fixes. #1234, #1240\nOr a list, one per line.'}
         className="w-full resize-y rounded-lg border border-line-strong bg-panel px-3 py-2 text-[13.5px] leading-relaxed text-ink outline-none placeholder:text-ink-3 focus:border-accent-text"
       />
       {matches.length > 0 && (
@@ -187,9 +199,28 @@ function ReleasePicker({ value, onChange, team }) {
     onChange([...value, r]);
   };
   const noScope = q.error?.code === 'release_scope' || defsQ.error?.code === 'release_scope';
+  const pickDef = (v) => {
+    const id = v === 'all' ? '' : Number(v);
+    setPicked(id);
+    save('releaseDefId', id);
+  };
+  // Searchable, as a project can have hundreds; "All pipelines" is a choice of its own, so it's never the quiet default.
+  const defItem = (d) => ({ value: String(d.id), label: d.name, hint: d.path !== '\\' ? d.path.replace(/^\\/, '') : '' });
+  const pipelineGroups = [
+    ...(teamDefs.length ? [{ heading: `${team} pipelines`, items: teamDefs.map(defItem) }] : []),
+    { heading: teamDefs.length ? 'Other pipelines' : 'Pipelines', items: otherDefs.map(defItem) },
+    { heading: '', items: [{ value: 'all', label: 'All pipelines', hint: "Every pipeline's releases" }] },
+  ];
+  const defName = defId === '' ? 'All pipelines' : defs.find((d) => d.id === defId)?.name || `Pipeline ${defId}`;
 
   return (
     <div>
+      {!noScope && defs.length > 0 && (
+        <div className="mb-2 flex min-w-0 items-baseline gap-1">
+          <span className="text-[12px] text-ink-3">From</span>
+          <Picker variant="inline" value={defId === '' ? 'all' : String(defId)} groups={pipelineGroups} onSelect={pickDef} trigger={defName} placeholder="Search pipelines..." width={400} triggerClassName={cx('text-[12.5px]', defId === '' && 'text-warn')} />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1.5">
         {value.map((r, i) => (
           <span key={`${r.number}-${i}`} className="inline-flex h-7 items-center gap-1 rounded-full border border-line-strong bg-panel pr-1 pl-2.5 text-[12.5px]">
@@ -209,32 +240,8 @@ function ReleasePicker({ value, onChange, team }) {
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Content align="start" sideOffset={4} className="z-[90] w-[440px] overflow-hidden rounded-xl border border-line-strong bg-raised shadow-2xl shadow-black/30 data-[state=open]:animate-rise">
-                <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-                  <span className="text-[11px] font-semibold tracking-[0.1em] text-ink-3 uppercase">Pipeline</span>
-                  <select
-                    value={defId}
-                    onChange={(e) => {
-                      const v = e.target.value ? Number(e.target.value) : '';
-                      setPicked(v);
-                      save('releaseDefId', v);
-                    }}
-                    aria-label="Release pipeline"
-                    className="h-8 min-w-0 flex-1 rounded-md border border-line bg-panel px-2 text-[12.5px] text-ink outline-none focus:border-accent-text"
-                  >
-                    <option value="">All pipelines</option>
-                    {teamDefs.length > 0 && (
-                      <optgroup label={`${team} pipelines`}>
-                        {teamDefs.map((d) => (
-                          <option key={d.id} value={d.id}>{d.name}</option>
-                        ))}
-                      </optgroup>
-                    )}
-                    <optgroup label="Other pipelines">
-                      {otherDefs.map((d) => (
-                        <option key={d.id} value={d.id}>{d.name}</option>
-                      ))}
-                    </optgroup>
-                  </select>
+                <div className="truncate border-b border-line px-3 py-2 text-[12px] text-ink-3">
+                  {defId === '' ? <span className="text-warn">From every pipeline: check each one's name</span> : <>From {defName}</>}
                 </div>
                 <Command loop>
                   <Command.Input autoFocus placeholder="Search releases, e.g. 122" className="h-11 w-full border-b border-line bg-transparent px-3 text-[13px] text-ink outline-none placeholder:text-ink-3" />
@@ -254,7 +261,7 @@ function ReleasePicker({ value, onChange, team }) {
                         <Rocket size={14} className="shrink-0 text-ink-3" />
                         <span className="min-w-0 flex-1">
                           <Truncate className="block text-ink">{r.name}</Truncate>
-                          <Truncate className="block text-[11.5px] text-ink-3">{r.definition}</Truncate>
+                          <Truncate className={cx('block text-[11.5px]', defId === '' ? 'font-medium text-ink-2' : 'text-ink-3')}>{r.definition}</Truncate>
                         </span>
                         <span className="shrink-0 text-right text-[11px] text-ink-3">
                           {new Date(r.createdOn).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
@@ -429,18 +436,15 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
             </div>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
-              <div className="flex flex-wrap items-end gap-4">
+              {/* Every field has its label above it; the two short ones share a row. */}
+              <div className="grid grid-cols-[180px_minmax(0,1fr)] gap-4 max-sm:grid-cols-1">
                 <div>
-                  <span className="text-[12px] font-medium text-ink-2">Published</span>
-                  <DateField value={note.date} onChange={(v) => set('date', v)} aria-label="Published" className="mt-1 flex h-9 text-[13px]" />
+                  <span className={FIELD_LABEL}>Published</span>
+                  <DateField value={note.date} onChange={(v) => set('date', v)} aria-label="Published" className="h-9 w-full text-[13px]" />
                 </div>
-                <label className="flex h-9 cursor-pointer items-center gap-2 text-[13px] text-ink-2">
-                  <input type="checkbox" checked={note.completed} onChange={(e) => set('completed', e.target.checked)} className="accent-[var(--accent)]" />
-                  Start with "Completed -"
-                </label>
-                <label className="block min-w-[200px] flex-1">
-                  <span className="text-[12px] font-medium text-ink-2">Status</span>
-                  <input list="release-statuses" value={note.status} onChange={(e) => set('status', e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-line-strong bg-panel px-2.5 text-[13px] text-ink outline-none focus:border-accent-text" />
+                <label className="block">
+                  <span className={FIELD_LABEL}>Status</span>
+                  <input list="release-statuses" value={note.status} onChange={(e) => set('status', e.target.value)} className={FIELD} />
                   <datalist id="release-statuses">
                     {STATUSES.map((s) => (
                       <option key={s} value={s} />
@@ -449,39 +453,41 @@ export function ReleaseNoteDialog({ open, onOpenChange, candidates, team }) {
                 </label>
               </div>
               <label className="block">
-                <span className="text-[12px] font-medium text-ink-2">Project</span>
-                <input value={note.project} onChange={(e) => set('project', e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-line-strong bg-panel px-2.5 text-[13px] text-ink outline-none focus:border-accent-text" />
+                <span className={FIELD_LABEL}>Project</span>
+                <input value={note.project} onChange={(e) => set('project', e.target.value)} className={FIELD} />
               </label>
               <div>
-                <span className="text-[12px] font-medium text-ink-2">
+                <span className={FIELD_LABEL}>
                   What shipped <span className="font-normal text-ink-3">· type <kbd>#</kbd> to insert a work item</span>
                 </span>
-                <div className="mt-1">
-                  <HashTextarea value={note.summary} onChange={(v) => set('summary', v)} candidates={candidates} />
-                </div>
+                <HashTextarea value={note.summary} onChange={(v) => set('summary', v)} candidates={candidates} />
               </div>
-              <div className="flex flex-wrap items-start gap-4">
-                <label className="block w-[180px]">
-                  <span className="text-[12px] font-medium text-ink-2">Change # <span className="font-normal text-ink-3">(optional)</span></span>
-                  <input value={note.change} onChange={(e) => set('change', e.target.value)} placeholder="CHG0123456" className="mt-1 block h-9 w-full rounded-lg border border-line-strong bg-panel px-2.5 font-mono text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-accent-text" />
-                </label>
-                <div className="min-w-[260px] flex-1">
-                  <span className="text-[12px] font-medium text-ink-2">Releases</span>
-                  <div className="mt-1">
-                    <ReleasePicker value={note.releases} onChange={(v) => set('releases', v)} team={team} />
-                  </div>
+              <div className="grid grid-cols-[minmax(0,1fr)_180px] gap-4 max-sm:grid-cols-1">
+                <div className="min-w-0">
+                  <span className={FIELD_LABEL}>Releases</span>
+                  <ReleasePicker value={note.releases} onChange={(v) => set('releases', v)} team={team} />
                 </div>
+                <label className="block">
+                  <span className={FIELD_LABEL}>
+                    Change # <span className="font-normal text-ink-3">(optional)</span>
+                  </span>
+                  <input value={note.change} onChange={(e) => set('change', e.target.value)} placeholder="CHG0123456" className={cx(FIELD, 'font-mono')} />
+                </label>
               </div>
             </div>
 
             <div className="border-t border-line bg-panel px-6 py-4">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-3">
                 <SectionLabel>Preview</SectionLabel>
+                <label className="flex cursor-pointer items-center gap-1.5 text-[12px] text-ink-2">
+                  <input type="checkbox" checked={note.completed} onChange={(e) => set('completed', e.target.checked)} className="accent-[var(--accent)]" />
+                  Start with "Completed -"
+                </label>
                 <Button variant="primary" className="ml-auto" onClick={copy} disabled={!note.summary.trim()}>
                   {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy for Google Docs'}
                 </Button>
               </div>
-              <p className="mt-2 text-[13.5px] leading-relaxed text-ink">
+              <p className="mt-2 max-h-[30vh] overflow-y-auto text-[13.5px] leading-relaxed whitespace-pre-line text-ink">
                 {segments.map((s, i) =>
                   s.href ? (
                     <Tip key={i} content={s.itemId ? titleOf(s.itemId) || s.href : s.href}>

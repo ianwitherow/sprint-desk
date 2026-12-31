@@ -307,8 +307,8 @@ function Body({ item, onOpen }) {
   const { config, types, focusLane, focusInherited, pin, unpin, sessionsIdx, dev, readOnly, time } = useApp();
   // The item whose description is being edited (so moving to another item leaves editing).
   const [editingDesc, setEditingDesc] = useState(null);
-  // How far its work has gone (Settings > Developer), for the pill by its number and the pull requests' chips.
-  const stages = useStages(dev && tracksStages(config) ? [item.id] : []).data?.[item.id];
+  // How far its work has gone (Settings > Shipping), for the pill by its number and the pull requests' chips.
+  const stages = useStages(tracksStages(config) ? [item.id] : []).data?.[item.id];
   const [hideDoneKids, setHideDoneKids] = useState(() => load('childrenHideDone', false));
   const doneKids = item.children.filter((c) => isDone(types, c)).length;
   const shownKids = hideDoneKids ? item.children.filter((c) => !isDone(types, c)) : item.children;
@@ -388,7 +388,7 @@ function Body({ item, onOpen }) {
           </span>
         </Tip>
         <CopyId id={item.id} />
-        {dev && <StageBadge stages={stages} />}
+        <StageBadge stages={stages} />
       </div>
       </ItemContextMenu>
       <EditableTitle key={item.id} item={item} />

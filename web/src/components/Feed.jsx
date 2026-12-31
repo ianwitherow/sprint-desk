@@ -7,10 +7,10 @@ import { record } from '../lib/undo.js';
 import { api, attachmentUrl, useCan, useFeed, useFeedActions, useSaveConfig, useWorklog } from '../lib/api.js';
 import { attachmentFile, previewClick } from './Preview.jsx';
 import { TAB_ID, announceNew, askOnFirstClick, commentsOf, extrasOf, filesOf, handOff, idsOf, insecureHint, joinAnd, notifyEvents, onFeedMessage, permission, reviewVerb, stageHeadline, trackTab } from '../lib/notify.js';
-import { STAGES, tracksStages } from '../lib/stages.js';
+import { lookOf, stageById, tracksStages } from '../lib/stages.js';
 import { cx, dayLabel, displayName } from '../lib/util.js';
 import { isMine } from '../lib/workitems.js';
-import { Avatar, Button, CopyId, Empty, IconButton, ItemLink, Skeleton, StateLabel, Tip, Truncate, useApp } from './ui.jsx';
+import { AppContext, Avatar, Button, CopyId, Empty, IconButton, ItemLink, Skeleton, StateLabel, Tip, Truncate, useApp } from './ui.jsx';
 import { TimeField } from './DateTime.jsx';
 import { REMINDER_DEFAULTS, soonLabel } from './WorkLog.jsx';
 
@@ -352,12 +352,12 @@ function FeedRow({ event, lookup, onDismiss }) {
   );
 }
 
-/** A tracked-branch stage's mark, the size of an avatar. */
+/** A Shipping stage's mark, the size of an avatar, in the stage's icon and color. */
 export function StageIcon({ event: e, size = 30 }) {
-  const s = STAGES[e.stage] || STAGES.base;
-  const Icon = s.icon;
+  const { config } = useApp();
+  const { Icon, color, soft } = lookOf(stageById(config, e.stage, e.label));
   return (
-    <span className={cx('flex shrink-0 items-center justify-center rounded-full', s.pill)} style={{ width: size, height: size }}>
+    <span className="flex shrink-0 items-center justify-center rounded-full" style={{ width: size, height: size, color, background: soft }}>
       <Icon size={Math.round(size / 2)} />
     </span>
   );
@@ -430,7 +430,12 @@ function PrRow({ event: e, lookup, onDismiss }) {
 }
 
 export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
-  const { config, team, me } = useApp();
+  const app = useApp();
+  const { config, team, me } = app;
+  const scoped = useMemo(
+    () => ({ ...app, openItem: (id) => (app.openItem(id), setTimeout(() => onOpenChange(false))), showInTree: app.showInTree && ((id) => (app.showInTree(id), setTimeout(() => onOpenChange(false)))) }),
+    [app, onOpenChange],
+  );
   const { seen, dismiss } = useFeedActions();
   const feedError = useFeed(!!config).error;
   const saveConfig = useSaveConfig();
@@ -489,6 +494,8 @@ export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
           onCloseAutoFocus={(e) => e.preventDefault()}
           className="paper z-[60] flex max-h-[min(640px,calc(100vh-90px))] w-[min(420px,calc(100vw-32px))] flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-2xl shadow-black/25 data-[state=open]:animate-rise"
         >
+          {/* Opening an item from a right-click menu closes the panel too, as clicking its link does. */}
+          <AppContext.Provider value={scoped}>
           <div className="flex items-center gap-2 border-b border-line py-2.5 pr-2.5 pl-4">
             <div className="flex min-w-0 items-baseline gap-2">
               <h2 className="font-display text-[18px] font-medium text-ink">Updates</h2>
@@ -604,6 +611,7 @@ export function FeedButton({ feed, open, onOpenChange, lookup, onSeeAll }) {
               <RefreshCw size={13} className={cx(checkNow.pending && 'animate-spin')} /> Check now
             </Button>
           </div>
+          </AppContext.Provider>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -631,7 +639,7 @@ const KIND_OPTIONS = [
   ['prReview', 'Pull request reviews', 'Votes on yours, and reviews asked of you', 'code'],
   ['prMerged', 'Your pull requests merged', null, 'code'],
   ['prDeployed', 'Your merged changes deployed', 'Each environment a release pipeline first puts them on', 'release'],
-  ['stage', 'Work reaching tracked branches', 'Settings > Developer', 'stages'],
+  ['stage', 'Work reaching a Shipping stage', 'Settings > Shipping', 'stages'],
   ['own', 'Your own changes', 'Work you create, move, assign or review, or Claude does as you'],
 ];
 
@@ -666,7 +674,7 @@ export function FeedSettings() {
             <span role="columnheader" className="pb-1.5 text-center">Feed</span>
             <span role="columnheader" className="pb-1.5 text-center">Notify</span>
           </div>
-          {KIND_OPTIONS.filter(([, , , needs]) => !needs || (can.dev && can.code && (needs !== 'release' || can.release) && (needs !== 'stages' || tracksStages(config)))).map(([k, label, detail]) => (
+          {KIND_OPTIONS.filter(([, , , needs]) => !needs || (needs === 'stages' ? can.code && tracksStages(config) : can.dev && can.code && (needs !== 'release' || can.release))).map(([k, label, detail]) => (
             <div key={k} role="row" className="contents">
               <span role="cell" className="border-t border-line py-2 pr-2">
                 <span className="text-ink-2">{label}</span>

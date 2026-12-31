@@ -146,8 +146,13 @@ export function reviewVerb(e) {
   return `approved ${pr}`;
 }
 
-/** Where an item's work got to: "Merged to develop", "In production". */
-export const stageHeadline = (e) => (e.stage === 'production' ? 'In production' : `Merged to ${(e.branches || [])[0] || 'a base branch'}${(e.branches || []).length > 1 ? ` +${e.branches.length - 1}` : ''}`);
+/** Where an item's work got to: "Reached Production", "Reached Feature base · Checkout_Base" (the branch when it isn't the name). */
+export function stageHeadline(e) {
+  const b = e.branches || [];
+  // Events from before Shipping carry no label.
+  if (!e.label) return e.stage === 'production' ? 'In production' : `Merged to ${b[0] || 'a base branch'}${b.length > 1 ? ` +${b.length - 1}` : ''}`;
+  return `Reached ${e.label}${b[0] && b[0].toLowerCase() !== e.label.toLowerCase() ? ` · ${b[0]}${b.length > 1 ? ` +${b.length - 1}` : ''}` : ''}`;
+}
 
 /** "a", "a and b", "a, b and c". */
 export const joinAnd = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
@@ -172,7 +177,7 @@ function describe(e, me) {
 }
 
 function describeLead(e, me) {
-  if (e.kind === 'stage') return [`${stageHeadline(e)}: #${e.item.id}`, `${e.item.title}${e.stage === 'production' && e.branches?.length ? `\n${e.branches.join(', ')}` : ''}`];
+  if (e.kind === 'stage') return [`${stageHeadline(e)}: #${e.item.id}`, e.item.title];
   if (e.kind === 'prReview') {
     const by = e.mine || isMine(me, e.by) ? 'You' : displayName(e.by.displayName);
     return [`${by} ${reviewVerb(e)}`, `${e.pr.title}\nPR ${e.pr.id} in ${e.pr.repo}${!e.yours && e.author && !e.requested ? ` by ${displayName(e.author.displayName)}` : ''}`];

@@ -154,11 +154,11 @@ function When({ at, full }) {
   );
 }
 
-/** An item's work reaching a tracked branch (Settings > Developer): merged to a base branch, or in production. */
+/** An item's work reaching a Shipping stage (Settings > Shipping): "Reached Production". */
 function StageRow({ event: e, full }) {
   const { me } = useApp();
   const branches = e.branches || [];
-  const meta = [e.stage === 'production' || branches.length > 1 ? branches.join(', ') : null, e.by && (isMine(me, e.by) ? 'Yours' : nameOf(e.by))].filter(Boolean);
+  const meta = [branches.length > 1 ? branches.join(', ') : null, e.by && (isMine(me, e.by) ? 'Yours' : nameOf(e.by))].filter(Boolean);
   return (
     <li className="flex gap-3 py-3">
       <StageIcon event={e} />

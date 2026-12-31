@@ -8,6 +8,9 @@
 @import "@fontsource/courier-prime/700.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* Hover styles follow the pointer, not what the device reports: Tailwind 4 puts them under @media (hover: hover),
+   which a touchscreen laptop can fail even with a mouse, leaving links without their underline. */
+@custom-variant hover (&:hover);
 
 @theme {
   --font-display: "Fraunces Variable", Georgia, serif;

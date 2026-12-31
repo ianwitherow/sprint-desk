@@ -1478,6 +1478,7 @@ const routes = [
         created: ids(b.created),
         moved: rows(b.moved).map((r) => ({ id: r.id, parentId: Number(r.parentId) || null, iterationPath: typeof r.iterationPath === "string" ? r.iterationPath : null })),
         retimed: rows(b.retimed).filter((r) => typeof r.iterationPath === "string").map((r) => ({ id: r.id, iterationPath: r.iterationPath })),
+        renamed: rows(b.renamed).filter((r) => typeof r.title === "string" && r.title.trim()).map((r) => ({ id: r.id, title: r.title })),
         closed: rows(b.closed).filter((r) => typeof r.state === "string").map((r) => ({ id: r.id, state: r.state, remaining: Number(r.remaining) || 0 })),
       });
     },

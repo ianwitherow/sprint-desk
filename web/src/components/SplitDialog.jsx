@@ -1,6 +1,6 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { CalendarDays, Inbox } from 'lucide-react';
+import { CalendarDays, Inbox, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, useItems, useIterations, useWorkItem } from '../lib/api.js';
@@ -10,7 +10,8 @@ import { finishState } from '../lib/workflow.js';
 import { refreshWork } from './ChangeType.jsx';
 import { plural } from './ParentPicker.jsx';
 import { Picker } from './Picker.jsx';
-import { Button, Skeleton, Tip, TypeIcon, useApp } from './ui.jsx';
+import { ItemHierarchy } from './SprintPane.jsx';
+import { AppContext, Button, ItemLink, Skeleton, Tip, TypeIcon, useApp } from './ui.jsx';
 
 // One dialog for the whole app, opened from an item's menu.
 let asking = null;
@@ -63,14 +64,20 @@ export function SplitDialog() {
     <Dialog.Root open={!!item && !readOnly} onOpenChange={(o) => !o && set(null)}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-[2px]" />
-        {item && <SplitForm item={item} onClose={() => set(null)} />}
+        {item && <SplitForm key={item.id} item={item} onClose={() => set(null)} />}
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
 function SplitForm({ item, onClose }) {
-  const { team, types, config } = useApp();
+  const app = useApp();
+  const { team, types, config } = app;
+  // Opening an item from in here (a number, its hover, its menu) shows its card, which sits under the dialog: close first.
+  const scoped = useMemo(
+    () => ({ ...app, openItem: (id) => (onClose(), app.openItem(id)), showInTree: app.showInTree && ((id) => (onClose(), app.showInTree(id))) }),
+    [app, onClose],
+  );
   const qc = useQueryClient();
   const detail = useWorkItem(item.id).data;
   const iterations = useIterations(team).data;
@@ -78,7 +85,10 @@ function SplitForm({ item, onClose }) {
   const its = iterations || [];
   const fromIdx = its.findIndex((i) => same(i.path, item.iterationPath));
   const curIdx = its.findIndex((i) => i.timeFrame === 'current');
-  const fromName = fromIdx >= 0 ? its[fromIdx].name : item.iterationPath?.split('\\').pop();
+  // In none of the team's sprints but above them (the team's or project's root iteration): the backlog, which has no
+  // sprint name to show or to swap in titles.
+  const inBacklog = fromIdx < 0 && !!item.iterationPath && its.some((i) => i.path.toLowerCase().startsWith(`${item.iterationPath.toLowerCase()}\\`));
+  const fromName = fromIdx >= 0 ? its[fromIdx].name : inBacklog ? null : item.iterationPath?.split('\\').pop();
   // The sprint after the item's, but never one already over: the current sprint for an item further back.
   const start = fromIdx >= 0 ? Math.max(fromIdx + 1, curIdx) : curIdx;
   const fallback = its[start] || its[curIdx] || its.find((i) => i.timeFrame === 'future') || (iterations ? { backlog: true, name: 'the backlog' } : null);
@@ -103,6 +113,8 @@ function SplitForm({ item, onClose }) {
   const [closeMain, setCloseMain] = useState(true);
   const [tags, setTags] = useState(true);
   const [plan, setPlan] = useState({});
+  // Edit titles: every child's title becomes editable, so moved and left ones can be renamed too.
+  const [editAll, setEditAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const mainDone = isDone(detail || item);
   // A title that names the sprint gets the new one; any other keeps its name.
@@ -113,10 +125,14 @@ function SplitForm({ item, onClose }) {
     const p = plan[c.id] || {};
     const done = isDone(c);
     const action = p.action ?? (done ? 'leave' : findSprint(c.title, fromName) ? 'copy' : 'move');
+    // A copy needs a title; a moved or left child keeps its own unless Edit titles is on.
+    const renaming = action !== 'copy' && editAll;
     return {
       action,
       done,
-      title: p.title ?? swapSprint(c.title, fromName, toName) ?? c.title,
+      renaming,
+      editable: action === 'copy' || renaming,
+      title: action === 'copy' ? (p.title ?? swapSprint(c.title, fromName, toName) ?? c.title) : renaming ? (p.rename ?? c.title) : c.title,
       close: !done && action !== 'move' && (p.close ?? action === 'copy'),
       canClose: !done && action !== 'move',
     };
@@ -142,7 +158,14 @@ function SplitForm({ item, onClose }) {
   const copies = rows.filter((r) => r.action === 'copy');
   const moves = rows.filter((r) => r.action === 'move');
   const closing = (closeMain && !mainDone ? 1 : 0) + rows.filter((r) => r.close).length;
-  const ready = !!detail && !!target && mainTitle.trim() && copies.every((r) => r.title.trim()) && !busy;
+  const renames = rows.filter((r) => r.renaming && r.title.trim() && r.title.trim() !== r.c.title);
+  const firstRename = rows.find((r) => r.renaming)?.c.id;
+  // Keep titles puts back any a rename changed.
+  const toggleEdit = () => {
+    if (editAll) setPlan((p) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, { ...v, rename: undefined }])));
+    setEditAll(!editAll);
+  };
+  const ready = !!detail && !!target && mainTitle.trim() && rows.every((r) => !r.editable || r.title.trim()) && !busy;
 
   const submit = () => {
     if (!ready) return;
@@ -153,7 +176,7 @@ function SplitForm({ item, onClose }) {
       title: mainTitle.trim(),
       close: closeMain && !mainDone ? closeState(item.type) : null,
       tags,
-      children: rows.map((r) => ({ id: r.c.id, action: r.action, title: r.title.trim(), close: r.close ? closeState(r.c.type) : null })),
+      children: rows.map((r) => ({ id: r.c.id, action: r.action, title: r.action === 'copy' || renames.includes(r) ? r.title.trim() : null, close: r.close ? closeState(r.c.type) : null })),
     };
     const post = (path, data) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).finally(() => refreshWork(qc));
     let last = null;
@@ -164,7 +187,7 @@ function SplitForm({ item, onClose }) {
     split().then(
       (r) => {
         onClose();
-        const parts = [copies.length && `${copies.length} copied`, moves.length && `${moves.length} moved`, closing && `${closing} closed`].filter(Boolean);
+        const parts = [copies.length && `${copies.length} copied`, moves.length && `${moves.length} moved`, renames.length && `${renames.length} renamed`, closing && `${closing} closed`].filter(Boolean);
         record(
           `Split #${item.id} into #${r.copy.id}`,
           { undo: () => unsplit().catch(fail('undo the split of')), redo: () => split().catch(fail('split')) },
@@ -192,130 +215,163 @@ function SplitForm({ item, onClose }) {
       aria-describedby={undefined}
       // Closes only the dialog: the app's Escape would close the card behind it too.
       onEscapeKeyDown={(e) => e.stopPropagation()}
+      // The dialog itself takes focus, not its first link (the item, which Enter would open), so Ctrl+Enter still splits.
+      onOpenAutoFocus={(e) => (e.preventDefault(), e.currentTarget.focus())}
       onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && submit()}
-      className="fixed top-[8vh] left-1/2 z-[76] flex max-h-[84vh] w-[min(780px,calc(100vw-32px))] -translate-x-1/2 flex-col rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise max-md:top-4 max-md:max-h-[calc(100vh-32px)]"
+      className="fixed top-[8vh] left-1/2 z-[76] flex outline-none max-h-[calc(92vh-16px)] w-[min(780px,calc(100vw-32px))] -translate-x-1/2 flex-col rounded-2xl border border-line-strong bg-raised p-6 shadow-2xl data-[state=open]:animate-rise max-md:top-4 max-md:max-h-[calc(100vh-32px)]"
     >
-      <Dialog.Title className="font-display text-[22px] font-medium">Split #{item.id}</Dialog.Title>
-      <p className="mt-1.5 flex min-w-0 items-baseline gap-1.5 text-[13px] text-ink-2">
-        <span className="flex h-[1lh] shrink-0 items-center self-start">
-          <TypeIcon type={item.type} size={11} />
-        </span>
-        <span className="min-w-0 truncate">{item.title}</span>
-        {fromName && <span className="shrink-0 text-ink-3">· {fromName}</span>}
-      </p>
-
-      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span className="text-[12.5px] text-ink-3">Into</span>
-        <Picker
-          value={target?.backlog ? 'backlog' : target?.path}
-          groups={groups}
-          onSelect={(v) => setTarget(groups.flatMap((g) => g.items).find((i) => i.value === v)?.it || null)}
-          placeholder="Search sprints..."
-          width={300}
-          triggerClassName="w-60"
-          trigger={target ? <span className="text-ink">{target.backlog ? 'Backlog' : target.name}</span> : <span className="text-ink-3">Loading...</span>}
-        />
-        <label className="flex items-center gap-2 text-[12.5px] text-ink-2">
-          <input type="checkbox" checked={tags} onChange={(e) => setTags(e.target.checked)} className="accent-accent" />
-          Copy tags
-        </label>
-        {!mainDone && (
-          <Tip content={`Sets #${item.id} to ${closeState(item.type) || 'its finished state'}`}>
-            <label className="flex items-center gap-2 text-[12.5px] text-ink-2">
-              <input type="checkbox" checked={closeMain} onChange={(e) => setCloseMain(e.target.checked)} className="accent-accent" />
-              Close #{item.id}
-            </label>
-          </Tip>
-        )}
-      </div>
-
-      <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1">
-        <SectionHead>New {item.type}</SectionHead>
-        <div className="mt-1.5 flex min-w-0 items-center gap-3">
-          <TypeIcon type={item.type} size={11} />
-          <input value={mainTitle} onChange={(e) => setTitle(e.target.value)} aria-label="Title of the copy" maxLength={255} className={input} />
+      <AppContext.Provider value={scoped}>
+        {/* The item beside the heading, on its baseline. */}
+        <div className="flex min-w-0 items-baseline gap-4">
+          <Dialog.Title className="shrink-0 font-display text-[22px] font-medium">Split #{item.id}</Dialog.Title>
+          <p className="flex min-w-0 items-baseline gap-3">
+            <ItemLink item={detail || item} iconSize={13} tip={<ItemHierarchy item={detail || item} />} className="min-w-0 text-[16px] font-medium text-ink" />
+            {/* Where it is now, marked as Into marks where it goes. */}
+            {(fromName || inBacklog) && (
+              <span className="flex shrink-0 items-baseline gap-1 text-[13px] text-ink-3">
+                <span className="flex h-[1lh] items-center self-start">{inBacklog ? <Inbox size={12} /> : <CalendarDays size={12} />}</span>
+                {inBacklog ? 'Backlog' : fromName}
+              </span>
+            )}
+          </p>
         </div>
 
-        {(!detail || kids.length > 0) && (
-          <>
-            <div className="mt-5 flex items-baseline gap-3">
-              <SectionHead className="flex-1">Children{detail && <span className="ml-1.5 font-mono font-normal normal-case tracking-normal">{kids.length}</span>}</SectionHead>
-              {closable.length > 1 && (
-                <label className={cx(closeCol, 'text-[12px] text-ink-3')}>
-                  <input
-                    type="checkbox"
-                    checked={allClosed}
-                    ref={(el) => el && (el.indeterminate = someClosed && !allClosed)}
-                    onChange={() => closeAll(!allClosed)}
-                    className="accent-accent"
-                  />
-                  Close all
-                </label>
-              )}
-            </div>
-            <div className="mt-1.5 space-y-1.5">
-              {!detail && [0, 1, 2].map((n) => <Skeleton key={n} className="h-8 w-full" />)}
-              {rows.map(({ c, action, title: t, close, canClose, all, along }) => (
-                <div key={c.id}>
-                  <div className="flex min-w-0 items-center gap-3">
-                    {/* State, number and title share the title's baseline, typed or not. */}
-                    <div className="flex min-w-0 flex-1 items-baseline gap-2">
-                      <span className="flex w-24 shrink-0 items-baseline gap-1.5 text-[12px] text-ink-3">
-                        <span className="flex h-[1lh] items-center">
-                          <span className="size-2 rounded-full" style={{ background: types?.[c.type]?.states?.[c.state]?.color || 'var(--ink-3)' }} />
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="text-[12.5px] text-ink-3">Into</span>
+          <Picker
+            value={target?.backlog ? 'backlog' : target?.path}
+            groups={groups}
+            onSelect={(v) => setTarget(groups.flatMap((g) => g.items).find((i) => i.value === v)?.it || null)}
+            placeholder="Search sprints..."
+            width={300}
+            triggerClassName="w-60"
+            trigger={target ? <span className="text-ink">{target.backlog ? 'Backlog' : target.name}</span> : <span className="text-ink-3">Loading...</span>}
+          />
+          <label className="flex items-center gap-2 text-[12.5px] text-ink-2">
+            <input type="checkbox" checked={tags} onChange={(e) => setTags(e.target.checked)} className="accent-accent" />
+            Copy tags
+          </label>
+          {!mainDone && (
+            <Tip content={`Sets #${item.id} to ${closeState(item.type) || 'its finished state'}`}>
+              <label className="flex items-center gap-2 text-[12.5px] text-ink-2">
+                <input type="checkbox" checked={closeMain} onChange={(e) => setCloseMain(e.target.checked)} className="accent-accent" />
+                Close #{item.id}
+              </label>
+            </Tip>
+          )}
+        </div>
+
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1">
+          <SectionHead>New {item.type}</SectionHead>
+          <div className="mt-1.5 flex min-w-0 items-center gap-3">
+            <TypeIcon type={item.type} size={11} />
+            <input value={mainTitle} onChange={(e) => setTitle(e.target.value)} aria-label="Title of the copy" maxLength={255} className={input} />
+          </div>
+
+          {(!detail || kids.length > 0) && (
+            <>
+              <div className="mt-5 flex items-baseline">
+                {/* As wide as the number column, so Edit titles starts where the titles do (number + gap + the title's padding). */}
+                <SectionHead className="min-w-[5.5rem] shrink-0 pr-1.5">Children{detail && <span className="ml-1.5 font-mono font-normal normal-case tracking-normal">{kids.length}</span>}</SectionHead>
+                {/* Over the titles it opens up; Close all, the list's other control for every row, sits over its column. */}
+                {(editAll || rows.some((r) => r.action !== 'copy')) && (
+                  <button type="button" onClick={toggleEdit} className="inline-flex items-baseline gap-1 text-[12px] text-ink-3 underline-offset-2 hover:text-ink hover:underline">
+                    <span className="flex h-[1lh] items-center self-start">
+                      <Pencil size={11} />
+                    </span>
+                    {editAll ? 'Keep titles' : 'Edit titles'}
+                  </button>
+                )}
+                <span className="flex-1" />
+                {closable.length > 1 && (
+                  <label className={cx(closeCol, 'text-[12px] text-ink-3')}>
+                    <input
+                      type="checkbox"
+                      checked={allClosed}
+                      ref={(el) => el && (el.indeterminate = someClosed && !allClosed)}
+                      onChange={() => closeAll(!allClosed)}
+                      className="accent-accent"
+                    />
+                    Close all
+                  </label>
+                )}
+              </div>
+              <div className="mt-1.5 space-y-1.5">
+                {!detail && [0, 1, 2].map((n) => <Skeleton key={n} className="h-8 w-full" />)}
+                {rows.map(({ c, action, title: t, close, canClose, editable, renaming, all, along }) => (
+                  <div key={c.id}>
+                    <div className="flex min-w-0 items-center gap-3">
+                      {/* Number, title and state share the title's baseline, typed or not. */}
+                      <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                        {/* Type and number are the item: hover for where it sits, click for its card, right-click or Ctrl+click as anywhere. */}
+                        <span className="w-[4.5rem] shrink-0">
+                          <ItemLink item={c} iconSize={11} tip={<ItemHierarchy item={c} />} className="font-mono text-[11.5px] text-ink-3 hover:text-ink">
+                            #{c.id}
+                          </ItemLink>
                         </span>
-                        <span className="truncate">{c.state}</span>
-                      </span>
-                      <span className="w-14 shrink-0 font-mono text-[11.5px] text-ink-3">#{c.id}</span>
-                      {action === 'copy' ? (
-                        <input value={t} onChange={(e) => update(c.id, { title: e.target.value })} aria-label={`Title of the copy of #${c.id}`} maxLength={255} className={input} />
+                        {editable ? (
+                          <input
+                            value={t}
+                            onChange={(e) => update(c.id, action === 'copy' ? { title: e.target.value } : { rename: e.target.value })}
+                            aria-label={action === 'copy' ? `Title of the copy of #${c.id}` : `New title for #${c.id}`}
+                            maxLength={255}
+                            autoFocus={renaming && c.id === firstRename}
+                            className={input}
+                          />
+                        ) : (
+                          <span className={cx('h-8 min-w-0 flex-1 truncate px-2 text-[13px] leading-8', action === 'leave' ? 'text-ink-3' : 'text-ink')}>{c.title}</span>
+                        )}
+                        <span className="flex w-24 shrink-0 pl-1 items-baseline gap-1.5 text-[12px] text-ink-3">
+                          <span className="flex h-[1lh] items-center">
+                            <span className="size-2 rounded-full" style={{ background: types?.[c.type]?.states?.[c.state]?.color || 'var(--ink-3)' }} />
+                          </span>
+                          <span className="truncate">{c.state}</span>
+                        </span>
+                      </div>
+                      <div role="radiogroup" aria-label={`What to do with #${c.id}`} className="flex shrink-0 gap-0.5 rounded-md bg-sunken p-0.5">
+                        {ACTIONS.map((x) => (
+                          <Tip key={x.id} content={x.tip}>
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={action === x.id}
+                              onClick={() => update(c.id, { action: x.id })}
+                              className={cx('rounded px-2 py-0.5 text-[11.5px]', action === x.id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink')}
+                            >
+                              {x.label}
+                            </button>
+                          </Tip>
+                        ))}
+                      </div>
+                      {canClose ? (
+                        <Tip content={`Sets #${c.id} to ${closeState(c.type) || 'its finished state'}`}>
+                          <label className={cx(closeCol, 'text-[12px] text-ink-2')}>
+                            <input type="checkbox" checked={close} onChange={(e) => update(c.id, { close: e.target.checked })} className="accent-accent" />
+                            Close
+                          </label>
+                        </Tip>
                       ) : (
-                        <span className={cx('h-8 min-w-0 flex-1 truncate px-2 text-[13px] leading-8', action === 'leave' ? 'text-ink-3' : 'text-ink')}>{c.title}</span>
+                        <span className={closeCol} />
                       )}
                     </div>
-                    <div role="radiogroup" aria-label={`What to do with #${c.id}`} className="flex shrink-0 gap-0.5 rounded-md bg-sunken p-0.5">
-                      {ACTIONS.map((x) => (
-                        <Tip key={x.id} content={x.tip}>
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={action === x.id}
-                            onClick={() => update(c.id, { action: x.id })}
-                            className={cx('rounded px-2 py-0.5 text-[11.5px]', action === x.id ? 'bg-raised text-ink shadow-sm' : 'text-ink-3 hover:text-ink')}
-                          >
-                            {x.label}
-                          </button>
-                        </Tip>
-                      ))}
-                    </div>
-                    {canClose ? (
-                      <Tip content={`Sets #${c.id} to ${closeState(c.type) || 'its finished state'}`}>
-                        <label className={cx(closeCol, 'text-[12px] text-ink-2')}>
-                          <input type="checkbox" checked={close} onChange={(e) => update(c.id, { close: e.target.checked })} className="accent-accent" />
-                          Close
-                        </label>
-                      </Tip>
-                    ) : (
-                      <span className={closeCol} />
-                    )}
+                    {note(action, c, all, along) && <div className="mt-0.5 pl-[5.5rem] text-[11.5px] text-ink-3">{note(action, c, all, along)}</div>}
                   </div>
-                  {note(action, c, all, along) && <div className="mt-0.5 pl-[11rem] text-[11.5px] text-ink-3">{note(action, c, all, along)}</div>}
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
 
-      <div className="mt-4 flex items-center gap-2 border-t border-line pt-4">
-        <span className="min-w-0 flex-1 text-[12.5px] leading-snug text-ink-2">{target && summary(item.type, copies.map((r) => r.c.type), moves.flatMap((r) => [r.c.type, ...(same(r.c.iterationPath, target.path) ? [] : r.along.map((g) => g.type))]), closing, closeMain && !mainDone, target)}</span>
-        <Button variant="ghost" size="sm" className="ml-auto shrink-0" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button variant="primary" size="sm" className="shrink-0" disabled={!ready} onClick={submit}>
-          {busy ? 'Splitting...' : 'Split'}
-        </Button>
-      </div>
+        <div className="mt-4 flex items-center gap-2 border-t border-line pt-4">
+          <span className="min-w-0 flex-1 text-[12.5px] leading-snug text-ink-2">{target && summary(item.type, copies.map((r) => r.c.type), moves.flatMap((r) => [r.c.type, ...(same(r.c.iterationPath, target.path) ? [] : r.along.map((g) => g.type))]), closing, closeMain && !mainDone, target, renames.length)}</span>
+          <Button variant="ghost" size="sm" className="ml-auto shrink-0" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" size="sm" className="shrink-0" disabled={!ready} onClick={submit}>
+            {busy ? 'Splitting...' : 'Split'}
+          </Button>
+        </div>
+      </AppContext.Provider>
     </Dialog.Content>
   );
 }
@@ -344,9 +400,10 @@ function kinds(types) {
 }
 
 /** What the split does, as a sentence: "Adds a User Story and 2 Tasks to Sprint 27, moves a Task there, and closes 3 originals." */
-function summary(type, copied, moved, closing, closesMain, target) {
+function summary(type, copied, moved, closing, closesMain, target, renamed = 0) {
   const steps = [`Adds ${kinds([type, ...copied])} to ${target.backlog ? 'the backlog' : target.name}`];
   if (moved.length) steps.push(`moves ${kinds(moved)} there`);
+  if (renamed) steps.push(`renames ${renamed > 1 ? `${renamed} items` : 'one'}`);
   if (closing) steps.push(`closes ${closing > 1 ? `${closing} originals` : closesMain ? 'the original' : 'one original'}`);
   return `${steps.length > 2 ? `${steps.slice(0, -1).join(', ')}, and ${steps.at(-1)}` : steps.join(' and ')}.`;
 }
